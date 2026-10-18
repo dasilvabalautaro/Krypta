@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.security.MessageDigest
 import java.util.UUID
@@ -569,7 +571,15 @@ class ChatService @Inject constructor(
      * llega por el mismo flujo de eventos que los directos y se persiste allí; aquí solo
      * se dispara la retirada y se loguea el total.
      */
-    private suspend fun fetchMailbox() {
+    /**
+     * Una sola retirada a la vez. El latido y el ciclo WAN retiraban en paralelo, y cada uno bajaba
+     * el mismo lote entero: el 18 oct 2026, 152 sobres con un PDF de 6,5 MB, dos veces por datos
+     * móviles, mientras el latido agotaba sus 20 s esperando. En serie, la segunda solo trae lo que
+     * llegó después, porque la primera ya confirmó lo suyo, así que no se pierde nada.
+     */
+    private val mailboxFetch = Mutex()
+
+    private suspend fun fetchMailbox(): Unit = mailboxFetch.withLock {
         runCatching { signaling.fetchMailbox(inboxLabels()) }
             .onSuccess { n ->
                 lastMailboxError = null
@@ -669,17 +679,23 @@ class ChatService @Inject constructor(
      * volvería a marcar como no leída. El `callId` lo elige el otro extremo, así que nunca se usa
      * tal cual como id, que es la clave primaria de todos los mensajes (ver [missedCallId]).
      * Límite: vaciar el chat borra la fila y, con ella, esa memoria.
+     *
+     * [at] es cuándo llamó, si se sabe: la hora del invite. Uno que llega tarde por el buzón la trae
+     * de antes, y sin ella la fila salía a la hora de llegada, detrás de lo que el contacto escribió
+     * después de llamar (18 oct 2026). Esa hora es la del reloj del otro, así que se acota: nunca en
+     * el futuro, y nunca antes de [MISSED_CALL_MAX_AGE_MS].
      */
-    suspend fun recordMissedCall(contact: Contact, callId: String) {
+    suspend fun recordMissedCall(contact: Contact, callId: String, at: Long? = null) {
         contact.sharedSecret ?: return
         val id = missedCallId(contact.id, callId)
         if (messages.findById(id) != null) return
+        val now = System.currentTimeMillis()
         val message = Message(
             id = id,
             conversationId = contact.id,
             senderId = contact.id,
             payload = MessageEnvelope.encodeText(id, MISSED_CALL_TEXT.toByteArray()),
-            timestamp = System.currentTimeMillis(),
+            timestamp = (at ?: now).coerceIn(now - MISSED_CALL_MAX_AGE_MS, now),
             status = MessageStatus.DELIVERED,
         )
         messages.save(message)
@@ -873,11 +889,11 @@ class ChatService @Inject constructor(
                         decoded.name, decoded.mime, decoded.size, decoded.totalChunks, replyTo,
                     ),
                 )
-                return f?.let { persistFile(contact, decoded.fileId, it) }
+                return f?.let { persistFile(contact, decoded.fileId, it, ts) }
             }
             is MessageEnvelope.Decoded.FileChunk -> {
                 val f = fileStore.onChunk(decoded.fileId, decoded.index, decoded.bytes)
-                return f?.let { persistFile(contact, decoded.fileId, it) }
+                return f?.let { persistFile(contact, decoded.fileId, it, ts) }
             }
             is MessageEnvelope.Decoded.Call -> {
                 _callSignals.tryEmit(contact to decoded)
@@ -929,8 +945,17 @@ class ChatService @Inject constructor(
      * Persiste un archivo ya reensamblado como Message (descriptor con path). **No avisa**: el
      * aviso lo da [onReceived] con lo que devuelva esta rama, y hacerlo aquí también avisaría
      * dos veces del mismo archivo.
+     *
+     * [ts] es la hora de depósito del sobre que lo completa, si vino por el buzón: la misma que
+     * lleva un texto. Con la de ensamblado, un archivo enviado con la app del otro lado cerrada
+     * salía al abrirla, detrás de lo escrito después (18 oct 2026).
      */
-    private suspend fun persistFile(contact: Contact, fileId: String, f: chat.neto.krypta.core.AssembledFile): Message? {
+    private suspend fun persistFile(
+        contact: Contact,
+        fileId: String,
+        f: chat.neto.krypta.core.AssembledFile,
+        ts: Long?,
+    ): Message? {
         // Misma guarda que en onReceived: ni el eco de un envío propio ni un id que ya es de
         // otra conversación pueden sobrescribir nada.
         val existing = messages.findById(fileId)
@@ -946,7 +971,7 @@ class ChatService @Inject constructor(
             conversationId = contact.id,
             senderId = contact.id,
             payload = descriptor,
-            timestamp = System.currentTimeMillis(),
+            timestamp = ts ?: System.currentTimeMillis(),
             status = MessageStatus.DELIVERED,
         )
         messages.save(message)
@@ -1122,6 +1147,8 @@ class ChatService @Inject constructor(
         val ANIMATED_IMAGE_MIMES = setOf("image/gif", "image/webp")
         // Texto de la fila local de llamada perdida (no viaja por la red).
         const val MISSED_CALL_TEXT = "📞 Llamada perdida"
+        // Lo más atrás que puede fecharse una llamada perdida: lo que guarda un sobre el buzón.
+        const val MISSED_CALL_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
 
         /**
          * Líneas del Diagnóstico que se guardan (en memoria, se pierden al cerrar la app). Eran 30, y

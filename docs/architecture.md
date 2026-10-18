@@ -593,6 +593,10 @@ un acuse perdido se confirma sin volver a avisar). Ver
   Al activar la WAN también se suscribe al **wake** del nodo
   (`startWake`); cada `WakeReceived` dispara una retirada inmediata del buzón (la entrega
   pasa de "hasta 30 s" a segundos), y desactivar la WAN corta la suscripción (`stopWake`).
+  **Una sola retirada a la vez** (18 oct 2026): el wake, el ciclo WAN y el latido la piden por
+  separado, y `fetchMailbox` las pone en serie con un `Mutex`. En paralelo, cada una bajaba el
+  mismo lote (152 sobres, dos veces, medido en vivo); en serie, la segunda solo trae lo nuevo. Un
+  archivo recibido por el buzón lleva la hora de depósito del sobre que lo completa, como un texto.
   Expone `incoming` (Flow de contacto+mensaje ya persistido) para las notificaciones del
   Foreground Service. `setBootstrap(addr): BootstrapResult` valida y
   decide: **vacío** → `CLEARED` (persiste `""` y `stopWan()`, deteniendo el bucle en vivo →

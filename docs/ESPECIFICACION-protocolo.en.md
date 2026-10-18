@@ -489,7 +489,9 @@ content, but its size does reveal that it is an announcement.
   `now` is the **receiver's** clock and `ts` the **sender's**, so both windows absorb the skew
   between them. The **missed-call row is idempotent**: its id is
   `hex(SHA-256("krypta-missed-call-v1" ‖ 0x00 ‖ contact_id ‖ 0x00 ‖ callId))` and, if it already
-  exists, it is neither saved nor notified again. `accept`, `reject`, `busy` and `hangup` only act on
+  exists, it is neither saved nor notified again. The row for a stale invite is dated at its `ts`,
+  clamped to `[now − 7 days, now]` (what the mailbox keeps), not at arrival time, so it sits in its
+  place in the chat. `accept`, `reject`, `busy` and `hangup` only act on
   the current call (same `callId`, which is random), so they need no memory.
 - **Key** (`CallService`):
 

@@ -470,12 +470,15 @@ class CallServiceTest {
         val (_, b) = buildPair(backgroundScope)
         runCurrent()
 
-        val old = MessageEnvelope.encodeCall("invite", "call-vieja", System.currentTimeMillis() - 120_000)
+        val calledAt = System.currentTimeMillis() - 120_000
+        val old = MessageEnvelope.encodeCall("invite", "call-vieja", calledAt)
         b.chat.onReceived("12D3KooWAAA", cipher.encrypt(secret, old))
         runCurrent()
 
         assertEquals(CallPhase.IDLE, b.calls.state.value.phase)
         assertEquals(1, b.messages.saved.size) // la fila local "llamada perdida"
+        // A la hora en que llamó, no a la de llegada (18 oct 2026: salía detrás de lo escrito después).
+        assertEquals(calledAt, b.messages.saved.single().timestamp)
     }
 
     @Test

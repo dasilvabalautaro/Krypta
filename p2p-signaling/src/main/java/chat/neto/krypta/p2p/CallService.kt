@@ -297,7 +297,7 @@ class CallService @Inject constructor(
         // Un invite rancio (llegó por buzón mucho después) ya no debe timbrar: fila de
         // "llamada perdida" y listo.
         if (now - sig.ts > INVITE_FRESH_MS) {
-            runCatching { chat.recordMissedCall(contact, sig.callId) }
+            runCatching { chat.recordMissedCall(contact, sig.callId, at = sig.ts) }
             return
         }
         // Consta que negocia y el invite no trae su mitad. Antes caía a la clave estática en

@@ -43,7 +43,8 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
 - **Infra**: two VPS run by **4000MSNM S.R.L.** (São Paulo primary, Dallas backup), see Operations.
 - **Status**: Play versionCode 7 (1.6, protocol v3) uploaded 4 Oct 2026, in final verification. **Open
   blocker**: background delivery fails on phones that freeze processes (TECNO/HiOS; 8 h without a
-  WAN cycle on 3–4 Oct) — see [docs/PLAY-STORE.md](docs/PLAY-STORE.md) and PRUEBAS-PENDIENTES §13.
+  WAN cycle on 3–4 Oct; on 18 Oct, with the 12 Oct build, it received only with the app open and
+  missed a call) — see [docs/PLAY-STORE.md](docs/PLAY-STORE.md) and PRUEBAS-PENDIENTES §13.
   No external review: OTF declined, NLnet dropped, and since 11 Oct the project runs **its own
   audits** (never call them independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
   Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20.

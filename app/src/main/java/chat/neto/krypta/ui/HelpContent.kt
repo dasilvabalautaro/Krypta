@@ -142,7 +142,8 @@ object HelpContent {
                 "sistema” y permite a Krypta: batería sin restricciones, inicio automático y " +
                 "notificaciones. Con eso los avisos llegan aunque no tengas la app abierta. " +
                 "En algunos modelos el sistema congela la app igualmente y los mensajes " +
-                "aparecen al abrirla: no se pierden, el nodo los guarda hasta 7 días.",
+                "aparecen al abrirla: no se pierden, el nodo los guarda hasta 7 días. Las " +
+                "llamadas, en cambio, no suenan y quedan como perdidas.",
         ),
         HelpItem(
             category = "Privacidad y seguridad",

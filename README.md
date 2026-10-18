@@ -59,8 +59,8 @@ cuando el otro está desconectado.
   rotación de identidad (diseñada, sin implementar).
 - **La copia `.krbk` no incluye los mensajes**: perder el móvil es perder el historial.
 - En algunos móviles (comprobado en Transsion/HiOS), el sistema congela la app en segundo plano
-  **aunque se ajuste la batería**, y los mensajes no se avisan hasta abrirla (no se pierden: el nodo
-  los guarda 7 días). Sin arreglo dentro de la app; ver [docs/PLAY-STORE.md](docs/PLAY-STORE.md).
+  **aunque se ajuste la batería**: los mensajes no se avisan hasta abrirla (no se pierden: el nodo
+  los guarda 7 días) y las llamadas no suenan, quedan como perdidas. Sin arreglo dentro de la app; ver [docs/PLAY-STORE.md](docs/PLAY-STORE.md).
 
 El detalle, sin rebajas, está en [docs/security-model.md](docs/security-model.md).
 

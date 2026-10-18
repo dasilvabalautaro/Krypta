@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -106,9 +107,18 @@ class ChatServiceTest {
         var fetchedLabels: String = ""
         /** Simula un nodo que acepta la retirada y no contesta nunca. */
         var hangOnFetch = false
+        /** Si está puesta, cada retirada espera a que se complete (una retirada lenta, en curso). */
+        var fetchGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        var fetchesInFlight = 0
+        var maxFetchesInFlight = 0
         override suspend fun fetchMailbox(labels: String): Int {
             fetchCalls++
             if (hangOnFetch) kotlinx.coroutines.awaitCancellation()
+            fetchGate?.let { gate ->
+                fetchesInFlight++
+                maxFetchesInFlight = maxOf(maxFetchesInFlight, fetchesInFlight)
+                try { gate.await() } finally { fetchesInFlight-- }
+            }
             fetchedLabels = labels
             return mailboxPending.also { mailboxPending = 0 }
         }
@@ -1105,6 +1115,88 @@ class ChatServiceTest {
         chat.pollOnce()
 
         assertTrue("el buzón debe retirarse aunque falle el DHT", signaling.fetchCalls > 0)
+    }
+
+    /**
+     * Regresión del 18 oct 2026, en vivo: el latido y el ciclo WAN retiraban el buzón **a la vez**
+     * y cada uno bajaba el mismo lote (152 sobres, un PDF de 6,5 MB) por datos móviles, mientras
+     * el latido agotaba su plazo esperando. Ahora la segunda retirada espera a la primera.
+     */
+    @Test
+    fun `two mailbox fetches never run at the same time`() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val signaling = FakeSignaling().apply {
+            bootstrapAddr = validAddr
+            fetchGate = gate
+        }
+        val chat = ChatService(signaling, cipher, FakeMessages(), FakeContacts(emptyList()), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+
+        val first = launch { chat.pollOnce() }
+        val second = launch { chat.pollOnce() }
+        testScheduler.runCurrent()
+        assertEquals("la segunda no empieza mientras la primera sigue", 1, signaling.fetchesInFlight)
+
+        gate.complete(Unit)
+        first.join()
+        second.join()
+
+        assertEquals(1, signaling.maxFetchesInFlight)
+        assertTrue("la segunda sí retira después, por lo que llegó entretanto", signaling.fetchCalls >= 2)
+    }
+
+    /**
+     * La burbuja de un archivo que llega por el buzón lleva la hora del sobre que lo completa, como
+     * un texto, y no la de cuando se abrió la app (18 oct 2026: una nota de voz grabada a las 07:16
+     * salía a las 08:05, detrás de mensajes posteriores).
+     */
+    @Test
+    fun `a file from the mailbox keeps the time it was deposited`() = runTest {
+        val signaling = FakeSignaling()
+        val messages = FakeMessages()
+        ChatService(signaling, cipher, messages, FakeContacts(listOf(contact)), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+        val processor = signaling.registeredMailboxProcessor!!
+        val deposited = System.currentTimeMillis() - 49 * 60_000L
+
+        val meta = cipher.encrypt(secret, MessageEnvelope.encodeFileMeta("f1", "nota.m4a", "audio/mp4", 4L, 1))
+        val chunk = cipher.encrypt(secret, MessageEnvelope.encodeFileChunk("f1", 0, "hola".toByteArray()))
+        assertTrue(processor(contact.peerId, meta, "env-meta", deposited - 1_000L, ""))
+        assertTrue(processor(contact.peerId, chunk, "env-k0", deposited, ""))
+
+        assertEquals(deposited, messages.saved.single().timestamp)
+    }
+
+    /** Un archivo por la vía directa (sin hora de depósito) sigue llevando la de llegada. */
+    @Test
+    fun `a file without a deposit time takes the arrival time`() = runTest {
+        val messages = FakeMessages()
+        val chat = ChatService(FakeSignaling(), cipher, messages, FakeContacts(listOf(contact)), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+        val before = System.currentTimeMillis()
+
+        chat.onReceived(contact.peerId, cipher.encrypt(secret, MessageEnvelope.encodeFileMeta("f1", "n.txt", "text/plain", 4L, 1)))
+        chat.onReceived(contact.peerId, cipher.encrypt(secret, MessageEnvelope.encodeFileChunk("f1", 0, "hola".toByteArray())))
+
+        assertTrue(messages.saved.single().timestamp >= before)
+    }
+
+    /** La fila de llamada perdida lleva la hora de la llamada, acotada a [hace 7 días, ahora]. */
+    @Test
+    fun `missed call row takes the call time within bounds`() = runTest {
+        val messages = FakeMessages()
+        val chat = ChatService(FakeSignaling(), cipher, messages, FakeContacts(listOf(contact)), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+        val now = System.currentTimeMillis()
+
+        chat.recordMissedCall(contact, "a-tiempo", at = now - 48 * 60_000L)
+        chat.recordMissedCall(contact, "del-futuro", at = now + 3_600_000L)
+        chat.recordMissedCall(contact, "de-hace-un-mes", at = now - 30L * 24 * 3_600_000L)
+        val after = System.currentTimeMillis()
+
+        val (aTiempo, futuro, viejo) = messages.saved.map { it.timestamp }
+        assertEquals(now - 48 * 60_000L, aTiempo)
+        assertTrue("no puede quedar en el futuro", futuro in now..after)
+        assertTrue(
+            "no más atrás de lo que guarda el buzón",
+            viejo >= now - ChatService.MISSED_CALL_MAX_AGE_MS && viejo <= after - ChatService.MISSED_CALL_MAX_AGE_MS,
+        )
     }
 
     /** Un trozo que no se pudo persistir no se confirma; su reentrega completa el archivo. */

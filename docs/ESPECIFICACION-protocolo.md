@@ -484,7 +484,9 @@ usuario, pero sí delata por su tamaño que es un anuncio.
   `ahora` es el reloj del **receptor** y `ts` el del **emisor**, así que las dos ventanas absorben
   el desfase entre ambos. La **fila de llamada perdida es idempotente**: su id es
   `hex(SHA-256("krypta-missed-call-v1" ‖ 0x00 ‖ id_contacto ‖ 0x00 ‖ callId))` y, si ya existe, no
-  se guarda ni se avisa otra vez. `accept`, `reject`, `busy` y `hangup` solo actúan sobre la llamada
+  se guarda ni se avisa otra vez. La fila de un invite rancio lleva como hora su `ts`, acotado a
+  `[ahora − 7 días, ahora]` (lo que guarda el buzón), y no la de llegada: así queda en su sitio en el
+  chat. `accept`, `reject`, `busy` y `hangup` solo actúan sobre la llamada
   en curso (mismo `callId`, que es aleatorio), así que no necesitan memoria.
 - **Clave** (`CallService`):
 

@@ -36,7 +36,12 @@ casillas según se vayan cerrando; lo que está hecho lleva la fecha de verifica
 > del 10 sep **no se sostiene**. No se pierde nada (el buzón guarda 7 días), pero lo de la noche
 > esperó a que se abriera la app.
 >
-> **Estado al 12 oct 2026** (O-6 de [AUDITORIA-2026-10-12.md](AUDITORIA-2026-10-12.md)): las dos
+> ❌ **18 oct 2026: y de día**, con el build del 12 oct y una conversación en curso: con la pantalla
+> apagada de 07:16 a 08:05 no llegó nada, y una **llamada de la colaboradora no sonó**; quedó como
+> perdida al abrir la app. Esa mañana, cada lote del buzón entró segundos después de abrir Krypta.
+> El efecto para el usuario no es solo un aviso tardío: también se pierden llamadas.
+>
+> **Estado al 12 oct 2026, vigente el 18 oct** (O-6 de [AUDITORIA-2026-10-12.md](AUDITORIA-2026-10-12.md)): las dos
 > condiciones que el propio proyecto se puso para publicar **siguen sin cumplirse**: (a) la
 > medición de CPU con la app cerrada (§13, «Prueba de no regresión») y (b) probar en 2-3 móviles de **otras
 > marcas** si el fallo es de Transsion o general. La decisión es del autor: esperar a (a) y (b), o

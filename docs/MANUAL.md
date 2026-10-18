@@ -181,7 +181,8 @@ una conexión P2P propia. Recomendaciones:
 - Hay además un latido de seguridad cada ~2 minutos que reintenta la entrega. **Pero no lo
   arregla todo**: algunos móviles (comprobado en un TECNO con HiOS) congelan el proceso y
   suprimen también ese latido, y ahí los mensajes no se avisan hasta que abres la app — se ha
-  medido una noche entera. No se pierden: el nodo los guarda hasta 7 días.
+  medido una noche entera. No se pierden: el nodo los guarda hasta 7 días. Las llamadas, en
+  cambio, no suenan: al abrir la app aparecen como perdidas.
 
 **Qué enseña un aviso.** Por defecto, el nombre del contacto y el texto del mensaje, igual que
 cualquier mensajería. Ese texto **sale de Krypta**: se ve en la pantalla de bloqueo (según cómo

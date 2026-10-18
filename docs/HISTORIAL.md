@@ -1869,3 +1869,15 @@ the sibling-session deadlock (seed 506, fixed by the equal-lineage trigger) and 
 relays to the same lineage repeat key and nonce (seed 504) — hence relay is v4-only. M2b
 (`docs/formal/krypta_m2b.spthy`) verifies "without S nobody adopts a non-honest lineage" only
 **assuming** a helper Tamarin can't close; its recovery traces didn't terminate.
+
+**18 Oct 2026 — a two-phone test on the 12 Oct build, read from the TECNO.** Big files through the
+mailbox worked (a 6.5 MB PDF and a 6.1 MB MP3, assembled and encrypted at rest), a call connected
+and lasted 5 min, and direct delivery with ack left no `entrante directo sin persistir` line.
+Background delivery did not: with the screen off from 07:16 to 08:05 nothing arrived, the
+collaborator's call was recorded as missed, and every batch that morning came seconds after an
+`ACTIVITY_RESUMED` of Krypta (`dumpsys usagestats`), with the heartbeat alarm overdue and unfired
+(PRUEBAS-PENDIENTES §13). The log also showed two client bugs, both fixed the same day: the heartbeat,
+the WAN loop and the wake each fetched the mailbox **in parallel**, so the same 152-envelope batch
+came down twice over mobile data while the heartbeat timed out waiting (`fetchMailbox` is now
+serialized with a `Mutex`). And file bubbles and missed-call rows were dated on arrival, not on
+deposit or call time, so a voice note recorded at 07:16 showed at 08:05, after a text from 07:18.

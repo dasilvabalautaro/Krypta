@@ -9,7 +9,27 @@
 > `~/Desktop/krypta-arm64-debug.apk` (`./gradlew :app:assembleDebug -PslimAbi` + copia) y lo
 > comparte el autor. **Ambos móviles deben tener la misma versión** para cada prueba.
 >
-> Última actualización: **4 oct 2026** — prueba con dos móviles del **3 oct** (11:12–11:14),
+> Última actualización: **18 oct 2026** — prueba con dos móviles de esa mañana (07:03–08:23),
+> revisada desde el TECNO: build del 12 oct (`8fbc5ac`), con el mismo proceso vivo desde la
+> instalación del 12 oct a las 14:40 (5 días y 17 h sin reiniciarse). Según el autor, la
+> colaboradora llevaba la misma versión; desde el TECNO no se puede comprobar, porque v4 lo
+> anuncian los builds del 11 oct y del 12 oct por igual.
+>
+> - ✅ **Archivos grandes por el buzón** (§19.3): un PDF de 6,5 MB y un MP3 de 6,1 MB, más otro MP3
+>   de 3,9 MB, un `.docx`, un PDF de 35 KB y dos notas de voz, todos ensamblados, cifrados en
+>   reposo (`KFV1`), y `staging/` vacío.
+> - ✅ **Llamada** (§19.4): el TECNO llamó a las 08:05:45, conectó a las 08:05:55 y colgaron
+>   normalmente a las 08:10:56, a los 5 minutos.
+> - ✅ **Acuse directo** (§20.1, primera mitad): `→ enviado a …` y `← mensaje de …` por la vía
+>   directa, y ninguna línea `entrante directo sin persistir`.
+> - ✅ **Leído** (§20.3, primera mitad): los cuatro mensajes propios de hoy, la nota de voz incluida,
+>   están en «leído».
+> - ❌ **Entrega en 2.º plano** (§13): con la pantalla apagada de 07:16 a 08:05 no llegó nada, ni
+>   los mensajes de 07:09–07:18 ni una llamada de la colaboradora, que quedó como perdida. Todo
+>   entró 15 s después de abrir Krypta. Cada lote recibido esa mañana coincide con un
+>   `ACTIVITY_RESUMED` de la app.
+>
+> Antes, el **4 oct 2026** — prueba con dos móviles del **3 oct** (11:12–11:14),
 > revisada desde el TECNO (build del 21 sep, `versionCode` 6; la colaboradora había actualizado el
 > 23 sep). **Los archivos ya llegan** (§18):
 >
@@ -577,6 +597,28 @@ alarma), así que **la muestra buena del 10 sep no se sostiene** como arreglo. N
 porque el buzón guarda 7 días, pero lo que llegó de noche esperó a que se abriera la app. No se
 repitió la medición de CPU.
 
+### ❌ Y otra vez el 18 oct 2026 (build del 12 oct), de día y con la otra persona escribiendo
+
+Ya no es una noche: es una conversación en curso. Proceso vivo desde el 12 oct, bucket
+**EXEMPTED (5)**, FGS en marcha. Cronología, con `dumpsys usagestats` y el Diagnóstico:
+
+- **07:03:22** el TECNO escribe «enviame file, imagen, mensaje de voz y llámame» (llega, «leído»).
+  Krypta pasa a segundo plano a las **07:03:26**. Última línea del registro: `wake activo: bucle
+  relajado (180s)` a las 07:02:19.
+- **07:09–07:18** la colaboradora contesta con texto, una imagen y una nota de voz (grabada a las
+  07:16), y llama. Pantalla del TECNO apagada de **07:16:21 a 08:05:12**. **Ninguna línea en el
+  Diagnóstico ni ningún aviso** en ese tiempo.
+- **08:05:17** el autor abre Krypta. A las **08:05:32** empiezan a entrar los mensajes por el
+  buzón: 152 sobres, entre ellos un PDF de 6,5 MB. La llamada aparece como **perdida** a las
+  08:05:36, y los primeros avisos salen a las 08:05:48, con la app ya abierta.
+- El resto de la mañana (08:18, 08:21, 08:23) va igual: cada lote del buzón entra unos segundos
+  después de un `ACTIVITY_RESUMED` de Krypta, nunca antes.
+
+Es decir, **en el TECNO hoy solo se recibe con la app delante**: el wake no despierta a nadie
+mientras está en segundo plano. Sigue sin medirse el CPU del proceso, así que no consta si estaba
+congelado o vivo pero sordo, aunque el cuadro es el de siempre. Una llamada perdida porque el
+móvil no sonó es justo lo que más se nota, así que esto **pesa en la decisión de abajo**.
+
 ### DECISIÓN (2 sep 2026): se deja como está, a la espera de más móviles
 El autor decide **no adoptar push por ahora** y tratar el caso del TECNO como
 **posiblemente particular**, hasta tener más muestras. Razonable con lo que hay: dos móviles,
@@ -966,8 +1008,19 @@ JVM (`RatchetCompromisoTest`, y `RatchetPropertyTest` con v4 y con la transició
      v4 (`207d6341…`, el mismo que el TECNO). **La pareja va por v4**: el mismo día, con el diálogo
      «Verificar identidad» ampliado para enseñar la versión del contacto, el TECNO dice «Su app
      anuncia el protocolo v4». Falta el tamaño pedido (6–8 MB) y cerrar B a mitad.
+     ✅ **18 oct 2026, con el build del 12 oct**: un PDF de 6,5 MB (en disco ocupa 6,8 MB, ya
+     cifrado) y un MP3 de 6,1 MB se ensamblaron enteros en el TECNO, y además otro MP3 de 3,9 MB.
+     Todo llegó por el buzón: el receptor estaba en segundo plano (§13), que cubre de sobra lo de
+     «B cerrado a mitad», porque ningún trozo fue por la vía directa. El MP3 de 6,1 MB entró en
+     varias recogidas, no de una vez. `staging/` quedó vacío. Dos veces la recogida del latido no
+     respondió en 20 s (`buzón (latido): sin respuesta en 20s`) con lotes de 152 y 166 sobres,
+     pero la otra recogida los trajo en el mismo segundo y no se perdió nada.
 4. - [ ] **Llamada** entre los dos con el build nuevo: debe conectar y oírse. Repetirla con B todavía
      en v3 (paso 1): debe conectar igual, por la clave negociada.
+     🟡 **18 oct 2026**: el TECNO llamó, conectó en 10 s y colgaron normalmente a los 5 min
+     (`llamada terminada: finalizada`). Por la duración, se oía, pero eso no consta en el registro:
+     **falta que el autor lo confirme**. La llamada que hizo la colaboradora antes, con el TECNO en
+     segundo plano, no sonó: llegó como perdida al abrir la app (§13). Falta el caso con B en v3.
 5. - [ ] **Reinstalar B** (con `.krbk`) y escribirse: la conversación debe reengancharse sola, y
      en el chat de A debe salir la fila «La sesión con este contacto se ha reiniciado».
 6. - [ ] **W-6 con el relevo**: reinstalar B con la **hora automática apagada y el reloj una hora
@@ -990,6 +1043,10 @@ prueba justo la convivencia.
      `entrante directo sin persistir`. Después, con el receptor en el chat, cortarle la red un
      instante mientras el otro escribe: lo que no llegue a guardarse tiene que acabar llegando por
      el buzón (`→ buzón para …`), sin duplicados ni avisos dobles.
+     🟡 **18 oct 2026, primera mitad ✅**: `→ enviado a …f47d1JYR` a las 07:03:22, 08:19:09 y
+     08:22:08, y `← mensaje de …f47d1JYR` por la vía directa a las 08:11:23 y 08:11:46, sin
+     ninguna línea `entrante directo sin persistir` en las 150 del Diagnóstico. Falta el corte de
+     red con el chat abierto.
 2. - [ ] **Convivencia con un build anterior (O-7).** Con B en el build del 11 oct (solo habla
      `/krypta/msg/1.0.0`) y A en el nuevo, escribirse en los dos sentidos por la vía directa. Todo
      debe llegar: A negocia 1.0.0 con B y da el mensaje por enviado al escribirlo, como antes.
@@ -997,6 +1054,11 @@ prueba justo la convivencia.
      otro lado deben ponerse en «leído». Cerrar y volver a abrir Krypta (o forzar su cierre) y abrir
      el mismo chat: **no** debe salir otro acuse (en el Diagnóstico del otro, ningún mensaje nuevo
      marcado como leído).
+     🟡 **18 oct 2026, primera mitad ✅**: en el TECNO, los cuatro mensajes propios de la mañana
+     (el texto de las 07:03, la nota de voz de las 08:11, «ok» y «Bien») están en «leído». Que la
+     nota de voz esté en «leído» quiere decir que se ensambló al otro lado, porque la burbuja del
+     receptor no nace hasta tener todos los trozos. Falta la segunda mitad (reabrir y que no salga
+     otro acuse): eso se ve en el Diagnóstico del otro móvil.
 4. - [ ] **Contenido de los avisos (O-4).** En Ajustes → Contenido de los avisos, probar los tres
      modos con un mensaje real y el móvil bloqueado: *Todo* (nombre y texto, según el ajuste de
      pantalla de bloqueo del sistema), *Solo nombre* (nombre y «Mensaje nuevo»/«N mensajes
@@ -1009,6 +1071,13 @@ prueba justo la convivencia.
 6. - [ ] **Arranque (O-8).** Con la base ya cifrada: abrir Krypta en frío varias veces y desde una
      notificación; debe abrir sin pausa y con los datos. (Comprobado el 12 oct 2026 en el TECNO:
      arranca, lista las conversaciones con sus vistas previas y dice «conectado».)
+7. - [ ] **Retirada en serie y horas (18 oct 2026).** Con el build del 18 oct en el receptor (APK
+     arm64 de depuración `123944e2…fc84`, en `~/Desktop/krypta-arm64-debug.apk`): que
+     el otro mande un archivo de varios MB con el receptor en segundo plano, y abrir Krypta. En el
+     Diagnóstico, cada `buzón: N mensaje(s) recogido(s)` debe salir **una vez**, no dos con la misma
+     N a la vez. La burbuja del archivo debe llevar la hora en que se mandó, no la de abrir la app,
+     y una llamada que no sonó debe quedar como perdida a la hora en que llamaron, en su sitio
+     entre los mensajes.
 
 ---
 
