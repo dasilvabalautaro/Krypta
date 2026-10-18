@@ -130,7 +130,7 @@
   <header>
     <span class="badge">🔒 Krypta</span>
     <h1>Política de Privacidad</h1>
-    <p class="subtitle">Última actualización: 12 de octubre de 2026</p>
+    <p class="subtitle">Última actualización: 18 de octubre de 2026</p>
   </header>
 
   <nav class="toc">
@@ -220,7 +220,7 @@
   <p>Los dos nodos que la app trae configurados de serie los opera <strong>4000MSNM S.R.L.</strong>,
   la empresa responsable de Krypta. Es por tanto <strong>un solo operador</strong>: quien los
   administra está en posición de ver los metadatos que se describen abajo, de todos los usuarios
-  que no configuren los suyos. Puedes sustituirlos por nodos propios en Ajustes → Nodo WAN.</p>
+  que no configuren los suyos. Puedes sustituirlos por nodos propios en Ajustes → Nodos WAN.</p>
   <ul>
     <li>Los mensajes depositados en el buzón se identifican, cuando tu contacto usa una
     versión reciente de Krypta, por una <strong>etiqueta opaca</strong> derivada del secreto
@@ -256,7 +256,7 @@
     No se guarda ningún registro más allá de eso: el nodo no escribe identificadores de
     usuario (PeerID, direcciones IP, etiquetas de buzón) en sus registros de funcionamiento, y
     el correo del buzón desaparece al entregarse el mensaje (o a los 7 días). Si prefieres no
-    depender de nuestros nodos, la app permite configurar los tuyos en Ajustes → Nodo WAN.</li>
+    depender de nuestros nodos, la app permite configurar los tuyos en Ajustes → Nodos WAN.</li>
   </ul>
 
   <h2 id="permisos">6. Permisos del sistema</h2>
@@ -268,8 +268,10 @@
     <tr><td>Cámara</td><td>Únicamente para escanear el código QR de verificación de
     identidad de un contacto (no se usa para fotos salvo que tú elijas adjuntar una desde
     la galería/cámara al enviarla).</td></tr>
-    <tr><td>Micrófono</td><td>Grabar notas de voz y llamadas de voz/vídeo que tú
-    inicies.</td></tr>
+    <tr><td>Micrófono</td><td>Grabar notas de voz y el audio de las llamadas de voz/vídeo,
+    solo mientras grabas o estás en una llamada.</td></tr>
+    <tr><td>Ajustes de audio</td><td>Pasar el sonido de una llamada del auricular al altavoz y
+    volver.</td></tr>
     <tr><td>Notificaciones</td><td>Avisarte de mensajes y llamadas entrantes. Por defecto el
     aviso muestra quién escribe y el texto del mensaje, y ese texto lo gestiona ya el sistema: se
     puede ver en la pantalla de bloqueo y lo pueden leer las apps a las que hayas dado acceso a
@@ -280,15 +282,19 @@
     bloqueado. Solo se usa para llamadas.</td></tr>
     <tr><td>Vibración</td><td>Vibrar mientras suena una llamada entrante, para que te
     enteres también con el teléfono en silencio.</td></tr>
-    <tr><td>Galería (solo escritura)</td><td>Guardar en <em>Imágenes › Krypta</em> las
-    capturas de pantalla que pidas tú desde el chat. Krypta no lee tu galería: para
-    adjuntar una foto usas el selector del sistema, que solo le entrega la imagen que
-    elijas.</td></tr>
+    <tr><td>Galería (sin permiso)</td><td>Krypta no pide acceso a tu galería. Las capturas
+    de pantalla que pidas tú desde el chat se guardan en <em>Imágenes › Krypta</em> por la vía
+    del sistema que no necesita permiso, y para adjuntar una foto usas el selector del
+    sistema, que solo le entrega la imagen que elijas.</td></tr>
+    <tr><td>Huella, cara o PIN del móvil</td><td>Solo si activas el bloqueo de la app. La
+    comprobación la hace el sistema: Krypta no recibe ni guarda tu huella, tu cara ni tu
+    PIN.</td></tr>
     <tr><td>Servicio en primer plano / inicio automático / optimización de batería</td>
     <td>Mantener la app conectada para poder recibir mensajes y llamadas aunque no la
     tengas abierta.</td></tr>
     <tr><td>Descubrimiento en red local (multicast)</td><td>Encontrar contactos que estén
-    en la misma red WiFi, como atajo más rápido que la red WAN.</td></tr>
+    en la misma red WiFi, como atajo más rápido que la red WAN. <strong>Apagado por
+    defecto</strong>: mientras no lo actives, tu móvil no se anuncia en la red local.</td></tr>
   </table>
 
   <h2 id="backup">7. Copias de seguridad</h2>
@@ -323,8 +329,10 @@
   tenías en el teléfono antes de esta versión siguen guardados tal cual, y si eliges
   <em>abrir</em> un archivo con otra aplicación, esa aplicación recibe una copia sin cifrar
   que ya no controla Krypta.</p>
-  <p>Cada llamada usa además una <strong>clave propia, generada al azar para esa llamada</strong>
-  y acordada entre los dos teléfonos, en vez de derivarse de tu identidad.</p>
+  <p>Con los contactos cuya app está al día, cada llamada usa además una <strong>clave propia,
+  generada al azar para esa llamada</strong> y acordada entre los dos teléfonos, en vez de
+  derivarse de tu identidad. Con un contacto que aún usa una versión antigua de Krypta, la clave
+  de la llamada se deriva de la clave fija que compartís.</p>
   <p><strong>Claves que cambian con cada mensaje, y hasta dónde llegan hoy.</strong> Krypta
   está incorporando un sistema en el que la clave de cifrado <strong>cambia con cada
   mensaje</strong> en lugar de ser fija para cada contacto. Se activa por sí solo, y solo, con

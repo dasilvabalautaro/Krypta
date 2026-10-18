@@ -5,7 +5,7 @@ número de teléfono**. Los móviles se encuentran y hablan entre sí sobre
 [libp2p](https://libp2p.io) (DHT, Circuit Relay v2 y hole punching), con un buzón cifrado para
 cuando el otro está desconectado.
 
-> **Estado: beta, en la última fase de verificación de Google Play antes de salir a producción.** Lo desarrolla y opera **4000MSNM S.R.L.**, un solo
+> **Estado: Google Play aprobó el paso a producción (18 oct 2026).** Lo desarrolla y opera **4000MSNM S.R.L.**, un solo
 > operador. La criptografía de sesión (un doble ratchet por épocas) es propia y **no ha tenido
 > revisión externa**. La solicitud al OTF Security Lab fue rechazada (oct 2026), y desde entonces el
 > proyecto hace **sus propias auditorías**, que no son independientes. El protocolo está
@@ -161,7 +161,7 @@ phone number**. Phones find and talk to each other over libp2p (DHT, Circuit Rel
 punching), with an encrypted store-and-forward mailbox for offline delivery and a
 Google-free wake channel.
 
-**Status: beta, in Google Play's final verification before production release.** Built and operated by **4000MSNM S.R.L.**, a single operator.
+**Status: Google Play approved the move to production (18 Oct 2026).** Built and operated by **4000MSNM S.R.L.**, a single operator.
 The session protocol (an epoch-based double ratchet) is custom and **has not been externally
 reviewed**. A request to the OTF Security Lab was declined in October 2026, and since then the
 project runs **its own audits**, which are not independent. The protocol has a normative

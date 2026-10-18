@@ -62,9 +62,13 @@ tiene que ser creciente).
 | 5           | 1.4         | 7 ago 2026   | generado — añade el nodo primario de São Paulo |
 | 6           | 1.5         | 13 ago 2026  | **subido a Play** (confirmado por el autor el 4 oct) — fiabilidad de avisos, GIF animado, FLAG_SECURE |
 | 7           | 1.6         | 4 oct 2026   | **subido a Play** (aceptado el 4 oct) — ratchet, SQLCipher, nodos São Paulo + Dallas, filtro de conexiones, bloqueo, responder citando, reintento de archivos |
+| 8           | 1.7         | 18 oct 2026  | generado, para producción — protocolo v4, acuse en la entrega directa, acuses de lectura acotados, contenido de los avisos, base v10, una retirada del buzón a la vez |
 
 > **11 oct 2026:** según el autor, Play está en la **última fase de verificación antes de salir a
 > producción**.
+>
+> **18 oct 2026:** según el autor, **Google aceptó el paso a producción**. La versión para
+> producción es la **8** (1.7). Lo que se le comprobó está en el bloque «Versión 8» de abajo.
 
 > La 4 se subió **antes** de que el VPS de São Paulo entrara en `DEFAULT_BOOTSTRAP`, así que
 > esa versión solo conoce los dos nodos domésticos. De ahí la 5: es lo que lleva el nodo
@@ -99,6 +103,32 @@ tiene que ser creciente).
 >
 > Es la versión que lleva **Dallas** a quien tenga la 5 o la 6, y la primera que llega a quien
 > se quedó en la 4 sin WAN.
+
+> ✅ **Versión 8 (1.7), 18 oct 2026, para producción.** El AAB es
+> `app/build/outputs/bundle/release/app-release.aab` (92,9 MB, SHA-256 `8bca2dfb…d7ab1ad`, del
+> commit que sube la versión), con una copia en `~/Desktop/krypta-1.7-release.aab`. Se comprobó
+> antes de entregarlo:
+>
+> - firmado con `krypta.jks`: el SHA-256 del certificado (`77:DA:A5:4C…27:EF:25`) coincide con el
+>   del keystore;
+> - `versionCode 8` / `1.7`, `minSdk 30`, `targetSdk 36` en el manifiesto (`bundletool dump`);
+> - las 12 `.so` (`libgojni`, `libsqlcipher` y `libandroidx.graphics.path`, en las 4 ABIs) a
+>   `0x4000`, y los símbolos nativos en `BUNDLE-METADATA`;
+> - el AAR nativo **reconstruido desde `913d8f8`**, limpio. El anterior llevaba dentro
+>   `0c054eb-modificado`, porque se construyó antes de que el cambio de Go del 12 oct entrara en un
+>   commit;
+> - **los mismos 17 permisos** que la 1.6, así que no hay nada nuevo que declarar en Console;
+> - **la actualización 1.6 → 1.7** en un emulador desechable (Android 15), con las dos versiones
+>   *release* firmadas con la clave real, la 1.6 sacada de su propio AAB del 4 oct. Es la primera
+>   actualización que migra la base de **v9 a v10**. En la 1.6 se creó un contacto y dos mensajes
+>   sin red. Tras instalar la 1.7 encima se arrancó **dos veces** en frío (~1,4 s cada vez, sin
+>   cierres): el contacto, los dos mensajes y el PeerID seguían iguales. Con red, «conectado» a los
+>   3 s, y el Diagnóstico dio DHT, relay en los dos nodos y wake. Después se borraron el contacto y
+>   el AVD, para no dejar sobres en los nodos.
+>
+> Lo que **no** se comprobó en esta versión: el paso de un estado de ratchet en formato 1 (1.6) al
+> formato 2 en un build *release*, porque hace falta un contacto real. Ese paso sí se hizo en vivo
+> entre los dos móviles con builds de depuración el 12 oct (PRUEBAS-PENDIENTES §19.2).
 
 ## Listo
 

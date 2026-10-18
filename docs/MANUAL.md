@@ -279,7 +279,7 @@ añadiste.
 - **Apariencia (tema):** elige el tema de la app entre **Sistema**, **Claro** y **Oscuro**.
   Por defecto es **Sistema**, que sigue el modo claro/oscuro del móvil (incluido el cambio
   automático por horario). El cambio se aplica al instante, sin reiniciar.
-- **Nodo WAN (bootstrap):** lista de nodos de arranque a la red (uno por línea). Viene
+- **Nodos WAN (bootstrap):** lista de nodos de arranque a la red (uno por línea). Viene
   precargado con el nodo público de Krypta; puedes añadir otros o dejarlo en blanco para
   forzar modo solo-LAN.
 - **Estado WAN / Diagnóstico:** panel con el estado de conexión DHT/relay/wake y un log

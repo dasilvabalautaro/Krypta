@@ -41,7 +41,9 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   copy, voice and video calls, safety number + QR, block, clear/delete chat, `.krbk` backup, app
   lock, notification-content setting, light/dark theme, in-app help, `FLAG_SECURE` on the chat.
 - **Infra**: two VPS run by **4000MSNM S.R.L.** (São Paulo primary, Dallas backup), see Operations.
-- **Status**: Play versionCode 7 (1.6, protocol v3) uploaded 4 Oct 2026, in final verification. **Open
+- **Status**: Google approved the move to production on 18 Oct 2026. Play has versionCode 7 (1.6,
+  protocol v3, uploaded 4 Oct); versionCode 8 (1.7, protocol v4, AAR from `913d8f8`) was built on
+  18 Oct for production. **Open
   blocker**: background delivery fails on phones that freeze processes (TECNO/HiOS; 8 h without a
   WAN cycle on 3–4 Oct; on 18 Oct, with the 12 Oct build, it received only with the app open and
   missed a call) — see [docs/PLAY-STORE.md](docs/PLAY-STORE.md) and PRUEBAS-PENDIENTES §13.

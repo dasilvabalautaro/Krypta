@@ -1881,3 +1881,14 @@ the WAN loop and the wake each fetched the mailbox **in parallel**, so the same 
 came down twice over mobile data while the heartbeat timed out waiting (`fetchMailbox` is now
 serialized with a `Mutex`). And file bubbles and missed-call rows were dated on arrival, not on
 deposit or call time, so a voice note recorded at 07:16 showed at 08:05, after a text from 07:18.
+
+**18 Oct 2026 — Google approves production; versionCode 8 (1.7) built.** Two things worth keeping.
+The native AAR in `libs/` carried `0c054eb-modificado`: it had been built from the working tree on
+12 Oct before the Go change of that day was committed, so the binary matched no commit. It was
+rebuilt from `913d8f8` before the release; check the embedded commit before every release, not
+only the 16 KB pages. And the upgrade test (1.6 → 1.7, both release-signed, DB v9 → v10) almost
+didn't happen: every system image in the SDK had been emptied, so no emulator could boot, and
+`-read-only` refuses an AVD that has never booted. A fresh `google_apis` x86_64 image plus a
+throwaway AVD did it. The privacy policy review found one claim the code doesn't keep: "every call
+uses its own random key" is only true with contacts that negotiate; with an old-version contact the
+call key is still derived from the static secret. The policy says so now.

@@ -1072,7 +1072,7 @@ prueba justo la convivencia.
      notificación; debe abrir sin pausa y con los datos. (Comprobado el 12 oct 2026 en el TECNO:
      arranca, lista las conversaciones con sus vistas previas y dice «conectado».)
 7. - [ ] **Retirada en serie y horas (18 oct 2026).** Con el build del 18 oct en el receptor (APK
-     arm64 de depuración `123944e2…fc84`, en `~/Desktop/krypta-arm64-debug.apk`): que
+     arm64 de depuración `72aa5bdf…f24d`, en `~/Desktop/krypta-arm64-debug.apk`): que
      el otro mande un archivo de varios MB con el receptor en segundo plano, y abrir Krypta. En el
      Diagnóstico, cada `buzón: N mensaje(s) recogido(s)` debe salir **una vez**, no dos con la misma
      N a la vez. La burbuja del archivo debe llevar la hora en que se mandó, no la de abrir la app,

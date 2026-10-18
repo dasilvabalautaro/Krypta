@@ -174,7 +174,7 @@ object HelpContent {
                 "conectado y ve tu IP. Y si escribes a alguien desconectado, el mensaje " +
                 "espera en su buzón: con un contacto que tenga Krypta al día va bajo una " +
                 "etiqueta opaca, sin remitente ni destinatario; si no, con los dos PeerID y " +
-                "la hora. Puedes usar tu propio nodo en Ajustes → Nodo WAN.",
+                "la hora. Puedes usar tu propio nodo en Ajustes → Nodos WAN.",
         ),
         HelpItem(
             category = "Privacidad y seguridad",
