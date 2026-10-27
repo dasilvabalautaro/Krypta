@@ -47,7 +47,7 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   blocker**: background delivery fails on phones that freeze processes (TECNO/HiOS; 8 h without a
   WAN cycle on 3–4 Oct; on 18 Oct, with the 12 Oct build, it received only with the app open and
   missed a call) — see [docs/PLAY-STORE.md](docs/PLAY-STORE.md) and PRUEBAS-PENDIENTES §13.
-  No external review: OTF declined, NLnet dropped, and since 11 Oct the project runs **its own
+  External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   audits** (never call them independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
   Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20.
 

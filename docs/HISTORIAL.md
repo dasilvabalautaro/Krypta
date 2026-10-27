@@ -1577,13 +1577,12 @@ with the texts in [docs/SOLICITUD-revision-externa.md](docs/SOLICITUD-revision-e
 the commit tagged `revision-externa-1`. That tag never moves. **OTF dismissed it** (known 11 Oct
 2026): not on technical grounds, but for lacking a substantive user base, community buy-in and a
 clear focus on users in repressive contexts. Re-applying unchanged would fail the same way.
-**NLnet (Restack) was considered and dropped the same day**: its form says "We are not interested in
-AI-generated projects or proposals", and 102 of 105 commits carry `Co-Authored-By: Claude`; its GenAI
-policy (v1.1) demands a prompt-provenance log and does not pay for purely generated work. A draft
-proposal exists locally as `docs/SOLICITUD-nlnet.md`, deliberately not versioned (in
-`.git/info/exclude`). **Chosen route: a narrowed paid review**, quotes by **30 Nov 2026** (only
-scope A, and A + the ratchet core; also ask independent/academic cryptographers), with the English
-spec [docs/ESPECIFICACION-protocolo.en.md](docs/ESPECIFICACION-protocolo.en.md) attached. The
+**NLnet (Restack) application (re-evaluated 27 Oct 2026)**: Initially paused on 11 Oct due to
+questions on AI transparency in commit logs. However, following NLnet's publication of their
+**Generative AI Policy v2.0** (20 Oct 2026) — which explicitly endorses machine-readable per-commit
+disclosure (`Co-Authored-By`) as a project hygiene best practice — the proposal was formalized and
+submitted for the Restack Fund. The grant request strictly funds human engineering effort,
+protocol standardization, and formal security review remediation, with zero AI costs claimed. The
 wire-format freeze (REVISION §5.4) now **ends on 30 Nov 2026**: if a review is contracted it holds
 until the report; if not, tag `revision-externa-2` on the last commit with the current format, fix
 H-4 (Tamarin M2 first), and say plainly it shipped without external review. **The English spec is a

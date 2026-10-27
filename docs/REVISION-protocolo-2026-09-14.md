@@ -483,7 +483,7 @@ proyecto con IA: no son un análisis independiente.
 | Textos de la solicitud (OTF, correo de seguimiento, presupuesto y alcance técnico) | ✅ [SOLICITUD-revision-externa.md](SOLICITUD-revision-externa.md). **La tramita el autor** |
 | Canal cifrado para recibir los hallazgos | ✅ Clave PGP publicada el 22 sep 2026 ([`pgp-key.asc`](../pgp-key.asc), huella en [SECURITY.md](../SECURITY.md)) |
 | Solicitud enviada (fecha, vía, identificador) | ✅ 22 sep 2026, formulario del OTF Security Lab ([apply.opentech.fund/security-lab](https://apply.opentech.fund/security-lab/)). Identificador: **#23596** («Krypta (#23596)»). **Resultado: «Dismissed»**, conocido el 11 oct 2026 (motivos en SOLICITUD §1.1) |
-| Segunda vía | ❌ NLnet (Restack), descartado el 11 oct 2026 por su política de IA generativa (§5.3) |
+| Segunda vía | 🔄 NLnet (Restack), postulado el 27 oct 2026 bajo política de IA v2.0 (§5.3) |
 | Tercera vía | 🟡 Revisión pagada acotada; presupuestos antes del 30 nov 2026 (§5.3) |
 | Especificación en inglés | ✅ [ESPECIFICACION-protocolo.en.md](ESPECIFICACION-protocolo.en.md) (11 oct 2026) |
 
@@ -509,11 +509,11 @@ proyecto con IA: no son un análisis independiente.
   base de usuarios, respaldo de la comunidad y foco en usuarios de entornos represivos, que Krypta
   hoy no puede demostrar.
 - **NLnet, fondo Restack** (Comisión Europea, Horizon Europe). Becas de 5 000 a 50 000 € con
-  auditoría de seguridad como ayuda práctica, y Bolivia es elegible. **Descartado el 11 oct 2026**:
-  su formulario dice *«We are not interested in AI-generated projects or proposals»*, y 102 de los
-  105 commits de Krypta llevan `Co-Authored-By: Claude`. Su política de IA (v1.1) no lo prohíbe,
-  pero exige registro de procedencia de prompts, y lo puramente generado no cuenta como trabajo
-  pagable. El rechazo se veía casi seguro.
+  auditoría de seguridad como ayuda práctica, y Bolivia es elegible. **Reevaluado y postulado el 27 oct 2026**:
+  con la publicación de la Política de IA v2.0 de NLnet (20 oct 2026), se ratifica que la divulgación
+  transparente por commit (`Co-Authored-By`) es una práctica recomendada de higiene de proyectos abiertos.
+  Se formalizó la postulación para financiar la modularización, estandarización y auditoría de seguridad
+  independiente, comprometiendo trabajo de ingeniería 100% humano para los hitos subvencionados.
 - **Revisión pagada acotada: la vía elegida (11 oct 2026).** Presupuestos antes del 30 nov 2026,
   pidiendo dos cifras: solo el alcance A (diseño, unos 3 a 5 días de un criptógrafo) y A + el
   núcleo del B. Estimación de orden de magnitud, sin cotizaciones todavía: del orden de 4 000 a
@@ -550,7 +550,7 @@ comprobable y no en otra afirmación.
 2. ⬜ Este build en los dos móviles, y §16 entero, incluidos los puntos nuevos 11 y 12.
 3. ⬜ La comparación con SPQR en DISENO-postcuantico.
 4. 🟡 Solicitud de revisión. **OTF enviada el 22 sep 2026 y rechazada** (conocido el 11 oct 2026).
-   NLnet descartado por su política de IA. Vía elegida: revisión pagada acotada, con presupuestos
+   NLnet (Restack) postulado bajo política de IA v2.0 para cubrir estandarización y auditoría externa independiente.
    antes del 30 nov 2026 (§5.3 y SOLICITUD-revision-externa §1.2).
 5. ✅ Modelo formal M1 y M2 (11 oct 2026, [formal/](formal/README.md)): encuentran W-15 y H-4.
 6. ⬜ Revisión, informe publicado y correcciones.

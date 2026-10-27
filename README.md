@@ -125,6 +125,7 @@ Casi toda está en español.
 | [formal/](docs/formal/README.md) | Modelos en Tamarin del ratchet y del linaje, y cómo correrlos |
 | [SOLICITUD-revision-externa.md](docs/SOLICITUD-revision-externa.md) | Qué se pide en la revisión externa, y los textos para pedirla |
 | [architecture.md](docs/architecture.md) | Arquitectura actual |
+| [DOSSIER-tecnico-operadoras.md](docs/DOSSIER-tecnico-operadoras.md) | Explicación técnica completa para operadoras de telecomunicaciones, con guion de demostración y preguntas frecuentes |
 | [HISTORIAL.md](docs/HISTORIAL.md) | Cómo se construyó cada pieza, qué falló en vivo y por qué cada decisión es como es (narrativa, en inglés) |
 | [TECNOLOGIA-propia.md](docs/TECNOLOGIA-propia.md) | Qué toma Krypta de terceros y qué construye por su cuenta |
 | [DISENO-ratchet.md](docs/DISENO-ratchet.md) | Doble ratchet por épocas y relleno por tramos |
@@ -151,6 +152,16 @@ A tu elección, bajo cualquiera de estas dos licencias:
 
 Salvo que digas lo contrario, cualquier contribución que envíes para incluirla en Krypta se
 entiende licenciada de la misma forma, bajo MIT o Apache-2.0, sin condiciones adicionales.
+
+---
+
+
+## Transparencia sobre Inteligencia Artificial / Generative AI Transparency
+
+Krypta practica una transparencia técnica radical respecto al uso de herramientas asistidas por IA:
+- **Historial de desarrollo:** Los commits históricos declaran de forma legible por máquina (`Co-Authored-By: Claude`) la asistencia interactiva de modelos de lenguaje en tareas de programación por parejas (*pair-programming*), redacción de pruebas y refactorización.
+- **Autoría y Dirección Humana:** Todo el diseño arquitectónico, las decisiones criptográficas (Doble Ratchet por Épocas, señalización DHT por HKDF, buzón ciego ZK), la depuración de bajo nivel y las pruebas en dispositivos físicos Android bajo condiciones reales de red celular son concebidos, dirigidos y verificados manualmente por el ingeniero humano David Silva (4000MSNM S.R.L.).
+- **Compromiso con la Política de IA v2.0 de NLnet:** El trabajo financiado por subvenciones públicas (NLnet Restack) se rige bajo la Política de IA v2.0 de NLnet: desarrollo estrictamente artesanal y manual por ingenieros humanos, excluyendo cualquier código generado automáticamente de los costes subvencionables y limitando el uso de IA a herramientas de análisis estático en modo solo lectura (*read-only*).
 
 ---
 

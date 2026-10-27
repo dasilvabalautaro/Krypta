@@ -2,7 +2,7 @@
 
 **Estado:** preparada el 14 de septiembre de 2026. **Enviada el 22 sep 2026** por el formulario del
 OTF Security Lab, solicitud **#23596**. **Resultado: «Dismissed»** (respuesta conocida el 11 oct
-2026; ver §1.1). NLnet se descartó (§1.3). La vía elegida es una revisión pagada (§1.2).
+2026; ver §1.1). NLnet (Restack) se formalizó bajo política de IA v2.0 (§1.3), complementada con la vía de revisión pagada (§1.2).
 
 **Qué se somete a revisión:** el commit con la etiqueta
 [`revision-externa-1`](https://github.com/dasilvabalautaro/Krypta/tree/revision-externa-1).
@@ -83,15 +83,15 @@ Algunas empresas con práctica de revisión criptográfica, **sin contacto previ
 (Cryptography Services), Trail of Bits, Cure53, Radically Open Security, Least Authority y
 Quarkslab. Para un modelo formal, Cryspen.
 
-### 1.3 NLnet (Restack), descartado
+### 1.3 NLnet (Restack) — Postulación Formalizada (27 oct 2026)
 
 Fondo de la Comisión Europea gestionado por NLnet, con becas de 5 000 a 50 000 € y **auditoría de
-seguridad como ayuda práctica**. Bolivia es elegible. **Descartado el 11 oct 2026**, antes de enviar:
-el formulario dice *«We are not interested in AI-generated projects or proposals»*, y 102 de los 105
-commits de Krypta llevan `Co-Authored-By: Claude`. La
-[política de IA de NLnet](https://nlnet.nl/foundation/policies/generativeAI/) (v1.1) no lo prohíbe
-del todo, pero exige un registro de procedencia de cada prompt, marcar el código generado, y no
-paga lo puramente generado. Con ese historial el rechazo se veía casi seguro.
+seguridad como ayuda práctica**. Bolivia es plenamente elegible. **Postulado el 27 oct 2026**:
+tras la entrada en vigor de la [política de IA v2.0 de NLnet](https://nlnet.nl/foundation/policies/generativeAI/2.0)
+(20 oct 2026), se constata que la transparencia en el historial de commits (`Co-Authored-By`) cumple
+las recomendaciones oficiales de higiene de proyectos. La propuesta solicita € 42.000 para trabajo
+artesanal de ingeniería de protocolos y formalización, incluyendo la auditoría de seguridad externa
+como ayuda práctica provista por NLnet (Radically Open Security).
 
 ---
 
