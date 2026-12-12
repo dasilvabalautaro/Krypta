@@ -62,7 +62,8 @@ tiene que ser creciente).
 | 5           | 1.4         | 7 ago 2026   | generado — añade el nodo primario de São Paulo |
 | 6           | 1.5         | 13 ago 2026  | **subido a Play** (confirmado por el autor el 4 oct) — fiabilidad de avisos, GIF animado, FLAG_SECURE |
 | 7           | 1.6         | 4 oct 2026   | **subido a Play** (aceptado el 4 oct) — ratchet, SQLCipher, nodos São Paulo + Dallas, filtro de conexiones, bloqueo, responder citando, reintento de archivos |
-| 8           | 1.7         | 18 oct 2026  | generado, para producción — protocolo v4, acuse en la entrega directa, acuses de lectura acotados, contenido de los avisos, base v10, una retirada del buzón a la vez |
+| 8           | 1.7         | 18 oct 2026  | generado (¿subido? el autor no lo confirmó; por eso la siguiente es la 9) — protocolo v4, acuse en la entrega directa, acuses de lectura acotados, contenido de los avisos, base v10, una retirada del buzón a la vez |
+| 9           | 1.7.1       | 12 dic 2026  | generado, para producción — mismo código que la 1.7 (solo cambia la versión), tras la aprobación de Google |
 
 > **11 oct 2026:** según el autor, Play está en la **última fase de verificación antes de salir a
 > producción**.
@@ -129,6 +130,24 @@ tiene que ser creciente).
 > Lo que **no** se comprobó en esta versión: el paso de un estado de ratchet en formato 1 (1.6) al
 > formato 2 en un build *release*, porque hace falta un contacto real. Ese paso sí se hizo en vivo
 > entre los dos móviles con builds de depuración el 12 oct (PRUEBAS-PENDIENTES §19.2).
+
+> ✅ **Versión 9 (1.7.1), 12 dic 2026, para producción.** El autor avisa de que Google aprobó la
+> app. Se sube el `versionCode` a 9 porque no consta si la 8 llegó a la Console, y la 9 vale en los
+> dos casos. Desde `dc019aa` solo cambió documentación, así que el código es el de la 1.7. El AAB es
+> `app/build/outputs/bundle/release/app-release.aab` (92,9 MB, SHA-256 `4802c7cb…1a7cd77e`), con
+> una copia en `~/Desktop/krypta-1.7.1-release.aab`. Se comprobó:
+>
+> - los 344 tests JVM pasan, y `lintRelease` da 0 errores;
+> - firmado con `krypta.jks`, con el mismo certificado SHA-256 (`77:DA:A5:4C…27:EF:25`), y
+>   `jarsigner -verify` lo da por bueno;
+> - `versionCode 9` / `1.7.1`, `minSdk 30`, `targetSdk 36` en el manifiesto (`bundletool dump`);
+> - las 12 `.so` a `0x4000`, y los símbolos nativos y el `proguard.map` en `BUNDLE-METADATA`;
+> - `libgojni.so` idéntica byte a byte a la de la 1.7, cuyo AAR se construyó desde `913d8f8`;
+> - permisos y servicios del manifiesto idénticos a los de la 1.7, así que no hay nada nuevo que
+>   declarar en Console.
+>
+> No se repitió la prueba de actualización en el emulador: no hay migración nueva (la base sigue
+> en v10) ni código distinto respecto a la 1.7, cuya actualización desde la 1.6 sí se probó.
 
 ## Listo
 
