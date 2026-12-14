@@ -1004,12 +1004,13 @@ class ChatService @Inject constructor(
         f: chat.neto.krypta.core.AssembledFile,
         ts: Long?,
     ): Message? {
-        // Misma guarda que en onReceived: ni el eco de un envío propio ni un id que ya es de
-        // otra conversación pueden sobrescribir nada.
-        val existing = messages.findById(fileId)
-        if (existing != null && (existing.senderId == SELF || existing.conversationId != contact.id)) {
-            return null
-        }
+        // La misma guarda que en [persistEnvelope]: un id que ya existe **no se reescribe
+        // nunca**, sea el eco de un envío propio, el de otra conversación o este mismo archivo
+        // otra vez. Antes, en la misma conversación, se sobrescribía: un archivo que el emisor
+        // reenviaba porque se perdieron los acuses volvía a DELIVERED (no leído), cambiaba de
+        // hora y avisaba de nuevo (D-5 de docs/AUDITORIA-2026-12-14.md). Devolver null acusa
+        // el sobre sin tocar nada.
+        if (messages.findById(fileId) != null) return null
         val descriptor = MessageEnvelope.wrapReply(
             f.replyTo,
             MessageEnvelope.encodeFileDescriptor(f.name, f.mime, f.size, f.path),

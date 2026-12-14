@@ -131,8 +131,10 @@ through the node's **mailbox**. On both, the receiver **stores before acknowledg
   receiver 1.0.0 is negotiated, which has no ack and counts as sent once written (as before).
 
 Since an envelope can arrive twice (ack lost → also through the mailbox), the receiver **never
-rewrites an id it already has** (`T`/`I` by their `<id>`, the rest by the mailbox id): the duplicate
-is acked and is not marked unread again nor notified again. With v2, the digest of §5.9 also
+rewrites an id it already has** (`T`/`I` by their `<id>`, an `F`/`K` file by its `fileId` since
+14 Dec 2026 (D-5), the rest by the mailbox id): the duplicate is acked and is not marked unread
+again nor notified again. On the sender, a message already marked as read does not go back to
+"sent" or "failed" even if the send returns after the read receipt (D-6). With v2, the digest of §5.9 also
 discards it before decrypting.
 
 ---

@@ -191,9 +191,10 @@ class ChatServiceTest {
         override suspend fun findById(id: String): Message? = saved.find { it.id == id }
         override suspend fun findByStatus(status: MessageStatus, limit: Int): List<Message> =
             saved.filter { it.status == status }.sortedByDescending { it.timestamp }.take(limit)
+        // Como `MessageDao.UPDATE_STATUS_SQL`: un READ no se rebaja (D-6).
         override suspend fun updateStatus(id: String, status: MessageStatus) {
             val i = saved.indexOfFirst { it.id == id }
-            if (i >= 0) saved[i] = saved[i].copy(status = status)
+            if (i >= 0 && saved[i].status != MessageStatus.READ) saved[i] = saved[i].copy(status = status)
         }
         override suspend fun markIncomingRead(conversationId: String): List<String> {
             val ids = saved.filter {
@@ -1290,6 +1291,42 @@ class ChatServiceTest {
         assertArrayEquals(fileBytes, rxFileStore.assembled)
         assertEquals(1, rxMessages.saved.size)
         assertEquals(MessageStatus.DELIVERED, rxMessages.saved.single().status)
+    }
+
+    /**
+     * D-5 de docs/AUDITORIA-2026-12-14.md: un archivo que ya tenemos no se reescribe. Pasa
+     * cuando el emisor lo reenvía entero porque se perdieron los acuses: antes volvía a
+     * DELIVERED (no leído), cambiaba de hora y avisaba otra vez.
+     */
+    @Test
+    fun `un archivo reenviado que ya tenemos no se reescribe ni avisa otra vez`() = runTest {
+        val senderSig = FakeSignaling()
+        val sender = ChatService(senderSig, cipher, FakeMessages(), FakeContacts(listOf(contact)), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+        val rxSig = FakeSignaling()
+        val rxMessages = FakeMessages()
+        val rxFileStore = FakeFileStore()
+        val rx = ChatService(rxSig, cipher, rxMessages, FakeContacts(listOf(contact)), FakeKeyExchange(), RendezvousService(), rxFileStore, backgroundScope, testSessions(FakeKeyExchange()))
+        val avisados = mutableListOf<String>()
+        rx.setIncomingNotifier { _, m -> avisados.add(m.id) }
+        val processor: suspend (String, ByteArray, String, Long) -> Boolean =
+            { p, c, i, t -> rxSig.registeredMailboxProcessor!!(p, c, i, t, "") }
+
+        sender.sendFile(contact, "doc.pdf", "application/pdf", ByteArray(60 * 1024) { 7 })
+        val envs = senderSig.sentAll.toList()
+        envs.forEachIndexed { i, e -> assertTrue(processor(contact.peerId, e, "env-$i", 100L + i)) }
+        val recibido = rxMessages.saved.single()
+        assertEquals(listOf(recibido.id), avisados)
+        // Lo lee.
+        rx.markConversationRead(contact)
+        assertEquals(MessageStatus.READ, rxMessages.saved.single().status)
+
+        // El emisor lo reenvía entero (mismo fileId, sobres nuevos en el buzón).
+        envs.forEachIndexed { i, e -> assertTrue("se acusa", processor(contact.peerId, e, "env-bis-$i", 900L + i)) }
+
+        val fila = rxMessages.saved.single()
+        assertEquals("sigue leído", MessageStatus.READ, fila.status)
+        assertEquals("no cambia de hora", recibido.timestamp, fila.timestamp)
+        assertEquals("no avisa otra vez", listOf(recibido.id), avisados)
     }
 
     /** Vaciar un chat borra sus mensajes y pide borrar los archivos locales; el contacto queda. */

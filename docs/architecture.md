@@ -331,7 +331,9 @@ confirmar: el procesador del buzón y el nuevo **procesador directo**
 el byte de acuse de `/krypta/msg/1.1.0`; sin él, el emisor deja el sobre en el buzón. Un
 `RatchetException` («no abre») es lo único que cae al camino v1: cualquier otro error al recibir se
 propaga, y así no se confirma. Un id que ya existe no se reescribe nunca (el duplicado que trae
-un acuse perdido se confirma sin volver a avisar). Ver
+un acuse perdido se confirma sin volver a avisar); desde el 14 dic 2026 tampoco el de un
+**archivo** reenviado entero (D-5). Y un saliente en READ no vuelve a SENT ni a FAILED aunque el
+envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6). Ver
 [ESPECIFICACION-protocolo.md](ESPECIFICACION-protocolo.md) §3.1.
 - `RendezvousService` — **implementación real** de `HKDF-SHA256` (RFC 5869):
   `rendezvous = HKDF(shared_secret, info="krypta-rdv:"+fecha)` → 32 bytes. Rotativo por

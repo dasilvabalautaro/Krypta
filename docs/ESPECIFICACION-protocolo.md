@@ -127,8 +127,10 @@ el **buzón** del nodo. En las dos, el receptor **guarda antes de confirmar**:
   anterior se negocia 1.0.0, que no tiene acuse y se da por enviado al escribirlo (como antes).
 
 Como un sobre puede llegar dos veces (acuse perdido → también por el buzón), el receptor **no
-reescribe nunca un id que ya tiene** (`T`/`I` por su `<id>`, el resto por el id del buzón): el
-duplicado se confirma y no vuelve a marcarse como no leído ni a avisar. Con v2, además, la huella
+reescribe nunca un id que ya tiene** (`T`/`I` por su `<id>`, un archivo `F`/`K` por su `fileId`
+desde el 14 dic 2026 (D-5), el resto por el id del buzón): el duplicado se confirma y no vuelve a
+marcarse como no leído ni a avisar. En el emisor, un mensaje que ya consta como leído no vuelve a
+«enviado» ni a «fallido» aunque el envío vuelva después del acuse de lectura (D-6). Con v2, además, la huella
 del §5.9 lo descarta antes de descifrar.
 
 ---

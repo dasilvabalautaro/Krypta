@@ -45,7 +45,7 @@ class RoomMessageRepository @Inject constructor(
         dao.findByStatus(status, limit).map(::toDomain)
 
     override suspend fun updateStatus(id: String, status: MessageStatus) =
-        dao.updateStatus(id, status)
+        dao.updateStatus(id, status, MessageStatus.READ)
 
     // En una transacción: un entrante que llegue entre leer los ids y marcarlos no puede quedar
     // marcado como leído sin estar en la lista (no se acusaría nunca).

@@ -57,8 +57,9 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE status = :status ORDER BY timestamp DESC LIMIT :limit")
     suspend fun findByStatus(status: MessageStatus, limit: Int): List<MessageEntity>
 
-    @Query("UPDATE messages SET status = :status WHERE id = :id")
-    suspend fun updateStatus(id: String, status: MessageStatus)
+    // Un READ no se rebaja nunca (D-6): ver UPDATE_STATUS_SQL.
+    @Query(UPDATE_STATUS_SQL)
+    suspend fun updateStatus(id: String, status: MessageStatus, read: MessageStatus)
 
     @Query(
         "UPDATE messages SET status = :read " +
@@ -89,6 +90,16 @@ interface MessageDao {
         const val OBSERVE_RECENT_SQL =
             "SELECT * FROM (SELECT * FROM messages WHERE conversationId = :conversationId " +
                 "ORDER BY timestamp DESC LIMIT :limit) ORDER BY timestamp ASC"
+
+        /**
+         * Cambia el estado de un mensaje **salvo que ya esté leído** (D-6 de
+         * docs/AUDITORIA-2026-12-14.md). El acuse de lectura puede llegar antes de que el envío
+         * vuelva: el SENT que escribía `Outbox` después devolvía el ✓✓ a ✓, y un FAILED lo
+         * reenviaba. READ es el último estado de un saliente; como `peerProtocol` (H-2), solo
+         * sube. `MessageStatusSqlTest` corre esta cadena en la JVM.
+         */
+        const val UPDATE_STATUS_SQL =
+            "UPDATE messages SET status = :status WHERE id = :id AND status != :read"
 
         const val COUNT_SINCE_SQL =
             "SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND timestamp >= " +

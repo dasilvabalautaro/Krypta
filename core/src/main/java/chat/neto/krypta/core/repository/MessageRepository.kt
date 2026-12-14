@@ -49,6 +49,10 @@ interface MessageRepository {
     /** Guarda varios de una vez, en una sola transacción (la conversión del historial). */
     suspend fun saveAll(messages: List<Message>)
 
+    /**
+     * Cambia el estado de un mensaje, **salvo que ya esté en READ**: un saliente leído no vuelve
+     * a SENT ni a FAILED aunque el envío vuelva después del acuse de lectura (D-6).
+     */
     suspend fun updateStatus(id: String, status: MessageStatus)
 
     /**
