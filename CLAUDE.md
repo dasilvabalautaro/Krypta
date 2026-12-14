@@ -72,6 +72,9 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
 - Read receipts carry **only what just went from unread to read** (`markIncomingRead` returns it), in
   batches of 100 (O-2).
 - Budgets: every WAN step has its own; `pollOnce` must fit in 45 s (broadcast ~60 s, wake lock 55 s).
+- The heartbeat schedules its next alarm **at the start** of `onReceive`, and every WAN cycle
+  re-seeds it if it is >15 min overdue (D-2). On HiOS, `dumpsys alarm` **hides** held alarms
+  from its pending list: read `Pending alarms per uid` and `dumpsys activity broadcasts history`.
 
 **Ratchet and protocol**
 - The ratchet state is **saved before the bytes leave**, and `RatchetSessions` serializes each

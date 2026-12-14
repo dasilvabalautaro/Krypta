@@ -439,6 +439,8 @@ Fase 8, sin cambios de protocolo (todo ocurre en el dispositivo):
 - **`HeartbeatReceiver`** (AlarmManager, `setAndAllowWhileIdle`, ~2 min, sin throttling
   gracias a la exención de Doze): red de seguridad final para móviles que suspenden la red
   en 2.º plano pese a lo anterior — hace un `pollOnce()` (reconecta DHT + revisa buzón).
+  Programa el siguiente latido **al empezar**, no al terminar la retirada, y cada ciclo WAN
+  lo vuelve a sembrar si lleva más de 15 min vencido (D-2, 14 dic 2026).
 - La supresión de notificaciones mientras la app está visible se controla con un observer
   de `ProcessLifecycleOwner` **en el hilo principal** (`@Volatile uiVisible`).
 

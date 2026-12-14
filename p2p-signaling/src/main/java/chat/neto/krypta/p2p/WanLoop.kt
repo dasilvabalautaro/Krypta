@@ -43,6 +43,12 @@ internal class WanLoop(
     private val scope: CoroutineScope,
     private val log: DiagnosticsLog,
     private val steps: WanSteps,
+    /**
+     * Se llama al empezar cada vuelta del bucle, pase lo que pase con la red. Lo usa la app
+     * para resembrar el latido si se perdió (D-2 de docs/AUDITORIA-2026-12-14.md); devuelve
+     * `true` si lo resembró, y eso queda en el Diagnóstico.
+     */
+    private val onCycle: () -> Boolean = { false },
 ) {
     private fun logLine(msg: String) = log.line(msg)
 
@@ -90,6 +96,9 @@ internal class WanLoop(
      */
     private suspend fun loop() {
         while (true) {
+            if (runCatching { onCycle() }.getOrDefault(false)) {
+                logLine("latido: estaba vencido, se vuelve a programar")
+            }
             val bootstrap = bootstrapAddr
             if (bootstrap != null) {
                 // Todo el ciclo bajo un plazo máximo. Cada paso lleva además el suyo (ver

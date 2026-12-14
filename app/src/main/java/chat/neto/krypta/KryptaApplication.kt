@@ -1,6 +1,7 @@
 package chat.neto.krypta
 
 import android.app.Application
+import chat.neto.krypta.p2p.ChatService
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
@@ -16,9 +17,16 @@ class KryptaApplication : Application() {
     @Inject
     lateinit var notifier: IncomingNotifier
 
+    @Inject
+    lateinit var chatService: ChatService
+
     override fun onCreate() {
         super.onCreate() // Hilt inyecta los campos aquí
         notifier.attach()
+        // Cada ciclo WAN comprueba que el latido siga programado y lo resiembra si se perdió
+        // (D-2 de docs/AUDITORIA-2026-12-14.md). Va aquí y no en el servicio por lo mismo que
+        // el aviso: un proceso revivido solo por una alarma también pasa por la Application.
+        chatService.setWanCycleHook { HeartbeatReceiver.reseedIfOverdue(this) }
         // Copias en claro que quedaron de un "abrir con otra app" de una sesión anterior. Se
         // limpian al arrancar el proceso y no al volver a la app: si el usuario está viendo un
         // PDF en otro visor, quitarle el fichero de debajo sería peor que dejarlo un rato más.

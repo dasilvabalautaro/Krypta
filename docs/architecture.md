@@ -122,6 +122,17 @@ desacoplados y testeables.
   host nativo, con lo que `startDht` era un no-op silencioso—, así que ahora hace `start()` y
   cae al bootstrap persistido; y `HeartbeatReceiver` relanza el FGS.
 
+  **El latido no depende del final de la retirada (14 dic 2026, D-2 de
+  [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md))**: la alarma es de un disparo y la
+  siguiente se programaba en el `finally` de `onReceive`, así que un proceso muerto o colgado a
+  mitad de `pollOnce` dejaba la cadena sin alarma. Ahora se programa al principio de `onReceive`
+  (el mismo `PendingIntent` sustituye a la anterior) y, además, `ChatService.setWanCycleHook`
+  (enganchado desde `KryptaApplication`) llama en cada vuelta del bucle WAN a
+  `HeartbeatReceiver.reseedIfOverdue`, que vuelve a programarla si lleva más de
+  `HeartbeatPolicy.RESEED_GRACE_MS` (15 min) vencida y lo anota en el Diagnóstico («latido:
+  estaba vencido…»). El margen es amplio porque HiOS retiene la alarma: el 14 dic se midieron
+  26 min entre dos latidos con la cadena intacta.
+
   **Cuándo se calla**: solo si tienes **esa misma** conversación delante
   (`IncomingNotifier.setVisibleConversation`, que fija `ChatScreen` con un `DisposableEffect`).
   Antes bastaba con tener la app abierta en cualquier pantalla (`if (uiVisible) return`), así

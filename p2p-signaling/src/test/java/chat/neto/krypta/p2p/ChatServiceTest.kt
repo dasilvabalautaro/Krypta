@@ -884,6 +884,43 @@ class ChatServiceTest {
         assertEquals(3, signaling.connectCalls) // y el ritmo normal sigue intacto
     }
 
+    /**
+     * D-2 de docs/AUDITORIA-2026-12-14.md: el gancho de cada vuelta corre aunque la red esté
+     * colgada (es lo que resiembra el latido), y si resiembra queda en el Diagnóstico.
+     */
+    @Test
+    fun `el gancho de ciclo corre en cada vuelta del bucle WAN aunque la red falle`() = runTest {
+        val signaling = FakeSignaling().apply { failOnConnect = true }
+        val chat = ChatService(signaling, cipher, FakeMessages(), FakeContacts(emptyList()), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+        var vueltas = 0
+        chat.setWanCycleHook { vueltas++; vueltas == 1 }
+
+        chat.setBootstrap(validAddr)
+        testScheduler.runCurrent()
+        assertEquals(1, vueltas)
+        assertTrue(chat.log.value.joinToString("\n"), chat.log.value.any { "latido: estaba vencido" in it })
+
+        testScheduler.advanceTimeBy(30_001)
+        testScheduler.runCurrent()
+        assertEquals(2, vueltas)
+        assertEquals("solo se anota cuando resiembra", 1, chat.log.value.count { "latido: estaba vencido" in it })
+    }
+
+    /** Un gancho que lanza no tumba el bucle. */
+    @Test
+    fun `un gancho de ciclo que falla no para el bucle WAN`() = runTest {
+        val signaling = FakeSignaling()
+        val chat = ChatService(signaling, cipher, FakeMessages(), FakeContacts(emptyList()), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+        chat.setWanCycleHook { error("AlarmManager no disponible") }
+
+        chat.setBootstrap(validAddr)
+        testScheduler.runCurrent()
+        assertEquals(1, signaling.connectCalls)
+        testScheduler.advanceTimeBy(30_001)
+        testScheduler.runCurrent()
+        assertEquals(2, signaling.connectCalls)
+    }
+
     /** Con el wake conectado el bucle se relaja (3 min); sin él, sigue ágil (30 s). */
     @Test
     fun `wan loop relaxes its interval when wake is connected`() = runTest {

@@ -39,11 +39,17 @@ class HeartbeatReceiver : BroadcastReceiver() {
         // arrancar un FGS desde segundo plano; si el sistema aun así lo rechaza, el aviso
         // igualmente sale porque IncomingNotifier vive en la Application.
         runCatching { KryptaForegroundService.start(context) }
+        // El siguiente latido se programa **antes** de retirar, no al terminar (D-2 de
+        // docs/AUDITORIA-2026-12-14.md). La alarma es de un disparo: si se programaba en el
+        // `finally` y el proceso moría a mitad de `pollOnce` (ANR, el OEM, memoria) o la
+        // retirada no volvía, ya no quedaba ninguna alarma y nada volvía a sembrarla mientras
+        // el proceso siguiera vivo. Con el mismo PendingIntent, programar sustituye a la
+        // anterior, así que hacerlo aquí es idempotente.
+        schedule(context)
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 chat.pollOnce()
             } finally {
-                schedule(context) // reprograma el siguiente latido (la alarma es de un disparo)
                 if (wakeLock.isHeld) runCatching { wakeLock.release() }
                 pending.finish()
             }
@@ -79,14 +85,37 @@ class HeartbeatReceiver : BroadcastReceiver() {
          */
         fun scheduleNow(context: Context) = scheduleIn(context, RESTART_DELAY_MS)
 
+        /**
+         * Hora (reloj de pared) a la que se programó el último latido; 0 si este proceso aún no
+         * programó ninguno. Solo vive en memoria: un proceso nuevo siembra desde
+         * `KryptaForegroundService.onCreate` o desde el primer ciclo WAN.
+         */
+        @Volatile
+        private var nextAtMs = 0L
+
+        /**
+         * Red de seguridad de la red de seguridad (D-2): lo llama cada ciclo WAN, por el gancho
+         * de `ChatService.setWanCycleHook`. Si el latido lleva más de
+         * [HeartbeatPolicy.RESEED_GRACE_MS] vencido, lo vuelve a programar y devuelve `true`
+         * para que el Diagnóstico lo diga. No resiembra antes porque HiOS **retiene** la alarma
+         * (medido el 14 dic 2026: 26 min en vez de 2) y reprogramarla en cada ciclo podría
+         * reiniciar esa espera.
+         */
+        fun reseedIfOverdue(context: Context): Boolean {
+            if (!HeartbeatPolicy.shouldReseed(System.currentTimeMillis(), nextAtMs)) return false
+            schedule(context)
+            return true
+        }
+
         private fun scheduleIn(context: Context, delayMs: Long) {
+            val at = System.currentTimeMillis() + delayMs
             runCatching {
                 context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
-                    System.currentTimeMillis() + delayMs,
+                    at,
                     pendingIntent(context),
                 )
-            }
+            }.onSuccess { nextAtMs = at }
         }
     }
 }

@@ -123,7 +123,21 @@ class ChatService @Inject constructor(
             override suspend fun retryFailed() = this@ChatService.retryFailed()
             override suspend fun announceCapabilities() = caps.announceCapabilities()
         },
+        onCycle = { wanCycleHook?.invoke() == true },
     )
+
+    @Volatile
+    private var wanCycleHook: (() -> Boolean)? = null
+
+    /**
+     * Registra un gancho que corre al empezar **cada** vuelta del bucle WAN. La app lo usa para
+     * resembrar el latido de `AlarmManager` si se perdió (D-2 de docs/AUDITORIA-2026-12-14.md):
+     * así cualquier parte viva del proceso recupera la red de seguridad. Devuelve `true` si
+     * resembró, y el bucle lo anota en el Diagnóstico. Un fallo del gancho no toca el ciclo.
+     */
+    fun setWanCycleHook(hook: () -> Boolean) {
+        wanCycleHook = hook
+    }
 
     private val contactOps = ContactService(
         contacts, messages, keyExchange, fileStore, sessions, diag,
