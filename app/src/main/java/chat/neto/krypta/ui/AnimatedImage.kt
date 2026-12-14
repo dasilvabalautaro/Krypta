@@ -7,7 +7,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +24,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -54,23 +55,24 @@ fun AnimatedImage(
     fallback: @Composable () -> Unit,
 ) {
     // El adjunto está cifrado en reposo, así que se decodifica desde los bytes ya descifrados
-    // (`ByteBuffer`) y no desde el fichero. Mientras llegan se pinta el fallback: el GIF
+    // (`ByteBuffer`) y no desde el fichero. La lectura y la decodificación van fuera del hilo
+    // principal (§5 de docs/AUDITORIA-2026-12-14.md); mientras, se pinta el fallback: el GIF
     // aparece cuando está listo, en vez de dejar un hueco.
     val reader = LocalAttachmentReader.current
-    val bytes by produceState<ByteArray?>(initialValue = null, path) {
-        value = reader(path)
+    val decoded by produceState<Drawable?>(initialValue = null, path) {
+        val datos = reader(path) ?: return@produceState
+        value = withContext(Dispatchers.Default) {
+            runCatching {
+                val source = ImageDecoder.createSource(java.nio.ByteBuffer.wrap(datos))
+                ImageDecoder.decodeDrawable(source) { decoder, info, _ ->
+                    // Submuestreo: acota la memoria del bitmap (un GIF grande a pantalla completa
+                    // no aporta nada en una burbuja de ~240 dp).
+                    decoder.setTargetSampleSize(sampleSizeFor(info.size.width, info.size.height))
+                }
+            }.getOrNull()
+        }
     }
-    val datos = bytes ?: run { fallback(); return }
-    val drawable: Drawable? = remember(path, datos) {
-        runCatching {
-            val source = ImageDecoder.createSource(java.nio.ByteBuffer.wrap(datos))
-            ImageDecoder.decodeDrawable(source) { decoder, info, _ ->
-                // Submuestreo: acota la memoria del bitmap (un GIF grande a pantalla completa
-                // no aporta nada en una burbuja de ~240 dp).
-                decoder.setTargetSampleSize(sampleSizeFor(info.size.width, info.size.height))
-            }
-        }.getOrNull()
-    }
+    val drawable = decoded
     if (drawable == null || drawable.intrinsicWidth <= 0 || drawable.intrinsicHeight <= 0) {
         fallback()
         return

@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -136,8 +137,9 @@ internal fun MessageBubble(
     // Foto y GIF van "a sangre": la imagen llena la burbuja con un marco fino y la hora va
     // encima de ella. Con el relleno de texto (12/8 dp) la foto quedaba como un recuadro
     // dentro de otro, con esquinas que no seguían las de la burbuja.
-    val imageBitmap = remember(message.id) { message.image?.let { ImageCodec.decode(it) } }
-    val media = imageBitmap != null ||
+    // Se decodifica fuera del hilo principal; mientras, un hueco del mismo tamaño.
+    val image = message.image?.let { rememberDecodedImage(message.id, it) }
+    val media = (image != null && image !is DecodedImage.Failed) ||
         (message.file?.localPath != null && message.file.mime in ANIMATED_IMAGE_MIMES)
     val mediaShape = remember(message.mine, message.quoted != null) {
         MediaShape(mine = message.mine, belowQuote = message.quoted != null)
@@ -316,10 +318,19 @@ internal fun MessageBubble(
                     message.file.mime.startsWith("audio/")
                 when {
                     message.image != null -> {
-                        if (imageBitmap != null) {
+                        val painter = when (image) {
+                            is DecodedImage.Ready -> remember(image) { BitmapPainter(image.bitmap) }
+                            is DecodedImage.Loading -> remember(image) {
+                                ImagePlaceholder(image.width, image.height, onBg.copy(alpha = 0.08f))
+                            }
+                            else -> null
+                        }
+                        if (painter != null) {
                             Box {
+                                // El mismo `Image` para el hueco y para la foto: los dos tienen el
+                                // mismo tamaño intrínseco y se miden igual.
                                 Image(
-                                    bitmap = imageBitmap,
+                                    painter = painter,
                                     contentDescription = "Imagen",
                                     modifier = Modifier
                                         .heightIn(max = 260.dp)

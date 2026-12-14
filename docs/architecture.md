@@ -516,7 +516,10 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   notificación). El **formato depende de la transparencia**: JPEG para fotos, **WEBP_LOSSY si
   el bitmap tiene alfa** — los stickers y emoji grandes del teclado son PNG/WebP con fondo
   transparente y el JPEG, sin canal alfa, los entregaba con el fondo en **negro**. El receptor
-  usa el mismo `BitmapFactory`, así que no hay cambio de protocolo.
+  usa el mismo `BitmapFactory`, así que no hay cambio de protocolo. La burbuja decodifica en
+  `Dispatchers.Default` (`rememberDecodedImage`, 14 dic 2026). Mientras, reserva el hueco con
+  el tamaño de la cabecera, y guarda lo decodificado en una caché por chat (`SizedLruCache`)
+  que se suelta al salir del chat.
   **Contenido enriquecido del teclado (13 ago 2026)**: la caja de mensaje lleva
   `Modifier.contentReceiver`, que hace que el campo anuncie `*/*` en su `EditorInfo` en vez de
   solo `text/*` — sin él, las pestañas de GIF y stickers del teclado respondían "esta app no

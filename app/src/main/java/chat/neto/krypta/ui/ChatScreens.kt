@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.content.consume
@@ -129,6 +131,11 @@ internal fun ChatScreen(
     // Ventana: cuántos de los mensajes más recientes se cargan. Crece de [CHAT_PAGE] en
     // [CHAT_PAGE] al llegar arriba (O-9 de docs/AUDITORIA-2026-10-12.md).
     val window = remember(contact.id) { MutableStateFlow(CHAT_PAGE) }
+    // Fotos ya decodificadas de este chat (ver LocalImageCache): al volver a desplazarse sobre
+    // ellas no se decodifican otra vez. Se suelta con el chat.
+    val imageCache = remember(contact.id) {
+        SizedLruCache<String, ImageBitmap>(imageCacheBytes(), ::imageBitmapBytes)
+    }
     val messageFlow = remember(contact.id) { viewModel.messages(contact, window) }
     val messages by messageFlow.collectAsState(initial = emptyList())
     // El último mensaje, no el tamaño: con la ventana llena, uno nuevo empuja fuera al más
@@ -486,6 +493,7 @@ internal fun ChatScreen(
             // por encima (ver ChatWallpaperLayer).
             Box(Modifier.weight(1f)) {
                 ChatWallpaperLayer(wallpaper, Modifier.matchParentSize())
+                CompositionLocalProvider(LocalImageCache provides imageCache) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
@@ -512,6 +520,7 @@ internal fun ChatScreen(
                             )
                         }
                     }
+                }
                 }
             }
             // Cita en curso: qué mensaje se está respondiendo, con ✕ para descartarla. Va
@@ -990,6 +999,13 @@ private fun replyPreview(m: DisplayMessage): String = when {
     m.file != null -> "📎 ${m.file.name}"
     else -> m.text
 }
+
+/**
+ * Tope de la caché de fotos de un chat: un octavo del heap, sin pasar de 32 MB. Una foto en
+ * línea mide como mucho 1280 px de lado (~6,5 MB decodificada), así que caben unas cuantas.
+ */
+private fun imageCacheBytes(): Long =
+    minOf(Runtime.getRuntime().maxMemory() / 8, 32L * 1024 * 1024)
 
 private fun buildChatRows(messages: List<DisplayMessage>): List<ChatRow> {
     val rows = mutableListOf<ChatRow>()

@@ -53,7 +53,20 @@ object ImageCodec {
         }
     }
 
-    /** Decodifica una imagen recibida (JPEG o WebP) a [ImageBitmap] para pintarla. */
+    /**
+     * Ancho y alto de una imagen recibida leyendo solo su cabecera (`inJustDecodeBounds`): no
+     * decodifica píxeles, así que cabe en la composición. Null si no es una imagen válida.
+     */
+    fun bounds(bytes: ByteArray): Pair<Int, Int>? = runCatching {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        if (opts.outWidth > 0 && opts.outHeight > 0) opts.outWidth to opts.outHeight else null
+    }.getOrNull()
+
+    /**
+     * Decodifica una imagen recibida (JPEG o WebP) a [ImageBitmap] para pintarla. Cuesta
+     * milisegundos: se llama fuera del hilo principal ([rememberDecodedImage]).
+     */
     fun decode(jpeg: ByteArray): ImageBitmap? =
         runCatching { BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)?.asImageBitmap() }.getOrNull()
 

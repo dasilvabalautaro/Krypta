@@ -1131,6 +1131,15 @@ Lo que los tests de JVM y de Go no pueden ver de D-1, D-2, D-3 y D-7
        activado» seguido de «vídeo apagado» (o ninguno de los dos);
      - pulsar 🎥, apagar y volver a encender deprisa. Debe acabar con el PiP mostrando la
        cámara y el otro recibiéndola, sin el aviso «No se pudo encender la cámara».
+6. - [ ] **Fotos decodificadas fuera del hilo principal** (§5, tarea 12): en un chat con 20 fotos
+     o más y algún GIF:
+     - al abrirlo, cada foto ocupa su hueco desde el primer fotograma (un rectángulo tenue del
+       mismo tamaño) y la lista **no salta** cuando la foto aparece;
+     - al desplazarse arriba y abajo deprisa no hay tirones, y al volver sobre una foto ya vista
+       sale directamente, sin hueco;
+     - una foto rota sigue mostrando «📷 [imagen no disponible]» y un GIF ilegible, la burbuja
+       de archivo.
+     **(14 dic)** El TECNO no tenía contactos: queda sin comprobar en vivo.
 
 ## 10. DCUtR directo en celular (gate de NAT) — **BLOQUEADO por hardware**
 Requiere **2 SIMs de operadoras distintas** (CGNAT real). Medir si la conexión sube a
