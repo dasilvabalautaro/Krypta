@@ -223,6 +223,10 @@ cat ~/krypta/node.log     # ver el PeerID
 > desde el 8 sep 2026, y el 10 sep `deploy-vps.sh` pasó a fijar el **`sysctl` de QUIC**
 > (quic-go ya no avisa del buffer al arrancar) y una **retención de 30 días en el journal**.
 > Redesplegado ese día con las cuatro sondas en verde (p50 = 103 ms).
+>
+> **Redesplegado el 14 dic 2026** con los plazos de los streams del buzón (D-7, `95bfdc8`;
+> binario `626d6d63…`, Go 1.22.12): primero Dallas, comprobado, y luego São Paulo. Los dos
+> conservaron el PeerID, y `check-nodes.sh` dio verde en TCP y wss de cada nodo.
 
 ### Por qué un VPS cambia las cosas (no es solo uptime)
 
