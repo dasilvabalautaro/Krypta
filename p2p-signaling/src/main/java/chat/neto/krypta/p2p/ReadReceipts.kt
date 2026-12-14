@@ -2,9 +2,7 @@ package chat.neto.krypta.p2p
 
 import chat.neto.krypta.core.model.Contact
 import chat.neto.krypta.core.repository.MessageRepository
-import chat.neto.krypta.p2p.ChatService.Companion.MAX_PENDING_RECEIPTS
-import chat.neto.krypta.p2p.ChatService.Companion.RECEIPT_BATCH
-import chat.neto.krypta.p2p.ChatService.Companion.SELF
+import chat.neto.krypta.p2p.Outbox.Companion.SELF
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -68,5 +66,12 @@ internal class ReadReceipts(
             if (!ok) failed += lote
         }
         if (failed.isNotEmpty()) pendingReceipts[contact.id] = failed.takeLast(MAX_PENDING_RECEIPTS)
+    }
+
+    companion object {
+    /** Ids por acuse: ~3,7 KB, dentro del tramo de 4 KiB del relleno (O-2). */
+    const val RECEIPT_BATCH = 100
+    /** Acuses pendientes de reintento por contacto, como mucho. */
+    const val MAX_PENDING_RECEIPTS = 1000
     }
 }

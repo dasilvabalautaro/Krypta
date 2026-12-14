@@ -1,6 +1,5 @@
 package chat.neto.krypta.p2p
 
-import chat.neto.krypta.p2p.ChatService.Companion.LOG_LINES
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +21,14 @@ internal class DiagnosticsLog {
         val line = "${LocalTime.now().withNano(0)}  $msg"
         runCatching { android.util.Log.i("KryptaDiag", msg) } // a logcat; no-op en tests JVM
         _lines.update { (it + line).takeLast(LOG_LINES) }
+    }
+
+    companion object {
+    /**
+     * Líneas del Diagnóstico que se guardan (en memoria, se pierden al cerrar la app). Eran 30, y
+     * un archivo por trozos o una tanda del buzón las desplazaba en segundos (12 oct 2026).
+     */
+    const val LOG_LINES = 150
     }
 }
 

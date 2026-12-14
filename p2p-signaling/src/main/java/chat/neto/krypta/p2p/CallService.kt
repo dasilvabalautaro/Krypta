@@ -583,7 +583,7 @@ class CallService @Inject constructor(
 
     /** ¿Ese contacto entiende la negociación de clave? Misma regla que `sendCallSignal`. */
     private fun negotiates(contact: Contact): Boolean =
-        contact.peerProtocol >= ChatService.RATCHET_MIN_PROTOCOL
+        contact.peerProtocol >= Protocol.RATCHET_MIN_PROTOCOL
 
     private suspend fun onOutgoingTimeout() {
         if (_state.value.phase == CallPhase.CALLING) endCall("sin respuesta", sendHangup = true)

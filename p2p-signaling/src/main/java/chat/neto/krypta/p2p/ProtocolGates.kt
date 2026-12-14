@@ -1,10 +1,10 @@
 package chat.neto.krypta.p2p
 
 import chat.neto.krypta.core.model.Contact
-import chat.neto.krypta.p2p.ChatService.Companion.KDF4_MIN_PROTOCOL
-import chat.neto.krypta.p2p.ChatService.Companion.PADDING_MIN_PROTOCOL
-import chat.neto.krypta.p2p.ChatService.Companion.RATCHET_MIN_PROTOCOL
-import chat.neto.krypta.p2p.ChatService.Companion.RATCHET_SEND
+import chat.neto.krypta.p2p.Protocol.KDF4_MIN_PROTOCOL
+import chat.neto.krypta.p2p.Protocol.PADDING_MIN_PROTOCOL
+import chat.neto.krypta.p2p.Protocol.RATCHET_MIN_PROTOCOL
+import chat.neto.krypta.p2p.Protocol.RATCHET_SEND
 
 // Qué forma de cifrado lleva cada contacto. Son funciones puras de lo que el contacto anunció, y
 // las usan el envío ([Outbox]), la negociación ([CapabilityNegotiator]) y la recepción

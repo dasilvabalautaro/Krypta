@@ -1,16 +1,15 @@
 package chat.neto.krypta.p2p
 
 import chat.neto.krypta.core.ISignalingService
-import chat.neto.krypta.p2p.ChatService.Companion.CAPABILITIES_BUDGET_MS
-import chat.neto.krypta.p2p.ChatService.Companion.CONNECT_BUDGET_MS
-import chat.neto.krypta.p2p.ChatService.Companion.CYCLE_BUDGET_MS
-import chat.neto.krypta.p2p.ChatService.Companion.MAILBOX_BUDGET_MS
-import chat.neto.krypta.p2p.ChatService.Companion.REDISCOVER_MS
-import chat.neto.krypta.p2p.ChatService.Companion.RELAY_BUDGET_MS
-import chat.neto.krypta.p2p.ChatService.Companion.RENDEZVOUS_BUDGET_MS
-import chat.neto.krypta.p2p.ChatService.Companion.RETRY_BUDGET_MS
-import chat.neto.krypta.p2p.ChatService.Companion.WAKE_IDLE_MS
-import chat.neto.krypta.p2p.ChatService.Companion.bridgeTimeout
+import chat.neto.krypta.p2p.Budgets.CAPABILITIES_BUDGET_MS
+import chat.neto.krypta.p2p.Budgets.CONNECT_BUDGET_MS
+import chat.neto.krypta.p2p.Budgets.CYCLE_BUDGET_MS
+import chat.neto.krypta.p2p.Budgets.MAILBOX_BUDGET_MS
+import chat.neto.krypta.p2p.Budgets.REDISCOVER_MS
+import chat.neto.krypta.p2p.Budgets.RELAY_BUDGET_MS
+import chat.neto.krypta.p2p.Budgets.RENDEZVOUS_BUDGET_MS
+import chat.neto.krypta.p2p.Budgets.RETRY_BUDGET_MS
+import chat.neto.krypta.p2p.Budgets.WAKE_IDLE_MS
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -138,7 +137,7 @@ internal class WanLoop(
         // Los plazos que cumplen de verdad son los que se pasan al puente: [step] no puede cortar
         // una llamada nativa (D-1 de docs/AUDITORIA-2026-12-14.md).
         val connected = step("DHT", CONNECT_BUDGET_MS) {
-            signaling.connectDht(bootstrap, bridgeTimeout(CONNECT_BUDGET_MS))
+            signaling.connectDht(bootstrap, Budgets.bridgeTimeout(CONNECT_BUDGET_MS))
         }
         if (connected) {
             if (!wasConnected) logLine("DHT: conectado")

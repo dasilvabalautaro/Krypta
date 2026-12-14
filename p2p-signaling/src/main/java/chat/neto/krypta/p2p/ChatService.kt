@@ -1193,7 +1193,45 @@ class ChatService @Inject constructor(
     // `internal` (no `private`): los tests del módulo fijan la versión de protocolo que se
     // anuncia, y una constante de protocolo que nadie comprueba se desincroniza sola.
     internal companion object {
-        const val SELF = "self"
+        // --- Alias (§5.4 de docs/AUDITORIA-2026-12-14.md) -------------------------------
+        // Los plazos viven en [Budgets], el protocolo en [Protocol], y el resto en la pieza que
+        // los usa. Las piezas los importan de allí, no de aquí: así ya no dependen de quien las
+        // compone. Estos alias quedan para la UI y los tests.
+        const val SELF = Outbox.SELF
+        const val LOG_LINES = DiagnosticsLog.LOG_LINES
+        const val REDISCOVER_MS = Budgets.REDISCOVER_MS
+        const val WAKE_IDLE_MS = Budgets.WAKE_IDLE_MS
+        const val CONNECT_BUDGET_MS = Budgets.CONNECT_BUDGET_MS
+        const val MAILBOX_BUDGET_MS = Budgets.MAILBOX_BUDGET_MS
+        const val RELAY_BUDGET_MS = Budgets.RELAY_BUDGET_MS
+        const val RENDEZVOUS_BUDGET_MS = Budgets.RENDEZVOUS_BUDGET_MS
+        const val RETRY_BUDGET_MS = Budgets.RETRY_BUDGET_MS
+        const val CYCLE_BUDGET_MS = Budgets.CYCLE_BUDGET_MS
+        const val CAPABILITIES_BUDGET_MS = Budgets.CAPABILITIES_BUDGET_MS
+        const val POLL_START_BUDGET_MS = Budgets.POLL_START_BUDGET_MS
+        const val POLL_CONNECT_BUDGET_MS = Budgets.POLL_CONNECT_BUDGET_MS
+        const val POLL_MAILBOX_BUDGET_MS = Budgets.POLL_MAILBOX_BUDGET_MS
+        const val POLL_BUDGET_MS = Budgets.POLL_BUDGET_MS
+        const val BRIDGE_MARGIN_MS = Budgets.BRIDGE_MARGIN_MS
+        const val MIN_BRIDGE_TIMEOUT_MS = Budgets.MIN_BRIDGE_TIMEOUT_MS
+        fun bridgeTimeout(budgetMs: Long): Long = Budgets.bridgeTimeout(budgetMs)
+        const val RECEIPT_BATCH = ReadReceipts.RECEIPT_BATCH
+        const val MAX_PENDING_RECEIPTS = ReadReceipts.MAX_PENDING_RECEIPTS
+        const val PROTOCOL_VERSION = Protocol.PROTOCOL_VERSION
+        const val RATCHET_MIN_PROTOCOL = Protocol.RATCHET_MIN_PROTOCOL
+        const val PADDING_MIN_PROTOCOL = Protocol.PADDING_MIN_PROTOCOL
+        const val KDF4_MIN_PROTOCOL = Protocol.KDF4_MIN_PROTOCOL
+        const val BLIND_MIN_PROTOCOL = Protocol.BLIND_MIN_PROTOCOL
+        const val REHOOK_MIN_INTERVAL_MS = Protocol.REHOOK_MIN_INTERVAL_MS
+        var RATCHET_SEND: Boolean
+            get() = Protocol.RATCHET_SEND
+            set(value) { Protocol.RATCHET_SEND = value }
+        var BLIND_DEPOSIT: Boolean
+            get() = Protocol.BLIND_DEPOSIT
+            set(value) { Protocol.BLIND_DEPOSIT = value }
+        const val CHUNK_SIZE = FileTransfer.CHUNK_SIZE
+        val PIECE_RETRY_DELAYS_MS: LongArray get() = FileTransfer.PIECE_RETRY_DELAYS_MS
+
         /** Imágenes animadas: viajan como archivo pero se rotulan/pintan como imagen. */
         val ANIMATED_IMAGE_MIMES = setOf("image/gif", "image/webp")
         // Texto de la fila local de llamada perdida (no viaja por la red).
@@ -1201,11 +1239,6 @@ class ChatService @Inject constructor(
         // Lo más atrás que puede fecharse una llamada perdida: lo que guarda un sobre el buzón.
         const val MISSED_CALL_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
 
-        /**
-         * Líneas del Diagnóstico que se guardan (en memoria, se pierden al cerrar la app). Eran 30, y
-         * un archivo por trozos o una tanda del buzón las desplazaba en segundos (12 oct 2026).
-         */
-        const val LOG_LINES = 150
 
         /** Texto de la fila de R3. Va en primera persona del sistema, no del contacto. */
         const val SESSION_RESTART_TEXT =
@@ -1229,140 +1262,15 @@ class ChatService @Inject constructor(
                 .joinToString("") { "%02x".format(it) }
         // Sobre válido de un tipo que esta versión no conoce (cliente más nuevo).
         const val UNSUPPORTED_TEXT = "[mensaje no compatible con esta versión]"
-        // Bucle ágil cuando el wake no está (sonda buzón + redescubre). Bien por debajo del
-        // corte por inactividad de Cloudflare (~100 s) para sanar la wss de la DHT a tiempo.
-        const val REDISCOVER_MS = 30_000L
-        // Bucle relajado cuando el wake empuja la entrega: renueva relay (TTL ~1 h) y
-        // redescubre cada 3 min; el buzón sigue como red de seguridad. Menos despertares.
-        const val WAKE_IDLE_MS = 180_000L
-        // Plazos por paso del ciclo WAN. Existen porque el bucle es secuencial: sin ellos una
-        // sola llamada de red colgada para la entrega entera (medido en vivo el 2 sep 2026).
-        // El presupuesto del ciclo es menor que el intervalo relajado, así que un ciclo malo
-        // nunca puede solaparse con el siguiente ni "comerse" varios turnos.
-        const val CONNECT_BUDGET_MS = 30_000L
-        const val MAILBOX_BUDGET_MS = 45_000L
-        const val RELAY_BUDGET_MS = 30_000L
-        const val RENDEZVOUS_BUDGET_MS = 45_000L
-        const val RETRY_BUDGET_MS = 30_000L
-        const val CYCLE_BUDGET_MS = 150_000L
-
-        // Latido (O-5): la suma cabe en [POLL_BUDGET_MS], y ese en el wake lock del receptor
-        // (`HeartbeatReceiver.WAKELOCK_MS`) y en el plazo de un broadcast en segundo plano.
-        const val POLL_START_BUDGET_MS = 10_000L
-        const val POLL_CONNECT_BUDGET_MS = 15_000L
-        const val POLL_MAILBOX_BUDGET_MS = 20_000L
-        const val POLL_BUDGET_MS = 45_000L
-
-        /**
-         * Cuánto antes que el plazo de Kotlin vence el que se pasa al puente nativo. Un
-         * `withTimeoutOrNull` no corta una llamada JNI (D-1 de docs/AUDITORIA-2026-12-14.md):
-         * el plazo lo hace cumplir Go, y este margen hace que Go devuelva su error antes de que
-         * el paso se dé por vencido.
-         */
-        const val BRIDGE_MARGIN_MS = 1_000L
-
-        /** Por debajo de esto no merece la pena llamar al puente: no da tiempo a nada. */
-        const val MIN_BRIDGE_TIMEOUT_MS = 1_000L
-
-        /** El plazo para el puente de un paso de [budgetMs]. */
-        fun bridgeTimeout(budgetMs: Long): Long = budgetMs - BRIDGE_MARGIN_MS
-
         private fun monotonicMs(): Long = System.nanoTime() / 1_000_000
         // Reintentos de FALLIDOS por ciclo: suficiente para vaciar una racha corta sin
         // convertir el ciclo en una tormenta de envíos tras una caída larga.
         const val MAX_RETRIES_PER_CYCLE = 10
-        /** Ids por acuse: ~3,7 KB, dentro del tramo de 4 KiB del relleno (O-2). */
-        const val RECEIPT_BATCH = 100
-        /** Acuses pendientes de reintento por contacto, como mucho. */
-        const val MAX_PENDING_RECEIPTS = 1000
-        /**
-         * Versión de protocolo que habla este cliente y que se anuncia a cada contacto (sobre
-         * `V`). La 1 es implícita: no la anuncia nadie, es "lo que había antes".
-         *
-         * **Esta constante no es el umbral de ninguna capacidad**, y la distinción cuesta un
-         * fallo silencioso si se olvida: cuando subió a 3 (relleno por tramos), comparar
-         * `peerProtocol >= PROTOCOL_VERSION` habría **apagado el ratchet y la negociación de
-         * clave de llamada** con todos los contactos que anunciaron 2 — una regresión de
-         * seguridad por añadir una función. Cada capacidad tiene su propio mínimo.
-         */
-        const val PROTOCOL_VERSION = 4
-
-        /**
-         * Mínimo para el **ratchet** y para la **clave de llamada negociada**: las dos llegaron
-         * con la v2, así que quien anuncie 2 o más las entiende.
-         */
-        const val RATCHET_MIN_PROTOCOL = 2
-
-        /**
-         * Mínimo para el **relleno por tramos** (ver [Padding]), que llegó con la v3. A quien
-         * anuncie 2 se le sigue enviando sin relleno: no sabría quitarlo y se comería el final
-         * del mensaje como si fuera contenido.
-         */
-        const val PADDING_MIN_PROTOCOL = 3
-
-        /**
-         * Mínimo para el **KDF de raíz v4** y la **época 0 atada a la propuesta** (W-15 y W-16,
-         * auditoría interna del 11 oct 2026). Llegó con la v4.
-         */
-        const val KDF4_MIN_PROTOCOL = 4
-
-        /** Tope del reengache de sesiones desincronizadas: uno por contacto cada 5 min. */
-        internal const val REHOOK_MIN_INTERVAL_MS = 5 * 60 * 1000L
-
-        /**
-         * ¿Se **envía** ya con ratchet? **Sí, desde el 10 sep 2026.**
-         *
-         * A quién se le envía así lo decide `contact.peerProtocol` —lo que cada contacto haya
-         * anunciado con el sobre `V`—, no esta constante: con un contacto que aún no lo
-         * anuncia se sigue en v1, y eso no cambia por encenderla. Es decir, **esto no empieza
-         * a tener efecto hasta que el otro extremo actualiza**.
-         *
-         * Se encendió **antes** de la prueba con dos móviles que pedía el §10 del diseño, a
-         * decisión del autor (10 sep 2026): la colaboradora que presta el segundo móvil no
-         * responde y eso tenía el trabajo parado. La prueba sigue pendiente y está en
-         * `docs/PRUEBAS-PENDIENTES.md` §16 — conviene hacerla **con un contacto desechable en
-         * cuanto los dos móviles tengan este build**, antes de fiarle una conversación real.
-         *
-         * Sigue siendo `var` y no `const` a propósito: es el **interruptor de emergencia**. Si
-         * algo va mal en vivo, ponerlo a `false` devuelve todo a v1 sin perder nada de lo que
-         * ya está guardado (lo que se hubiera enviado con ratchet y no se pudiera abrir, sí).
-         * Nada del código de producción lo escribe; los tests lo usan para cubrir los dos
-         * caminos.
-         */
-        @Volatile
-        internal var RATCHET_SEND = true
-
         /** Mensajes por lote al convertir el historial a sobre en claro (ver `unsealHistory`). */
         const val UNSEAL_BATCH = 200
 
-        /** Plazo del paso de anuncio de capacidades del ciclo WAN. */
-        const val CAPABILITIES_BUDGET_MS = 8_000L
-
-        /**
-         * Interruptor del **depósito ciego** (ver `DISENO-buzon-ciego.md`). Encendido el 12 sep
-         * 2026; a quién se le aplica lo decide [BLIND_MIN_PROTOCOL], no este valor. `var` por
-         * lo mismo que [RATCHET_SEND]: los tests cubren los dos caminos y un `false` en una
-         * publicación posterior devuelve todos los depósitos a v1 sin tocar nada más.
-         */
-        @Volatile
-        internal var BLIND_DEPOSIT = true
-
-        /**
-         * Mínimo para depositar **a ciegas** a un contacto. La retirada por etiquetas (fase 4
-         * del buzón ciego, 9 sep 2026) entró en el cliente **antes** que el anuncio de
-         * capacidad (10 sep), así que no existe ningún cliente que anuncie 2 y no sepa retirar
-         * por etiquetas. Igual que con el ratchet: una versión nueva no es el umbral de nada,
-         * cada capacidad tiene el suyo.
-         */
-        const val BLIND_MIN_PROTOCOL = 2
         // Antigüedad máxima de un FALLIDO para reintentarlo solo (24 h).
         const val RETRY_MAX_AGE_MS = 24L * 60 * 60 * 1000
-        // Tamaño de trozo de archivo: deja aire bajo el límite del buzón (64 KiB) tras el
-        // sobre + el cifrado (nonce 12 + tag 16 + cabecera).
-        const val CHUNK_SIZE = 48 * 1024
-        // Esperas entre intentos de una pieza de archivo (4 intentos, ~22 s en total): lo que
-        // tarda un dial caído en volver o un destinatario en línea en vaciar su buzón lleno.
-        val PIECE_RETRY_DELAYS_MS = longArrayOf(2_000L, 5_000L, 15_000L)
     }
 }
 

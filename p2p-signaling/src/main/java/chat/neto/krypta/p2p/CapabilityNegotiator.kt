@@ -2,11 +2,11 @@ package chat.neto.krypta.p2p
 
 import chat.neto.krypta.core.model.Contact
 import chat.neto.krypta.core.repository.ContactRepository
-import chat.neto.krypta.p2p.ChatService.Companion.KDF4_MIN_PROTOCOL
-import chat.neto.krypta.p2p.ChatService.Companion.PADDING_MIN_PROTOCOL
-import chat.neto.krypta.p2p.ChatService.Companion.PROTOCOL_VERSION
-import chat.neto.krypta.p2p.ChatService.Companion.RATCHET_MIN_PROTOCOL
-import chat.neto.krypta.p2p.ChatService.Companion.REHOOK_MIN_INTERVAL_MS
+import chat.neto.krypta.p2p.Protocol.KDF4_MIN_PROTOCOL
+import chat.neto.krypta.p2p.Protocol.PADDING_MIN_PROTOCOL
+import chat.neto.krypta.p2p.Protocol.PROTOCOL_VERSION
+import chat.neto.krypta.p2p.Protocol.RATCHET_MIN_PROTOCOL
+import chat.neto.krypta.p2p.Protocol.REHOOK_MIN_INTERVAL_MS
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch

@@ -5,9 +5,7 @@ import chat.neto.krypta.core.model.Contact
 import chat.neto.krypta.core.model.Message
 import chat.neto.krypta.core.model.MessageStatus
 import chat.neto.krypta.core.repository.MessageRepository
-import chat.neto.krypta.p2p.ChatService.Companion.CHUNK_SIZE
-import chat.neto.krypta.p2p.ChatService.Companion.PIECE_RETRY_DELAYS_MS
-import chat.neto.krypta.p2p.ChatService.Companion.SELF
+import chat.neto.krypta.p2p.Outbox.Companion.SELF
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -209,4 +207,13 @@ internal class FileTransfer(
      */
     suspend fun retry(contact: Contact, message: Message): Message? =
         ownFileOf(contact, message)?.let { (file, replyTo) -> resendFile(contact, message, file, replyTo) }
+
+    companion object {
+    // Tamaño de trozo de archivo: deja aire bajo el límite del buzón (64 KiB) tras el
+    // sobre + el cifrado (nonce 12 + tag 16 + cabecera).
+    const val CHUNK_SIZE = 48 * 1024
+    // Esperas entre intentos de una pieza de archivo (4 intentos, ~22 s en total): lo que
+    // tarda un dial caído en volver o un destinatario en línea en vaciar su buzón lleno.
+    val PIECE_RETRY_DELAYS_MS = longArrayOf(2_000L, 5_000L, 15_000L)
+    }
 }

@@ -63,7 +63,7 @@ class Ratchet @Inject constructor(private val curve: Curve25519) {
      *
      * Con [pad] el texto en claro va **relleno por tramos** (ver [Padding]) y la cabecera lo
      * marca. Es un parámetro y no una decisión de aquí porque depende del contacto: solo se le
-     * rellena a quien haya anunciado que sabe quitarlo (ver `ChatService.PADDING_MIN_PROTOCOL`).
+     * rellena a quien haya anunciado que sabe quitarlo (ver `Protocol.PADDING_MIN_PROTOCOL`).
      */
     fun encrypt(state: RatchetState, plaintext: ByteArray, pad: Boolean = false, v4: Boolean = false): Sealed {
         var st = maybeAdvance(state, v4)

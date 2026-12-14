@@ -7,8 +7,8 @@ import chat.neto.krypta.core.model.Contact
 import chat.neto.krypta.core.model.Message
 import chat.neto.krypta.core.model.MessageStatus
 import chat.neto.krypta.core.repository.MessageRepository
-import chat.neto.krypta.p2p.ChatService.Companion.BLIND_DEPOSIT
-import chat.neto.krypta.p2p.ChatService.Companion.BLIND_MIN_PROTOCOL
+import chat.neto.krypta.p2p.Protocol.BLIND_DEPOSIT
+import chat.neto.krypta.p2p.Protocol.BLIND_MIN_PROTOCOL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 
@@ -190,4 +190,9 @@ internal class Outbox(
     fun envelopeOf(contact: Contact, message: Message): ByteArray =
         if (message.encrypted) cipher.decrypt(requireNotNull(contact.sharedSecret), message.payload)
         else message.payload
+
+    companion object {
+    /** `senderId` de los mensajes propios en Room (los entrantes llevan el id del contacto). */
+    const val SELF = "self"
+    }
 }
