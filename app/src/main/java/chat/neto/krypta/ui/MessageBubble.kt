@@ -92,6 +92,7 @@ internal fun MessageBubble(
     onRetry: () -> Unit,
     onReply: () -> Unit = {},
     onQuoteClick: (String) -> Unit = {},
+    onOpenMedia: () -> Unit = {},
     highlighted: Boolean = false,
 ) {
     val align = if (message.mine) Alignment.CenterEnd else Alignment.CenterStart
@@ -240,8 +241,15 @@ internal fun MessageBubble(
                 // ir aparte: vive en el Box de fuera, no en este mismo nodo).
                 // Se cablea en TODAS las burbujas, no solo en las de texto: copiar sigue
                 // siendo cosa del texto, pero **responder** vale para foto, audio o archivo.
+                // En foto o GIF el toque la abre a pantalla completa ([MediaViewer]); va en este
+                // mismo `combinedClickable` y no en un `clickable` de la imagen, que se comería
+                // la pulsación larga.
                 .combinedClickable(
-                    onClick = { if (failed) onRetry() },
+                    onClickLabel = if (media && !failed) "Ver en pantalla completa" else null,
+                    onLongClickLabel = "Acciones del mensaje",
+                    onClick = {
+                        if (failed) onRetry() else if (media) onOpenMedia()
+                    },
                     onLongClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         menuOpen = true

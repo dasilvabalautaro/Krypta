@@ -118,6 +118,15 @@ object HelpContent {
         ),
         HelpItem(
             category = "Mensajes y llamadas",
+            question = "¿Cómo veo una foto en grande?",
+            answer = "Toca la foto o el GIF en el chat y se abre a pantalla completa. Pellizca o " +
+                "toca dos veces para ampliarla, y arrástrala para recorrerla. Desde ahí puedes " +
+                "responder con la flecha de arriba. Para cerrarla, usa atrás, la flecha o " +
+                "deslízala hacia arriba o hacia abajo. La foto se muestra desde la memoria del " +
+                "chat: verla no deja ninguna copia sin cifrar en el móvil.",
+        ),
+        HelpItem(
+            category = "Mensajes y llamadas",
             question = "¿Puedo enviar GIF, stickers o emoji grandes desde el teclado?",
             answer = "Sí. Abre la pestaña de GIF o de stickers de tu teclado y toca el que " +
                 "quieras: los GIF llegan animados y los stickers conservan su fondo " +

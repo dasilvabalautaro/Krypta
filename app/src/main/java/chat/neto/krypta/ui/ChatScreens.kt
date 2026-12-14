@@ -157,6 +157,9 @@ internal fun ChatScreen(
     var replyingTo by remember(contact.id) { mutableStateOf<DisplayMessage?>(null) }
     // Mensaje al que se acaba de saltar desde una cita: se resalta un momento para localizarlo.
     var highlightId by remember(contact.id) { mutableStateOf<String?>(null) }
+    // Foto o GIF abierto a pantalla completa. Se guarda el id y se busca en la lista: si el
+    // mensaje desaparece (chat vaciado), el visor se cierra solo.
+    var viewingId by remember(contact.id) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val context = LocalContext.current
 
@@ -516,6 +519,7 @@ internal fun ChatScreen(
                                 onRetry = { viewModel.retry(contact, row.message.id) },
                                 onReply = { replyingTo = row.message },
                                 onQuoteClick = { targetId -> jumpTo(targetId) },
+                                onOpenMedia = { viewingId = row.message.id },
                                 highlighted = highlightId == row.message.id,
                             )
                         }
@@ -765,6 +769,24 @@ internal fun ChatScreen(
                 showVerify = false
             },
         )
+    }
+
+    viewingId?.let { id -> messages.firstOrNull { it.id == id } }?.let { viewed ->
+        CompositionLocalProvider(LocalImageCache provides imageCache) {
+            MediaViewer(
+                message = viewed,
+                author = if (viewed.mine) "Tú" else contact.displayName,
+                onDismiss = { viewingId = null },
+                // Responder desde el visor: lo cierra y deja la cita lista en la barra de
+                // entrada, como al responder desde la burbuja. Sin barra (bloqueado), no hay.
+                onReply = if (contact.blocked) null else {
+                    {
+                        replyingTo = viewed
+                        viewingId = null
+                    }
+                },
+            )
+        }
     }
 
     if (confirmClear) {

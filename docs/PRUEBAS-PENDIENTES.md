@@ -1141,6 +1141,26 @@ Lo que los tests de JVM y de Go no pueden ver de D-1, D-2, D-3 y D-7
        de archivo.
      **(14 dic)** El TECNO no tenía contactos: queda sin comprobar en vivo.
 
+## 22. Visor de fotos a pantalla completa — **PENDIENTE**
+
+Se hace con un solo móvil si el chat ya tiene fotos (propias o recibidas) y algún GIF.
+
+1. - [ ] **Abrir**: tocar una foto la abre a pantalla completa sobre fondo negro, con el nombre
+     (o «Tú») y la fecha arriba. Un GIF se abre animado.
+2. - [ ] **Ampliar**: pellizcar amplía hasta 5×; doble toque amplía en el punto tocado y otro
+     doble toque vuelve al tamaño normal. Ampliada, arrastrar la recorre y **no deja ver fondo
+     negro** más allá de los bordes de la foto (en un GIF puede quedar algo de margen).
+3. - [ ] **Cerrar**: atrás, la flecha de arriba, y arrastrar la foto sin ampliar hacia arriba o
+     abajo más de un quinto de la pantalla (el fondo se aclara al arrastrar; si se suelta antes,
+     vuelve a su sitio). Un toque quieto oculta/muestra la barra de arriba.
+4. - [ ] **Responder desde el visor**: la flecha ↩ cierra el visor y deja la cita «📷 Foto» encima
+     del cuadro de escribir. Con el contacto bloqueado la flecha no aparece.
+5. - [ ] **Sin romper lo de antes**: mantener pulsada una foto sigue abriendo la píldora de
+     responder; deslizarla a la derecha sigue respondiendo; tocar una foto propia **fallida**
+     reintenta en vez de abrir el visor.
+6. - [ ] **Captura bloqueada**: con el visor abierto, la captura del sistema sale en negro (hereda
+     el `FLAG_SECURE` del chat).
+
 ## 10. DCUtR directo en celular (gate de NAT) — **BLOQUEADO por hardware**
 Requiere **2 SIMs de operadoras distintas** (CGNAT real). Medir si la conexión sube a
 directa (DCUtR) o se queda en relay.

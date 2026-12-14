@@ -141,6 +141,10 @@ la primera vez (¿y si alguien te dio un PeerID falso?). Para cerrar ese hueco:
 - **Texto:** como cualquier chat. Estados visibles con icono: reloj (pendiente), ✓ (enviado),
   ✓✓ (entregado), ✓✓ en color (leído).
 - **Fotos:** botón de clip → *Foto*. Se comprimen automáticamente antes de enviarse.
+  **Tocar** una foto o un GIF del chat lo abre a pantalla completa: pellizcar o doble toque
+  para ampliar, arrastrar para recorrerla, la flecha ↩ de arriba para responderle, y atrás o
+  deslizarla arriba/abajo para cerrar. Se pinta desde la memoria del chat, sin copia en claro
+  en disco, y la pantalla sigue protegida contra capturas como el resto del chat.
 - **Archivos:** botón de clip → *Archivo*. Límite actual: **8 MB** (offline, vía buzón, el
   límite práctico ronda los ~5 MB por las cuotas del buzón).
 - **Notas de voz:** mantén pulsado el icono del micrófono para grabar (suéltalo para
