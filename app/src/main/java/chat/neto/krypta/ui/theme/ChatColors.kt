@@ -21,6 +21,11 @@ import androidx.compose.ui.graphics.Color
  * - **Claro**: burbuja blanca (como en cualquier mensajero) con borde `#94A09D` (2,45:1) y la
  *   sombra. Un borde de 3:1 ahí ya parece el de un campo de formulario.
  *
+ * La **tarjeta de cada conversación** en la lista (sobre `surfaceContainerLow`, igual que el
+ * chat) usa el mismo borde que la burbuja recibida, para que ambas pantallas hablen igual:
+ * antes la fila no tenía relleno ni borde y la lista se veía plana. Relleno: blanco en claro
+ * (1,10:1, lo que eleva es el borde) y `#252B2A` en oscuro (1,19:1; el borde, 2,83:1 contra él).
+ *
  * Valores medidos con la fórmula de luminancia relativa de WCAG 2.x.
  */
 @Immutable
@@ -28,18 +33,22 @@ data class ChatColors(
     val incomingBubble: Color,
     val onIncomingBubble: Color,
     val incomingBorder: Color,
+    /** Relleno de la tarjeta de una conversación en la lista; el borde es [incomingBorder]. */
+    val listCard: Color,
 )
 
 val DarkChatColors = ChatColors(
     incomingBubble = Color(0xFF3D4846),
     onIncomingBubble = md_dark_onSurface,
     incomingBorder = Color(0xFF64716E),
+    listCard = md_dark_surfaceContainerHigh,
 )
 
 val LightChatColors = ChatColors(
     incomingBubble = Color(0xFFFFFFFF),
     onIncomingBubble = md_light_onSurface,
     incomingBorder = Color(0xFF94A09D),
+    listCard = md_light_surfaceContainerLowest,
 )
 
 /** Con Material You (paleta del fondo de pantalla) los fijos no casan: se derivan del esquema. */
@@ -47,6 +56,7 @@ internal fun dynamicChatColors(scheme: ColorScheme) = ChatColors(
     incomingBubble = scheme.surfaceContainerHighest,
     onIncomingBubble = scheme.onSurface,
     incomingBorder = scheme.outline.copy(alpha = 0.6f),
+    listCard = scheme.surfaceContainerHigh,
 )
 
 val LocalChatColors = staticCompositionLocalOf { DarkChatColors }

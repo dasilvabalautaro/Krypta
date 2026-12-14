@@ -2,11 +2,13 @@ package chat.neto.krypta.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,6 +51,7 @@ import chat.neto.krypta.core.model.Contact
 import chat.neto.krypta.core.model.MessageStatus
 import chat.neto.krypta.p2p.WanStatus
 import chat.neto.krypta.ui.theme.AvatarColors
+import chat.neto.krypta.ui.theme.LocalChatColors
 import chat.neto.krypta.ui.theme.avatarShapeFor
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -125,7 +129,11 @@ fun ConversationsScreen(
             if (conversations.isEmpty()) {
                 EmptyConversations()
             } else {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     items(conversations, key = { it.contact.id }) { item ->
                         ConversationRow(
                             item = item,
@@ -243,6 +251,8 @@ private fun WanStatusSubtitle(status: WanStatus) {
     }
 }
 
+private val CONVERSATION_CARD_SHAPE = RoundedCornerShape(16.dp)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationRow(
@@ -252,11 +262,17 @@ private fun ConversationRow(
     onLongClick: () -> Unit,
 ) {
     val contact = item.contact
+    val colors = LocalChatColors.current
+    // Cada conversación es una tarjeta con borde fino (ver ChatColors.listCard). El clip va
+    // antes del clickable para que la onda del toque respete las esquinas.
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(CONVERSATION_CARD_SHAPE)
+            .background(colors.listCard)
+            .border(1.dp, colors.incomingBorder, CONVERSATION_CARD_SHAPE)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ContactAvatar(contact.displayName, contact.peerId, online = isOnline, size = 52.dp)
