@@ -552,7 +552,7 @@ El plan de acción se ejecutó al día siguiente de escribir el informe. Estado 
 | A-12 | Deuda menor y código muerto | ✅ Hecho | `dial()` eliminado, KDoc de `Libp2pNode` al día, `ackedReceipts` acotado (LRU), `findPeers` sin duplicados |
 | A-5 | Sin secreto hacia adelante (PFS) | 🟡 Implementado y encendido; **sin probar en vivo** | Doble ratchet por épocas ([DISENO-ratchet.md](DISENO-ratchet.md), fases 1-9), envío encendido el 10 sep 2026 — pero solo con contactos que lo anuncien, y la prueba con dos móviles (`PRUEBAS-PENDIENTES` §16) **se debe**. La clave de llamada ya se negocia para todos |
 | A-14 | `ChatService` clase-Dios | ⬜ No hecho | Refactor de arquitectura, sin urgencia (tramo 3 del plan) |
-| A-13 | `:app` depende de clases concretas | ⬜ No hecho | Ídem |
+| A-13 | `:app` depende de clases concretas | ✅ Hecho (14 dic 2026) | Los tres ViewModels dependen de interfaces (`ChatClient`, `BackupClient`, `CallClient`, `CallVideo` y otras de `:app`), no reciben `Context` y tienen tests en la JVM. Las de los servicios están en `:p2p-signaling` y no en `:core` porque hablan con sus tipos |
 | Fase 0 | Gate de NAT con dos SIMs | ⬜ No hecho | Necesita dos teléfonos con operadoras distintas |
 
 **Cobertura de tests**: 116 → **136** tests JVM (todos verdes), más 4 tests Go nuevos. `:data`

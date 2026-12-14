@@ -96,6 +96,13 @@ desacoplados y testeables.
   como mucho un byte más del tope de 1 MB). Tampoco recibe `Context`, y el dispatcher de IO le
   llega por el constructor interno: `SettingsViewModelTest` corre todo en el sitio. Un fallo al
   guardar el nodo bootstrap sale como error; hasta el 14 dic 2026 el campo lo daba por guardado.
+- `CallViewModel` sobre **`CallClient`** (la interfaz de `CallService`, en `:p2p-signaling`) y
+  **`CallVideo`** (la de `MediaCodecVideoEngine`, en `:app`); el dispatcher de fondo le llega por
+  el constructor interno y el PiP entra por `onPreviewReady(Surface?)`, porque una `Surface` no
+  se construye en la JVM (`CallViewModelTest`). Desde el 14 dic 2026 el encendido del vídeo
+  vuelve a mirar si el usuario lo sigue queriendo cuando el canal acaba de abrirse (antes la
+  cámara se encendía aunque lo hubiera apagado en ese rato), y una segunda `Surface` mientras se
+  abre no abre otro canal.
 - `KryptaForegroundService` — **servicio en primer plano real** (Fase 5): `startForeground`
   (tipo **`specialUse`**, `START_STICKY`) y arranca `ChatService.start()` (idempotente).
   Mantiene vivos el nodo y el stream de wake; **ya no postea avisos** — eso es de
@@ -1023,6 +1030,6 @@ orden:
    directa (DCUtR) y cuánto en relay. Bloqueado por hardware.
 4. **Más operadores de nodo**: hoy son dos VPS del mismo operador
    ([PLAN-privacidad-y-confianza.md](PLAN-privacidad-y-confianza.md) §4.5).
-5. **Tests de los ViewModels**: `ChatViewModel` y `SettingsViewModel` ya los tienen (14 dic 2026,
-   sobre las interfaces `ChatClient` y `BackupClient`). Falta `CallViewModel` (`CallService` y el
-   motor de vídeo son concretos).
+5. ~~**Tests de los ViewModels**~~: hechos el 14 dic 2026 para los tres (`ChatViewModel`,
+   `SettingsViewModel` y `CallViewModel`, sobre `ChatClient`, `BackupClient`, `CallClient` y
+   `CallVideo`).

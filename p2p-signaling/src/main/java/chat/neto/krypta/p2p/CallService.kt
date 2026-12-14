@@ -81,9 +81,9 @@ class CallService @Inject constructor(
     private val cipher: MessageCipher,
     private val audio: AudioEngine,
     private val scope: CoroutineScope,
-) {
+) : CallClient {
     private val _state = MutableStateFlow(CallState())
-    val state: StateFlow<CallState> = _state.asStateFlow()
+    override val state: StateFlow<CallState> = _state.asStateFlow()
 
     private val mutex = Mutex()
     private var callKey: ByteArray? = null
@@ -123,7 +123,7 @@ class CallService @Inject constructor(
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
     /** Frames de vídeo del otro extremo (H.264), para el decodificador de la app. */
-    val remoteVideoFrames: kotlinx.coroutines.flow.Flow<ByteArray> = _remoteVideo
+    override val remoteVideoFrames: kotlinx.coroutines.flow.Flow<ByteArray> = _remoteVideo
 
     init {
         scope.launch {
@@ -145,7 +145,7 @@ class CallService @Inject constructor(
     }
 
     /** Inicia una llamada saliente a [contact]. No-op si ya hay una en curso. */
-    suspend fun startCall(contact: Contact) {
+    override suspend fun startCall(contact: Contact) {
         val secret = contact.sharedSecret ?: return
         val started = mutex.withLock {
             if (!idle()) return@withLock false
@@ -168,7 +168,7 @@ class CallService @Inject constructor(
     }
 
     /** Acepta la llamada entrante (fase RINGING). El que llama abrirá el stream. */
-    suspend fun accept() {
+    override suspend fun accept() {
         val st = mutex.withLock {
             val s = _state.value
             if (s.phase != CallPhase.RINGING) return
@@ -187,7 +187,7 @@ class CallService @Inject constructor(
     }
 
     /** Rechaza la llamada entrante (RINGING). Vuelve directo a IDLE (fue decisión propia). */
-    suspend fun reject() {
+    override suspend fun reject() {
         val st = mutex.withLock {
             val s = _state.value
             if (s.phase != CallPhase.RINGING) return
@@ -199,18 +199,18 @@ class CallService @Inject constructor(
     }
 
     /** Cuelga (cancela la saliente, o termina la activa). */
-    suspend fun hangup() {
+    override suspend fun hangup() {
         val reason = if (_state.value.phase == CallPhase.CALLING) "cancelada" else "finalizada"
         endCall(reason, sendHangup = true)
     }
 
     /** Silencia/activa el micro. */
-    fun setMuted(muted: Boolean) {
+    override fun setMuted(muted: Boolean) {
         runCatching { audio.setMuted(muted) }
     }
 
     /** Altavoz manos-libres on/off. */
-    fun setSpeakerphone(on: Boolean) {
+    override fun setSpeakerphone(on: Boolean) {
         runCatching { audio.setSpeakerphone(on) }
     }
 
@@ -412,7 +412,7 @@ class CallService @Inject constructor(
      * app alimenta con [sendVideoFrame]. Best-effort: si falla, la llamada de voz sigue.
      * Devuelve true si el vídeo quedó activo.
      */
-    suspend fun startVideo(): Boolean {
+    override suspend fun startVideo(): Boolean {
         val (contact, key, callId) = mutex.withLock {
             val s = _state.value
             val k = callKey
@@ -460,7 +460,7 @@ class CallService @Inject constructor(
     }
 
     /** Apaga el envío de cámara (la recepción del otro lado no se toca). */
-    suspend fun stopVideo() {
+    override suspend fun stopVideo() {
         val out = mutex.withLock {
             val o = videoOut
             videoOut = null
@@ -487,7 +487,7 @@ class CallService @Inject constructor(
      * todo hasta el próximo keyframe ([VideoFrame.KEY]), que refresca la imagen entera.
      * La rotación y el config ([VideoFrame.CONFIG]) nunca se descartan.
      */
-    fun sendVideoFrame(frame: ByteArray) {
+    override fun sendVideoFrame(frame: ByteArray) {
         val tx = videoTx ?: return
         val type = frame.firstOrNull()
         val isData = type == VideoFrame.KEY || type == VideoFrame.DELTA

@@ -1124,6 +1124,13 @@ Lo que los tests de JVM y de Go no pueden ver de D-1, D-2, D-3 y D-7
      buzón funcionando con un móvil en 1.7.1, que no tiene los plazos nuevos. **(14 dic)**
      Desplegado en los dos VPS y `check-nodes.sh` en verde en los cuatro accesos; falta la mitad
      del móvil en 1.7.1.
+5. - [ ] **Encender y apagar el vídeo deprisa** (`CallViewModel`, 11c), en una llamada de voz
+     activa entre los dos móviles:
+     - pulsar 🎥 y, antes de que salga la imagen propia en el PiP, volver a pulsarlo. El otro
+       móvil **no debe** recibir imagen, y en el Diagnóstico de este debe quedar «vídeo
+       activado» seguido de «vídeo apagado» (o ninguno de los dos);
+     - pulsar 🎥, apagar y volver a encender deprisa. Debe acabar con el PiP mostrando la
+       cámara y el otro recibiéndola, sin el aviso «No se pudo encender la cámara».
 
 ## 10. DCUtR directo en celular (gate de NAT) — **BLOQUEADO por hardware**
 Requiere **2 SIMs de operadoras distintas** (CGNAT real). Medir si la conexión sube a

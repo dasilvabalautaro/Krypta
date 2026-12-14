@@ -35,7 +35,7 @@ import kotlinx.coroutines.flow.asStateFlow
 @Singleton
 class MediaCodecVideoEngine @Inject constructor(
     @ApplicationContext private val context: Context,
-) {
+) : CallVideo {
     // --- Captura + encode -----------------------------------------------------------------
 
     @Volatile private var camera: CameraDevice? = null
@@ -54,7 +54,7 @@ class MediaCodecVideoEngine @Inject constructor(
 
     private val _localRotation = MutableStateFlow(0)
     /** Orientación del sensor local (para girar el PiP de vista propia en el UI). */
-    val localRotation: StateFlow<Int> = _localRotation.asStateFlow()
+    override val localRotation: StateFlow<Int> = _localRotation.asStateFlow()
 
     /**
      * Enciende cámara frontal + encoder. [previewSurface] (opcional) recibe la vista propia.
@@ -62,7 +62,7 @@ class MediaCodecVideoEngine @Inject constructor(
      * permiso (la UI pide CAMERA antes). Una sola captura a la vez.
      */
     @SuppressLint("MissingPermission") // CAMERA se pide en la UI antes de llegar aquí
-    fun startCapture(previewSurface: Surface?, onFrame: (ByteArray) -> Unit) {
+    override fun startCapture(previewSurface: Surface?, onFrame: (ByteArray) -> Unit) {
         check(!capturing) { "cámara ya encendida" }
         capturing = true
         lastPreviewSurface = previewSurface
@@ -163,7 +163,7 @@ class MediaCodecVideoEngine @Inject constructor(
      * re-crea su decoder al ver un config distinto. Sin captura, solo cambia la elección
      * para el próximo encendido.
      */
-    fun switchCamera() {
+    override fun switchCamera() {
         facing = if (facing == CameraCharacteristics.LENS_FACING_FRONT) {
             CameraCharacteristics.LENS_FACING_BACK
         } else {
@@ -177,7 +177,7 @@ class MediaCodecVideoEngine @Inject constructor(
     }
 
     /** Apaga cámara + encoder. Idempotente. */
-    fun stopCapture() {
+    override fun stopCapture() {
         if (!capturing && camera == null && encoder == null) return
         capturing = false
         runCatching { session?.close() }; session = null
@@ -199,10 +199,10 @@ class MediaCodecVideoEngine @Inject constructor(
 
     private val _remoteRotation = MutableStateFlow(0)
     /** Rotación anunciada por el emisor remoto (grados; el UI gira el render). */
-    val remoteRotation: StateFlow<Int> = _remoteRotation.asStateFlow()
+    override val remoteRotation: StateFlow<Int> = _remoteRotation.asStateFlow()
 
     /** El UI entrega (o retira) la superficie donde pintar el vídeo remoto. */
-    fun setRemoteSurface(surface: Surface?) = synchronized(decodeLock) {
+    override fun setRemoteSurface(surface: Surface?): Unit = synchronized(decodeLock) {
         remoteSurface = surface
         if (surface == null) {
             releaseDecoderLocked()
@@ -213,7 +213,7 @@ class MediaCodecVideoEngine @Inject constructor(
     }
 
     /** Frame remoto ya descifrado (desde `CallService.remoteVideoFrames`). */
-    fun onRemoteFrame(frame: ByteArray) {
+    override fun onRemoteFrame(frame: ByteArray) {
         if (frame.isEmpty()) return
         synchronized(decodeLock) {
             when (frame[0]) {
@@ -242,7 +242,7 @@ class MediaCodecVideoEngine @Inject constructor(
     }
 
     /** Apaga todo (fin de llamada). Idempotente. */
-    fun stopAll() {
+    override fun stopAll() {
         stopCapture()
         lastPreviewSurface = null
         lastOnFrame = null

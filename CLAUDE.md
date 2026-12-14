@@ -144,7 +144,8 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   to `IO`/`Default` with real time (`runBlocking` + `eventually`), not `runTest` — or, better,
   take the IO dispatcher through an internal constructor (`SettingsViewModel`) so it all runs
   inline. A `Uri` can't be built (its constructor is private, the stubs throw) nor passed as
-  null (Kotlin checks parameters): put the logic behind an internal overload that takes a lambda.
+  null (Kotlin checks parameters): put the logic behind an internal overload that takes a lambda
+  (or, for a `Surface`, a nullable one: `CallViewModel.onPreviewReady`).
 - When an algorithm "doesn't exist", check which JVM runs the tests (an autodetected Temurin 21 once
   hid JDK 25's ML-KEM). An Android library under AGP 9 has no `java` plugin: use
   `serviceOf<JavaToolchainService>()`.
@@ -194,9 +195,9 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
 ```
 :app            Compose UI. Three ViewModels, one per screen: ChatViewModel (conversation list +
                 chat), CallViewModel (call in progress), SettingsViewModel (identity, nodes,
-                backup, diagnostics). Chat/Settings VMs depend on the `ChatClient` interface
-                and take no Context (`ConversationAlerts`, `PickedContent`; `BackupClient`,
-                `BackupDocuments`). KryptaApp.kt (navigation + shared components),
+                backup, diagnostics). All three depend on interfaces and take no Context:
+                `ChatClient` (`ConversationAlerts`, `PickedContent`; `BackupClient`,
+                `BackupDocuments`) and, for calls, `CallClient` + `CallVideo`. KryptaApp.kt (navigation + shared components),
                 ChatScreens.kt (chat screen), MessageBubble.kt (bubble + attachments).
                 KryptaApplication (@HiltAndroidApp), MainActivity (singleTop for deep links),
                 KryptaForegroundService, IncomingNotifier (owns every user-facing alert; attached
@@ -215,7 +216,7 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
                 DiagnosticsLog, ProtocolGates, with budgets in `Budgets` and protocol
                 constants in `Protocol`. Plus Ratchet/RatchetState/RatchetSessions, Padding,
                 `ChatClient` (the UI's interface onto ChatService, bound by Hilt to the same
-                singleton), CallService, RendezvousService, MailboxLabel, SafetyNumber, IdentityBackup,
+                singleton), CallService (behind `CallClient`), RendezvousService, MailboxLabel, SafetyNumber, IdentityBackup,
                 BackupManager (behind `BackupClient`), SignalingService (implements ISignalingService), DI modules.
 ```
 
