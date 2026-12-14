@@ -47,6 +47,34 @@ casillas según se vayan cerrando; lo que está hecho lleva la fecha de verifica
 > marcas** si el fallo es de Transsion o general. La decisión es del autor: esperar a (a) y (b), o
 > publicar sabiendo que en algunos móviles los mensajes llegan al abrir la app. Mientras tanto, la
 > ayuda dentro de la app ya lo avisa ("No me llegan los mensajes con la app cerrada").
+>
+> ### Decisión registrada (14 dic 2026, D-4 de [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md))
+>
+> **Se publicó sin (a) ni (b).** La 1.7 (vC 8) salió a producción el 18 oct, el mismo día en que el
+> fallo se reprodujo de día y con una llamada perdida, y la 1.7.1 (vC 9) se aceptó el 12 dic. No
+> quedó ninguna decisión escrita en su momento. Esta nota la deja por escrito a partir de los
+> hechos; **el autor debe confirmarla o corregirla**.
+>
+> **Lo que se acepta al publicar así:**
+> - En móviles que congelan procesos o retienen alarmas (comprobado en TECNO/HiOS), los mensajes
+>   pueden llegar **al abrir la app**, y una **llamada puede no sonar** y quedar como perdida.
+>   No se pierde nada: el buzón guarda 7 días.
+> - El protocolo v4 y el acuse directo (`msg/1.1.0`) están en manos de usuarios **sin haberse
+>   probado entre dos móviles** (PRUEBAS §16, §19 y §20). Sus tests de JVM pasan.
+> - El aviso al usuario es la ayuda dentro de la app («No me llegan los mensajes con la app
+>   cerrada») y la guía de ajustes. La ficha de la tienda no lo dice.
+>
+> **Lo que se compromete a hacer:**
+> 1. Corregir D-1 (plazos en Go) y D-2 (latido que no depende del final de la retirada)
+>    **antes** de repetir la medición de §13. Con el código actual, la medición podría estar
+>    midiendo un fallo del código y no el del sistema.
+> 2. Después, (a): la prueba de no regresión con la app cerrada. Y (b) en cuanto haya 2-3
+>    móviles de otras marcas.
+> 3. La próxima vez que esté el segundo móvil, §19 y §20 van **antes** que cualquier función
+>    nueva.
+>
+> **Lo que haría retirar o frenar versiones:** que el fallo aparezca fuera de Transsion, o que
+> §19/§20 encuentren un mensaje que no se descifra o que se pierde.
 
 ## Registro de versiones generadas
 

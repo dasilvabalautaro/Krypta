@@ -619,6 +619,29 @@ mientras está en segundo plano. Sigue sin medirse el CPU del proceso, así que 
 congelado o vivo pero sordo, aunque el cuadro es el de siempre. Una llamada perdida porque el
 móvil no sonó es justo lo que más se nota, así que esto **pesa en la decisión de abajo**.
 
+### 🔎 14 dic 2026: la alarma del latido la retiene HiOS, la cadena no está rota (1.7.1)
+
+Comprobación que pidió D-2 de [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md). Proceso vivo
+desde las 04:07:37, no congelado (`isFrozen=false`), FGS (`procState=4`), bucket 5, exento de
+batería. `dumpsys activity broadcasts history` da latidos a las 04:04:07, 04:07:37 y **04:33:39**:
+**26 min** entre los dos últimos, cuando tocaba 2. El de las 04:33:39 terminó en **948 ms**, así que
+el `finally` corrió y `schedule()` se llamó.
+
+**Ojo con el método:** la lista de `dumpsys alarm` («83 pending alarms») **no muestra** la alarma de
+Krypta, pero el contador `Pending alarms per uid` sí la cuenta (`u0a329:1`). Ese contador suma 98
+frente a las 83 de la lista, y faltan también las de WhatsApp, Telegram y Nyx: **HiOS no imprime
+las alarmas que retiene**. Buscar la alarma en la lista da un falso «cadena rota». Hay que mirar el
+contador por uid y el historial de broadcasts.
+
+**Vigilancia de 30 min después** (una muestra por minuto, de 04:47 a 05:17, con el teléfono quieto y
+la pantalla apagada): ningún latido nuevo. En todas las muestras el último seguía siendo el de las
+04:33:39, con `u0a329:1` pendiente. La alarma, programada a 2 min, estuvo **retenida al menos
+41 min**. Al final el proceso era el mismo (mismo pid que a las 04:07) y no estaba congelado.
+
+Conclusión: en esta muestra el retraso lo pone el sistema, no el código. D-2 se corrige igual
+(latido sembrado al principio de `onReceive` y en cada ciclo WAN), porque es un riesgo real ante
+una muerte o un cuelgue a mitad de la retirada.
+
 ### DECISIÓN (2 sep 2026): se deja como está, a la espera de más móviles
 El autor decide **no adoptar push por ahora** y tratar el caso del TECNO como
 **posiblemente particular**, hasta tener más muestras. Razonable con lo que hay: dos móviles,
