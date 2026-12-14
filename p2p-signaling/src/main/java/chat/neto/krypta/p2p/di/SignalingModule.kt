@@ -6,6 +6,8 @@ import chat.neto.krypta.core.Kem
 import chat.neto.krypta.core.KeyExchange
 import chat.neto.krypta.core.MessageCipher
 import chat.neto.krypta.p2p.AesGcmMessageCipher
+import chat.neto.krypta.p2p.ChatClient
+import chat.neto.krypta.p2p.ChatService
 import chat.neto.krypta.nativebridge.BridgeCurve25519
 import chat.neto.krypta.nativebridge.BridgeKem
 import chat.neto.krypta.p2p.Libp2pKeyExchange
@@ -21,6 +23,11 @@ abstract class SignalingModule {
 
     @Binds
     abstract fun bindSignalingService(impl: SignalingService): ISignalingService
+
+    // La UI ve ChatService por su interfaz, para que los ViewModel se puedan probar con un
+    // doble (A-13). Es el mismo @Singleton: no hay una segunda instancia.
+    @Binds
+    abstract fun bindChatClient(impl: ChatService): ChatClient
 
     @Binds
     abstract fun bindMessageCipher(impl: AesGcmMessageCipher): MessageCipher

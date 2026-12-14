@@ -86,8 +86,12 @@ desacoplados y testeables.
 - **Contenido de los avisos** (O-4): `NotificationPrivacy` (*Todo* / *Solo nombre* / *Nada*, en
   `SettingsStore`); con el bloqueo de la app activado nunca sale el texto, y la versión
   pública de cada aviso (pantalla de bloqueo) no lleva ni nombre ni texto.
-- `ChatViewModel` (`@HiltViewModel`) sobre `ChatService`: `contacts` (StateFlow),
-  `messages(contact)` (descifra para mostrar), `send`, `addContact`.
+- `ChatViewModel` (`@HiltViewModel`) sobre **`ChatClient`**, la interfaz de lo que la UI ve de
+  `ChatService` (vive en `:p2p-signaling` porque habla con sus tipos; Hilt la enlaza al mismo
+  singleton). Desde el 14 dic 2026 no recibe `Context`: los avisos van por `ConversationAlerts`
+  (la implementa `IncomingNotifier`) y lo que elige el usuario por `PickedContent`. Así se prueba
+  en la JVM (`ChatViewModelTest`, con `FakeChatClient`; A-13). `SettingsViewModel` también
+  depende de `ChatClient`.
 - `KryptaForegroundService` — **servicio en primer plano real** (Fase 5): `startForeground`
   (tipo **`specialUse`**, `START_STICKY`) y arranca `ChatService.start()` (idempotente).
   Mantiene vivos el nodo y el stream de wake; **ya no postea avisos** — eso es de
@@ -1015,6 +1019,6 @@ orden:
    directa (DCUtR) y cuánto en relay. Bloqueado por hardware.
 4. **Más operadores de nodo**: hoy son dos VPS del mismo operador
    ([PLAN-privacidad-y-confianza.md](PLAN-privacidad-y-confianza.md) §4.5).
-5. **Tests de los ViewModels**: el reparto por pantalla los hace posibles, pero `ChatService` es
-   una clase concreta de otro módulo y sus dobles de test viven en el `test` de `:p2p-signaling`;
-   falta compartirlos (`testFixtures`) o una interfaz en `:core`.
+5. **Tests de los ViewModels**: `ChatViewModel` ya los tiene (14 dic 2026, sobre la interfaz
+   `ChatClient`). Faltan `SettingsViewModel` (`BackupManager` es concreto) y `CallViewModel`
+   (`CallService` y el motor de vídeo son concretos).

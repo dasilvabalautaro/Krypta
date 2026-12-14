@@ -54,7 +54,7 @@ class IncomingNotifier @Inject constructor(
     private val chat: ChatService,
     private val calls: CallService,
     private val settings: SettingsStore,
-) {
+) : ConversationAlerts {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val main = Handler(Looper.getMainLooper())
 
@@ -97,10 +97,12 @@ class IncomingNotifier @Inject constructor(
     }
 
     /** La pantalla de chat declara qué conversación se está mirando (null al salir). */
-    fun setVisibleConversation(contactId: String?) {
+    override fun setVisibleConversation(contactId: String?) {
         visibleConversationId = contactId
         if (contactId != null) KryptaNotifications.cancel(context, contactId)
     }
+
+    override fun dismiss(contactId: String) = KryptaNotifications.cancel(context, contactId)
 
     private fun onIncoming(contact: Contact, message: Message) {
         // Solo se calla si tienes ESA conversación delante; con la app abierta en la lista,

@@ -455,7 +455,7 @@ en PRUEBAS-PENDIENTES §21.
 | 8 | D-7, plazos en el nodo | ✅ Código y tests (`95bfdc8`). Desplegado el 14 dic en Dallas y luego en São Paulo (binario `626d6d63…`, PeerIDs conservados); `check-nodes.sh` en verde en los cuatro accesos (TCP y wss de cada nodo) |
 | 9 | D-8 y `runCatching` | ✅ Caché sincronizada; `runSuspendCatching` en el camino del ciclo WAN y del latido |
 | 10 | §7, documentación | ✅ `CLAUDE.md` (cabecera, línea suelta, reglas), KDoc de `DiskFileStore`, `PLAY-STORE.md` |
-| 11 | ViewModel, constantes, `SettingsStore` | 🟡 Constantes en `Budgets` y `Protocol` (y en el companion de cada pieza); `SettingsStore` inyectado con `SettingsStoreTest` (5). **Faltan los tests de ViewModel** (A-13): piden una interfaz de `ChatService` en `:core` o `testFixtures` |
+| 11 | ViewModel, constantes, `SettingsStore` | 🟡 Constantes en `Budgets` y `Protocol` (y en el companion de cada pieza); `SettingsStore` inyectado con `SettingsStoreTest` (5). Tests de ViewModel (A-13), en tres pasos: **11a hecho**: interfaz `ChatClient` (en `:p2p-signaling`, no en `:core`, porque habla con sus tipos), `ChatViewModel` sin `Context` (`ConversationAlerts`, `PickedContent`) y `ChatViewModelTest` (17). **Faltan 11b** (`SettingsViewModel`) **y 11c** (`CallViewModel`, que pide interfaces para `CallService` y el motor de vídeo) |
 
 **Correcciones a este informe**, encontradas al aplicarlo:
 

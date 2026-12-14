@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import chat.neto.krypta.p2p.BootstrapResult
-import chat.neto.krypta.p2p.ChatService
+import chat.neto.krypta.p2p.ChatClient
 import chat.neto.krypta.SettingsStore
 
 /**
@@ -22,7 +22,7 @@ import chat.neto.krypta.SettingsStore
  */
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
-    private val chat: ChatService,
+    private val chat: ChatClient,
     private val backup: chat.neto.krypta.p2p.BackupManager,
     @ApplicationContext private val context: Context,
     /** Preferencias locales de la UI (tema, fondo, avisos); la pantalla las lee y cambia aquí. */

@@ -1,16 +1,15 @@
 package chat.neto.krypta.ui
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import chat.neto.krypta.KryptaNotifications
+import chat.neto.krypta.ConversationAlerts
 import chat.neto.krypta.core.model.Contact
 import chat.neto.krypta.core.model.MessageContent
 import chat.neto.krypta.core.model.MessageStatus
+import chat.neto.krypta.p2p.ChatClient
 import chat.neto.krypta.p2p.ChatService
 import chat.neto.krypta.p2p.WanStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -76,13 +75,16 @@ data class ConversationItem(
  * La **lista de conversaciones** y el **chat**: contactos, mensajes, envíos y acciones sobre un
  * contacto. Hasta el 12 oct 2026 servía también a la llamada y a Ajustes; eso está ahora en
  * [CallViewModel] y [SettingsViewModel] (§5 de docs/AUDITORIA-2026-10-12.md).
+ *
+ * Sin `Context` (A-13, 14 dic 2026): el servicio, los avisos y la lectura de lo elegido llegan
+ * por interfaz, así que se prueba en la JVM con dobles (`ChatViewModelTest`).
  */
 @HiltViewModel
 class ChatViewModel @Inject constructor(
-    private val chat: ChatService,
-    private val notifier: chat.neto.krypta.IncomingNotifier,
+    private val chat: ChatClient,
+    private val alerts: ConversationAlerts,
     private val files: chat.neto.krypta.core.FileStore,
-    @ApplicationContext private val context: Context,
+    private val picked: PickedContent,
 ) : ViewModel() {
 
     /**
@@ -284,15 +286,13 @@ class ChatViewModel @Inject constructor(
      */
     fun sendImage(contact: Contact, uri: android.net.Uri, replyTo: String? = null) {
         viewModelScope.launch {
-            val mime = withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.getType(uri) }.getOrNull()
-            }
+            val mime = picked.mimeOf(uri)
             if (mime in ANIMATED_MIMES) {
                 sendAnimation(contact, uri, mime!!, replyTo)
                 return@launch
             }
             runCatching {
-                val jpeg = withContext(Dispatchers.IO) { ImageCodec.compress(context, uri) }
+                val jpeg = picked.compressImage(uri)
                 if (jpeg != null) chat.sendImage(contact, jpeg, replyTo)
                 else _error.value = "No se pudo procesar la imagen"
             }
@@ -315,18 +315,16 @@ class ChatViewModel @Inject constructor(
         mime: String,
         replyTo: String? = null,
     ) {
-        val picked = withContext(Dispatchers.IO) {
-            runCatching { FilePicker.read(context, uri, MAX_ANIMATION_BYTES) }.getOrNull()
-        }
-        if (picked == null) {
+        val animation = runCatching { picked.read(uri, MAX_ANIMATION_BYTES) }.getOrNull()
+        if (animation == null) {
             _error.value = "GIF demasiado grande (máx ${MAX_ANIMATION_BYTES / (1024 * 1024)} MB) o ilegible"
             return
         }
         val extension = if (mime == "image/webp") "webp" else "gif"
-        val name = picked.name.takeIf { it.contains('.') } ?: "animacion.$extension"
+        val name = animation.name.takeIf { it.contains('.') } ?: "animacion.$extension"
         // La copia propia va por el almacén, que la deja cifrada en reposo como el resto.
-        val localPath = files.saveSent("${java.util.UUID.randomUUID()}.$extension", picked.bytes)
-        runCatching { chat.sendFile(contact, name, mime, picked.bytes, localPath, replyTo) }
+        val localPath = files.saveSent("${java.util.UUID.randomUUID()}.$extension", animation.bytes)
+        runCatching { chat.sendFile(contact, name, mime, animation.bytes, localPath, replyTo) }
             .onFailure { _error.value = "No se pudo enviar el GIF" }
     }
 
@@ -334,7 +332,7 @@ class ChatViewModel @Inject constructor(
     fun sendFile(contact: Contact, uri: android.net.Uri, replyTo: String? = null) {
         viewModelScope.launch {
             runCatching {
-                val info = withContext(Dispatchers.IO) { FilePicker.read(context, uri, MAX_FILE_BYTES) }
+                val info = picked.read(uri, MAX_FILE_BYTES)
                 when {
                     info == null -> _error.value = "No se pudo leer el archivo"
                     else -> chat.sendFile(contact, info.name, info.mime, info.bytes, replyTo = replyTo)
@@ -402,7 +400,7 @@ class ChatViewModel @Inject constructor(
      * ningún aviso, así que un mensaje de otro contacto llegaba sin sonar.
      */
     fun onConversationVisible(contactId: String?) {
-        notifier.setVisibleConversation(contactId)
+        alerts.setVisibleConversation(contactId)
     }
 
     private val _error = MutableStateFlow<String?>(null)
@@ -414,7 +412,7 @@ class ChatViewModel @Inject constructor(
 
     /**
      * Alta de contacto. Dos avisos importantes porque el PeerID se pega a mano: añadirse a
-     * uno mismo se rechaza (con el motivo exacto que da [ChatService.addContact]), y si el
+     * uno mismo se rechaza (con el motivo exacto que da [ChatClient.addContact]), y si el
      * PeerID ya estaba guardado con otro nombre se avisa del renombrado — si no, el alta
      * hereda en silencio el chat del contacto anterior y parece un contacto nuevo.
      */
@@ -442,7 +440,7 @@ class ChatViewModel @Inject constructor(
             runCatching { chat.clearConversation(contact) }
                 .onFailure { _error.value = "No se pudo vaciar el chat" }
             // Sin mensajes ya no hay nada que anunciar de esta conversación.
-            KryptaNotifications.cancel(context, contact.id)
+            alerts.dismiss(contact.id)
         }
     }
 
@@ -451,7 +449,7 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { chat.deleteContact(contact) }
                 .onFailure { _error.value = "No se pudo eliminar el contacto" }
-            KryptaNotifications.cancel(context, contact.id)
+            alerts.dismiss(contact.id)
         }
     }
 
@@ -475,7 +473,7 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { chat.setBlocked(contact, blocked) }
                 .onFailure { _error.value = "No se pudo cambiar el bloqueo" }
-            if (blocked) KryptaNotifications.cancel(context, contact.id)
+            if (blocked) alerts.dismiss(contact.id)
         }
     }
 }

@@ -78,7 +78,7 @@ class ChatService @Inject constructor(
     private val scope: CoroutineScope,
     private val sessions: RatchetSessions,
     private val cpu: CpuContext,
-) {
+) : ChatClient {
     /**
      * Sin [CpuContext]: el cifrado corre en el hilo de quien llama. Solo para los tests, que así
      * siguen en su reloj virtual; la app usa el constructor de arriba, con `Dispatchers.Default`.
@@ -104,7 +104,7 @@ class ChatService @Inject constructor(
     private val diag = DiagnosticsLog()
 
     /** Registro de diagnóstico (últimas [LOG_LINES] líneas). */
-    val log: StateFlow<List<String>> = diag.lines
+    override val log: StateFlow<List<String>> = diag.lines
 
     private fun logLine(msg: String) = diag.line(msg)
 
@@ -153,12 +153,12 @@ class ChatService @Inject constructor(
     )
 
     /** Estado de la conexión a la DHT (WAN). */
-    val wanStatus: StateFlow<WanStatus> = wan.wanStatus
+    override val wanStatus: StateFlow<WanStatus> = wan.wanStatus
 
     private val _onlinePeers = MutableStateFlow<Set<String>>(emptySet())
 
     /** PeerIDs actualmente conectados (p. ej. encontrados por mDNS en LAN). */
-    val onlinePeers: StateFlow<Set<String>> = _onlinePeers.asStateFlow()
+    override val onlinePeers: StateFlow<Set<String>> = _onlinePeers.asStateFlow()
 
     private val _incoming = MutableSharedFlow<Pair<Contact, Message>>(extraBufferCapacity = 64)
 
@@ -208,7 +208,7 @@ class ChatService @Inject constructor(
     val callSignals: Flow<Pair<Contact, MessageEnvelope.Decoded.Call>> = _callSignals
 
     /** Escribe una línea en el panel de diagnóstico desde fuera (p. ej. datos del dispositivo). */
-    fun diagnose(msg: String) = logLine(msg)
+    override fun diagnose(msg: String) = logLine(msg)
 
     init {
         // Sobres del buzón: se procesan AQUÍ, síncronos, y solo se confirma (ack → borrado
@@ -286,7 +286,7 @@ class ChatService @Inject constructor(
      * Idempotente: lo llaman tanto el `ChatViewModel` (UI) como el `KryptaForegroundService`
      * y solo el primero hace el trabajo.
      */
-    suspend fun start() {
+    override suspend fun start() {
         if (!startedOnce.compareAndSet(false, true)) return
         // El arranque del host/mDNS es best-effort: si falla (p. ej. en datos móviles, sin
         // interfaz multicast para mDNS) NO debe impedir el WAN, que es el camino principal de
@@ -336,7 +336,7 @@ class ChatService @Inject constructor(
         if (converted > 0) logLine("🗄 historial convertido: $converted mensaje(s)")
     }
 
-    suspend fun bootstrap(): String? = signaling.bootstrap()
+    override suspend fun bootstrap(): String? = signaling.bootstrap()
 
     /**
      * Configura el/los nodos bootstrap WAN (uno por línea) y arranca/reanuda el
@@ -347,7 +347,7 @@ class ChatService @Inject constructor(
      * - Válido → persiste la lista normalizada y (re)arranca el WAN, que recoge los nodos
      *   nuevos en su próximo ciclo.
      */
-    suspend fun setBootstrap(addr: String): BootstrapResult {
+    override suspend fun setBootstrap(addr: String): BootstrapResult {
         if (addr.isBlank()) {
             signaling.setBootstrap("")
             wan.stop()
@@ -566,10 +566,10 @@ class ChatService @Inject constructor(
      * delata el PeerID a quien comparta la red (`docs/security-model.md` §5.1), y el
      * descubrimiento real de Krypta es WAN por DHT + rendezvous.
      */
-    suspend fun lanDiscovery(): Boolean = runCatching { signaling.lanDiscovery() }.getOrDefault(false)
+    override suspend fun lanDiscovery(): Boolean = runCatching { signaling.lanDiscovery() }.getOrDefault(false)
 
     /** Activa o desactiva el mDNS. Surte efecto en el momento, en los dos sentidos. */
-    suspend fun setLanDiscovery(enabled: Boolean) {
+    override suspend fun setLanDiscovery(enabled: Boolean) {
         runCatching { signaling.setLanDiscovery(enabled) }
             .onFailure { logLine("descubrimiento LAN: ${it.message}") }
             .onSuccess { logLine(if (enabled) "descubrimiento LAN activado" else "descubrimiento LAN desactivado") }
@@ -639,7 +639,7 @@ class ChatService @Inject constructor(
      * nodo (entrega offline) → `SENT`. Solo si el buzón también falla queda **FAILED** —
      * nunca se propaga la excepción, para no tumbar la app. Devuelve el estado final.
      */
-    suspend fun send(contact: Contact, plaintext: ByteArray, replyTo: String? = null): Message {
+    override suspend fun send(contact: Contact, plaintext: ByteArray, replyTo: String?): Message {
         outbox.requireNotBlocked(contact)
         // Precondición, no valor: quién cifra y con qué depende ya de [seal].
         requireNotNull(contact.sharedSecret) { "contact ${contact.id} has no shared secret" }
@@ -667,7 +667,7 @@ class ChatService @Inject constructor(
      * Envía una **imagen** (JPEG ya comprimido, ≤ límite del buzón) a [contact]. Igual que
      * [send] pero el sobre es de tipo imagen; viaja por el mismo camino (directo → buzón).
      */
-    suspend fun sendImage(contact: Contact, jpeg: ByteArray, replyTo: String? = null): Message {
+    override suspend fun sendImage(contact: Contact, jpeg: ByteArray, replyTo: String?): Message {
         outbox.requireNotBlocked(contact)
         // Precondición, no valor: quién cifra y con qué depende ya de [seal].
         requireNotNull(contact.sharedSecret) { "contact ${contact.id} has no shared secret" }
@@ -765,7 +765,7 @@ class ChatService @Inject constructor(
      * través de Cloudflare ≈ latencia one-way de un frame de audio relayed entre dos
      * móviles — y escribe el resultado en el diagnóstico. Nunca lanza.
      */
-    suspend fun latencyProbe(count: Int = 50, intervalMs: Int = 20) {
+    override suspend fun latencyProbe(count: Int, intervalMs: Int) {
         logLine("📞 midiendo RTT al nodo ($count pings/${intervalMs} ms)…")
         runCatching { signaling.pingProbe(count, intervalMs) }
             .onSuccess { logLine("📞 RTT nodo: $it") }
@@ -779,7 +779,7 @@ class ChatService @Inject constructor(
      * **vuelve a cifrarlo**; una fila anterior, que aún guarda su ciphertext, se reenvía tal
      * cual. Devuelve el mensaje con su estado final, o null si no existe.
      */
-    suspend fun retry(contact: Contact, messageId: String): Message? {
+    override suspend fun retry(contact: Contact, messageId: String): Message? {
         outbox.requireNotBlocked(contact)
         val message = messages.findById(messageId) ?: return null
         // Un archivo no se reintenta reenviando su fila: la fila es el descriptor local.
@@ -1046,7 +1046,7 @@ class ChatService @Inject constructor(
      * único que lo hace visible es esto (A-07 de la auditoría interna del 11 oct 2026, y P9 de la
      * especificación).
      */
-    fun protectionOf(contact: Contact): Protection = when {
+    override fun protectionOf(contact: Contact): Protection = when {
         pads(contact) -> Protection.RATCHET_PADDED
         usesRatchet(contact) -> Protection.RATCHET
         else -> Protection.STATIC
@@ -1056,22 +1056,22 @@ class ChatService @Inject constructor(
         messages.observeConversation(conversationId)
 
     /** Los [limit] más recientes de la conversación: la ventana que pinta el chat (O-9). */
-    fun observeRecent(conversationId: String, limit: Int): Flow<List<Message>> =
+    override fun observeRecent(conversationId: String, limit: Int): Flow<List<Message>> =
         messages.observeRecent(conversationId, limit)
 
     /** Tamaño de ventana que incluye el mensaje [id] (0 si no es de esa conversación). */
-    suspend fun windowToInclude(conversationId: String, id: String): Int =
+    override suspend fun windowToInclude(conversationId: String, id: String): Int =
         messages.countSince(conversationId, id)
 
     /** Un mensaje de [conversationId] por id, o null (citas fuera de la ventana cargada). */
-    suspend fun findMessage(conversationId: String, id: String): Message? =
+    override suspend fun findMessage(conversationId: String, id: String): Message? =
         messages.findById(id)?.takeIf { it.conversationId == conversationId }
 
     /** Último mensaje por conversación (lista de conversaciones). */
-    fun observeLastMessages(): Flow<List<Message>> = messages.observeLastMessages()
+    override fun observeLastMessages(): Flow<List<Message>> = messages.observeLastMessages()
 
     /** Entrantes sin ver por conversationId (badge de no leídos). */
-    fun observeUnreadCounts(): Flow<Map<String, Int>> = messages.observeUnreadCounts()
+    override fun observeUnreadCounts(): Flow<Map<String, Int>> = messages.observeUnreadCounts()
 
     /**
      * Descifra el contenido de [message] para mostrarlo (solo aquí aparece el texto plano).
@@ -1100,7 +1100,7 @@ class ChatService @Inject constructor(
      * Descifra [message] y devuelve su contenido **y la cita**, si es una respuesta. Descifra
      * una sola vez: la UI necesita las dos cosas por mensaje al pintar la conversación.
      */
-    fun decodeMessage(contact: Contact, message: Message): DecodedMessage {
+    override fun decodeMessage(contact: Contact, message: Message): DecodedMessage {
         val plain = outbox.envelopeOf(contact, message)
         val decoded = MessageEnvelope.decode(plain)
         val replyTo = (decoded as? MessageEnvelope.Decoded.Reply)?.replyTo
@@ -1122,7 +1122,7 @@ class ChatService @Inject constructor(
     }
 
     /** Texto para la notificación de [message] (para imágenes/archivos, un rótulo). */
-    fun notificationText(contact: Contact, message: Message): String =
+    override fun notificationText(contact: Contact, message: Message): String =
         when (val c = runCatching { content(contact, message) }.getOrNull()) {
             is MessageContent.Image -> "📷 Foto"
             is MessageContent.File -> when {
@@ -1152,43 +1152,43 @@ class ChatService @Inject constructor(
     fun reannounceForCall(contact: Contact) = caps.reannounceForCall(contact)
 
     /** Envía un archivo troceado. Ver [FileTransfer.sendFile]. */
-    suspend fun sendFile(
+    override suspend fun sendFile(
         contact: Contact,
         name: String,
         mime: String,
         bytes: ByteArray,
-        localPath: String? = null,
-        replyTo: String? = null,
+        localPath: String?,
+        replyTo: String?,
     ): Message = files.sendFile(contact, name, mime, bytes, localPath, replyTo)
 
     /** Acusa la lectura de lo que estaba sin leer. Ver [ReadReceipts.markConversationRead]. */
-    suspend fun markConversationRead(contact: Contact) = receipts.markConversationRead(contact)
+    override suspend fun markConversationRead(contact: Contact) = receipts.markConversationRead(contact)
 
-    fun observeContacts(): Flow<List<Contact>> = contactOps.observeContacts()
+    override fun observeContacts(): Flow<List<Contact>> = contactOps.observeContacts()
 
     /** PeerID de este dispositivo (para compartir con quien te quiera añadir). */
-    fun myPeerId(): String = contactOps.myPeerId()
+    override fun myPeerId(): String = contactOps.myPeerId()
 
     /** Contacto guardado con ese PeerID, si lo hay (el PeerID es la clave primaria). */
-    suspend fun findContact(peerId: String): Contact? = contactOps.findContact(peerId)
+    override suspend fun findContact(peerId: String): Contact? = contactOps.findContact(peerId)
 
     /** Ver [ContactService.addContact]. */
-    suspend fun addContact(displayName: String, peerId: String): Contact = contactOps.addContact(displayName, peerId)
+    override suspend fun addContact(displayName: String, peerId: String): Contact = contactOps.addContact(displayName, peerId)
 
     /** Número de seguridad anti-MITM con [contact]. Ver [ContactService.safetyNumber]. */
-    fun safetyNumber(contact: Contact): String = contactOps.safetyNumber(contact)
+    override fun safetyNumber(contact: Contact): String = contactOps.safetyNumber(contact)
 
     /** Marca (o desmarca) [contact] como verificado. */
-    suspend fun setVerified(contact: Contact, verified: Boolean) = contactOps.setVerified(contact, verified)
+    override suspend fun setVerified(contact: Contact, verified: Boolean) = contactOps.setVerified(contact, verified)
 
     /** Bloquea (o desbloquea) a [contact]. Ver [ContactService.setBlocked]. */
-    suspend fun setBlocked(contact: Contact, blocked: Boolean) = contactOps.setBlocked(contact, blocked)
+    override suspend fun setBlocked(contact: Contact, blocked: Boolean) = contactOps.setBlocked(contact, blocked)
 
     /** Vacía el chat de [contact] solo en este dispositivo. Ver [ContactService.clearConversation]. */
-    suspend fun clearConversation(contact: Contact) = contactOps.clearConversation(contact)
+    override suspend fun clearConversation(contact: Contact) = contactOps.clearConversation(contact)
 
     /** Elimina [contact] y todo su chat. Ver [ContactService.deleteContact]. */
-    suspend fun deleteContact(contact: Contact) = contactOps.deleteContact(contact)
+    override suspend fun deleteContact(contact: Contact) = contactOps.deleteContact(contact)
 
     // `internal` (no `private`): los tests del módulo fijan la versión de protocolo que se
     // anuncia, y una constante de protocolo que nadie comprueba se desincroniza sola.

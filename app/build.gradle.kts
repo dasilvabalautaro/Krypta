@@ -126,6 +126,8 @@ dependencies {
     implementation(libs.zxing.embedded)
 
     testImplementation(libs.junit)
+    // Dispatchers.setMain y runTest para los tests de ViewModel (A-13).
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.kotlinx.coroutines.android)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
