@@ -118,6 +118,8 @@ el **buzón** del nodo. En las dos, el receptor **guarda antes de confirmar**:
   de [AUDITORIA-2026-10-12.md](AUDITORIA-2026-10-12.md)). La retirada tiene un plazo que hace
   cumplir el puente (desde el 14 dic 2026, D-1 de [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md)):
   procesa sobres hasta el plazo menos 2 s, confirma **solo esos** y deja el resto en el nodo.
+  El nodo, a su vez, cierra la retirada si el ack no llega en **120 s** (D-7): lo no confirmado
+  vuelve en la siguiente, así que el plazo del cliente tiene que caber en ese margen.
 - **Directo**: `/krypta/msg/1.1.0`. El emisor escribe el sobre y cierra su mitad; el receptor lo
   lee (como mucho 1 MiB), lo guarda y contesta **un byte**: `0x01` guardado (o descartado a
   propósito: remitente desconocido o bloqueado), `0x00` no guardado. El emisor da el sobre por

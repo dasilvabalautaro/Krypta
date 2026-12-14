@@ -28,7 +28,9 @@ nodo (`/krypta/mbx/put/1.0.0`) y el receptor lo **retira al conectarse**
 - **Autenticación gratis por libp2p**: el GET solo entrega los sobres dirigidos al PeerID
   del stream, y el remitente del sobre lo fija el nodo desde el stream (no suplantable).
 - **Anti-abuso**: blob ≤ 64 KiB; por destinatario ≤ 200 mensajes y ≤ 5 MiB; **TTL 7 días**
-  (barrido horario).
+  (barrido horario). Cada stream tiene plazo (14 dic 2026, D-7): 30 s para la petición y la
+  respuesta, 60 s para la lista y 120 s para el ack, así que un peer que se calla no retiene
+  una goroutine del nodo.
 - **Almacenamiento**: archivos JSON en `-mailboxdir` (default: `<dir del node.key>/mailbox`,
   o sea `~/krypta/mailbox` con el plist estándar — no hay que tocar nada al desplegar).
 

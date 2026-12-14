@@ -819,7 +819,11 @@ borra; sin ack → reentrega, dedup en cliente por `id`). La identidad del strea
 el GET solo entrega los sobres del PeerID remoto y el `from` lo fija el nodo (no
 suplantable). Archivos JSON en `-mailboxdir` (default `<dir del key>/mailbox`), blob ≤ 64
 KiB, ≤ 200 msgs / 5 MiB por destinatario, TTL 7 días (barrido horario). Tests:
-`mailbox_test.go` (in-process, v0.38).
+`mailbox_test.go` (in-process, v0.38). **Plazos en los streams (14 dic 2026, D-7 de
+[AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md))**: 30 s para leer la petición y contestar,
+60 s para escribir la lista y 120 s para el ack (deja sitio al procesado del cliente, que desde
+D-1 tiene tope). Antes ningún manejador los ponía, y un peer que abría un stream y se callaba
+retenía una goroutine para siempre (`mailbox_deadline_test.go`).
 
 **Reparto justo del buzón** (8 sep 2026, hallazgo A-11 de la auditoría): la cuota global no
 bastaba — como el PeerID se comparte abiertamente, cualquier desconocido podía llenar el buzón

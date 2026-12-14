@@ -121,7 +121,9 @@ through the node's **mailbox**. On both, the receiver **stores before acknowledg
   O-1 of [AUDITORIA-2026-10-12.md](AUDITORIA-2026-10-12.md), Spanish). The fetch has a deadline
   enforced by the bridge (since 14 Dec 2026, D-1 of
   [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md), Spanish): it processes envelopes until the
-  deadline minus 2 s, acks **only those** and leaves the rest on the node.
+  deadline minus 2 s, acks **only those** and leaves the rest on the node. The node, in turn,
+  closes the fetch if the ack does not arrive within **120 s** (D-7): whatever was not acked comes
+  back on the next fetch, so the client's deadline must fit inside that window.
 - **Direct**: `/krypta/msg/1.1.0`. The sender writes the envelope and closes its half; the receiver
   reads it (at most 1 MiB), stores it and answers **one byte**: `0x01` stored (or discarded on
   purpose: unknown or blocked sender), `0x00` not stored. The sender counts the envelope as sent

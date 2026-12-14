@@ -83,6 +83,20 @@ var labelPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // una petición gigante haga al nodo recorrer el disco entero.
 const maxLabelsPerRequest = 1024
 
+// Plazos de los streams del buzón (D-7 de docs/AUDITORIA-2026-12-14.md). Sin ellos, un peer que
+// abre un stream y no envía nunca la petición, o retira y no manda nunca el ack, deja una
+// goroutine esperando para siempre; el nodo es público y el filtro de conexiones solo existe en
+// los clientes. Son variables solo para que los tests no tengan que esperarlos enteros.
+var (
+	// mbxRequestTimeout acota leer la petición y escribir la respuesta corta.
+	mbxRequestTimeout = 30 * time.Second
+	// mbxListTimeout acota escribir la lista de sobres a un cliente que no lee.
+	mbxListTimeout = 60 * time.Second
+	// mbxAckTimeout acota la espera del ack. Deja sitio al procesado del cliente, que desde D-1
+	// tiene su propio tope (como mucho 60 s por defecto en el puente).
+	mbxAckTimeout = 120 * time.Second
+)
+
 type mailbox struct {
 	dir      string
 	ttl      time.Duration
@@ -214,6 +228,7 @@ func (m *mailbox) attach(h host.Host) {
 
 func (m *mailbox) handlePut(s network.Stream) {
 	defer s.Close()
+	_ = s.SetDeadline(time.Now().Add(mbxRequestTimeout))
 	reply := func(errMsg string) {
 		if errMsg == "" {
 			fmt.Fprintln(s, `{"ok":true}`)
@@ -278,6 +293,7 @@ func (m *mailbox) handleGet(s network.Stream) {
 	if err != nil {
 		return
 	}
+	_ = s.SetWriteDeadline(time.Now().Add(mbxListTimeout))
 	w := bufio.NewWriter(s)
 	for _, env := range envs {
 		out, err := json.Marshal(env)
@@ -292,6 +308,7 @@ func (m *mailbox) handleGet(s network.Stream) {
 	}
 
 	// El cliente confirma lo procesado; solo eso se borra (si el ack se pierde, reentrega).
+	_ = s.SetReadDeadline(time.Now().Add(mbxAckTimeout))
 	line, err := readLine(io.LimitReader(s, 64<<10))
 	if err != nil {
 		return
@@ -345,9 +362,11 @@ func (m *mailbox) allowGet(peerID string) bool {
 // escritura al ack'ear y contara el nodo como caído; así solo ve un buzón sin novedades, y lo
 // pendiente sale en la siguiente retirada. No toca el disco.
 func replyEmptyFetch(s network.Stream) {
+	_ = s.SetWriteDeadline(time.Now().Add(mbxRequestTimeout))
 	if _, err := fmt.Fprintln(s, `{"done":true}`); err != nil {
 		return
 	}
+	_ = s.SetReadDeadline(time.Now().Add(mbxAckTimeout))
 	_, _ = readLine(io.LimitReader(s, 128<<10))
 }
 
@@ -464,6 +483,7 @@ func usage(box []boxFile) (perTag map[string]struct {
 // autentica todos los streams), y eso se usa solo para el límite de ritmo — no se guarda.
 func (m *mailbox) handlePutV2(s network.Stream) {
 	defer s.Close()
+	_ = s.SetDeadline(time.Now().Add(mbxRequestTimeout))
 	reply := func(errMsg string) {
 		out, _ := json.Marshal(mbxEnvelopeV2{Err: errMsg})
 		if errMsg == "" {
@@ -514,6 +534,7 @@ func (m *mailbox) handlePutV2(s network.Stream) {
 func (m *mailbox) handleGetV2(s network.Stream) {
 	defer s.Close()
 
+	_ = s.SetReadDeadline(time.Now().Add(mbxRequestTimeout))
 	line, err := readLine(io.LimitReader(s, 128<<10))
 	if err != nil {
 		return
@@ -530,6 +551,7 @@ func (m *mailbox) handleGetV2(s network.Stream) {
 		return
 	}
 
+	_ = s.SetWriteDeadline(time.Now().Add(mbxListTimeout))
 	w := bufio.NewWriter(s)
 	for _, label := range req.Labels {
 		if !labelPattern.MatchString(label) {
@@ -556,6 +578,7 @@ func (m *mailbox) handleGetV2(s network.Stream) {
 
 	// El ack llega como {"ack":{"<etiqueta>":["id",…]}}: hay que decir de qué buzón se borra
 	// cada id, porque en v2 el nodo no sabe cuál es "el buzón de este cliente".
+	_ = s.SetReadDeadline(time.Now().Add(mbxAckTimeout))
 	line, err = readLine(io.LimitReader(s, 128<<10))
 	if err != nil {
 		return
