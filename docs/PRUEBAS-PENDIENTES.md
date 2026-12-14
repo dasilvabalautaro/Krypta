@@ -1104,6 +1104,27 @@ prueba justo la convivencia.
 
 ---
 
+## 21. Arreglos de la auditoría del 14 dic 2026 — **PENDIENTE**
+
+Lo que los tests de JVM y de Go no pueden ver de D-1, D-2, D-3 y D-7
+([AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md)). Los pasos 1 a 3 se hacen con un solo móvil.
+
+1. - [ ] **Latido sembrado** (D-2): con el build nuevo y la app en segundo plano, a los 10 min,
+     `dumpsys activity broadcasts history | grep -A2 HeartbeatReceiver` y
+     `dumpsys alarm | grep -o "u0a<uid>:[0-9]*"`. Debe haber siempre **1** pendiente. Si en el
+     Diagnóstico aparece «latido: estaba vencido, se vuelve a programar», es que la alarma se
+     perdió o la retuvo el sistema más de 15 min: apuntar cuándo.
+2. - [ ] **Latido con un buzón grande** (D-1): que el otro móvil deposite unos 150 sobres con este
+     apagado o sin red, devolverle la red con la app en segundo plano y leer el Diagnóstico. Ya no
+     debe salir `buzón (latido): sin respuesta en 20s`. Si el lote no cabe en el plazo, debe
+     salir `buzón: N mensaje(s) recogido(s)` en varias tandas y no perderse nada.
+3. - [ ] **Mensaje directo con el receptor colgado** (D-1): poco práctico de forzar en vivo. Basta
+     con comprobar en el Diagnóstico que no hay pasos «sin respuesta» en un día normal de uso.
+4. - [ ] **Nodo** (D-7), después de desplegar: `check-nodes.sh` en verde en los dos VPS y el
+     buzón funcionando con un móvil en 1.7.1, que no tiene los plazos nuevos. **(14 dic)**
+     Desplegado en los dos VPS y `check-nodes.sh` en verde en los cuatro accesos; falta la mitad
+     del móvil en 1.7.1.
+
 ## 10. DCUtR directo en celular (gate de NAT) — **BLOQUEADO por hardware**
 Requiere **2 SIMs de operadoras distintas** (CGNAT real). Medir si la conexión sube a
 directa (DCUtR) o se queda en relay.

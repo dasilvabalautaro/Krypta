@@ -16,7 +16,11 @@ cuando el otro está desconectado.
 > v4, aún sin probar entre dos móviles). Otra del 12 oct, de
 > [arquitectura y código](docs/AUDITORIA-2026-10-12.md), encontró que se podían perder mensajes sin
 > aviso (el buzón confirmaba lo que no se había guardado, y la entrega directa no tenía acuse):
-> arreglado el mismo día. Antes de confiarle nada sensible, lee
+> arreglado el mismo día. La del [14 dic](docs/AUDITORIA-2026-12-14.md) encontró que los plazos
+> de la entrega en segundo plano no se cumplían (vivían en Kotlin y no cortaban el puente nativo)
+> y que un archivo recibido podía perderse si fallaba su guardado: arreglado el mismo día. La
+> entrega con la app cerrada **sigue fallando** en móviles que congelan procesos (TECNO/HiOS).
+> Antes de confiarle nada sensible, lee
 > [lo que Krypta no protege](docs/security-model.md#9-resumen-honesto-de-lo-que-krypta-no-protege).
 
 *English summary [below](#english).*
@@ -122,6 +126,7 @@ Casi toda está en español.
 | [REVISION-protocolo-2026-09-14.md](docs/REVISION-protocolo-2026-09-14.md) | Revisión interna del protocolo, sus hallazgos y el plan de revisión externa y análisis formal |
 | [AUDITORIA-interna-2026-10-11.md](docs/AUDITORIA-interna-2026-10-11.md) | Auditoría interna del diseño criptográfico: hallazgos, respuesta y plan de ajustes |
 | [AUDITORIA-2026-10-12.md](docs/AUDITORIA-2026-10-12.md) | Auditoría interna de arquitectura, patrones y código: hallazgos O-1…O-11 y plan |
+| [AUDITORIA-2026-12-14.md](docs/AUDITORIA-2026-12-14.md) | Auditoría interna de arquitectura, patrones y código: hallazgos D-1…D-8, plan y seguimiento |
 | [formal/](docs/formal/README.md) | Modelos en Tamarin del ratchet y del linaje, y cómo correrlos |
 | [SOLICITUD-revision-externa.md](docs/SOLICITUD-revision-externa.md) | Qué se pide en la revisión externa, y los textos para pedirla |
 | [architecture.md](docs/architecture.md) | Arquitectura actual |
@@ -187,7 +192,11 @@ a device's stored ratchet state re-opens the messages of its current epoch; prot
 (not yet tested between two phones). An internal architecture and code audit on 12 Oct 2026
 ([docs/AUDITORIA-2026-10-12.md](docs/AUDITORIA-2026-10-12.md), Spanish) found that messages could be
 lost silently (the mailbox acked what had not been stored, and direct delivery had no
-acknowledgement); fixed the same day.
+acknowledgement); fixed the same day. Another on 14 Dec 2026
+([docs/AUDITORIA-2026-12-14.md](docs/AUDITORIA-2026-12-14.md), Spanish) found that the
+background-delivery deadlines were not enforced (they lived in Kotlin and could not cut the native
+bridge) and that a received file could be lost if storing it failed; fixed the same day.
+Delivery with the app closed **still fails** on phones that freeze processes (TECNO/HiOS).
 The infrastructure nodes never see content
 but do see metadata; see [docs/security-model.md](docs/security-model.md) (Spanish) for the full,
 unsoftened threat model.

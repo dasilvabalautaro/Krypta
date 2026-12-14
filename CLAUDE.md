@@ -8,7 +8,7 @@ which used to fill ~2,000 lines of this file — lives in [docs/HISTORIAL.md](do
 moved there verbatim on 12 Oct 2026. Search it before re-deciding something: most "why is it like
 this?" questions are answered there.
 
-## What Krypta is (state at 12 Oct 2026)
+## What Krypta is (state at 14 Dec 2026)
 
 A **WAN, decentralized, E2EE P2P messenger for Android** (Kotlin + Jetpack Compose) with no central
 server, no accounts and no phone number. Design and roadmap:
@@ -48,9 +48,15 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   accepted by Play the same day. **Open
   blocker**: background delivery fails on phones that freeze processes (TECNO/HiOS; 8 h without a
   WAN cycle on 3–4 Oct; on 18 Oct, with the 12 Oct build, it received only with the app open and
-  missed a call) — see [docs/PLAY-STORE.md](docs/PLAY-STORE.md) and PRUEBAS-PENDIENTES §13.
+  missed a call) — see [docs/PLAY-STORE.md](docs/PLAY-STORE.md) and PRUEBAS-PENDIENTES §13. On
+  14 Dec `dumpsys` showed HiOS **holding** the heartbeat alarm (26+ min instead of 2) with the chain
+  intact. Publishing without the project's own conditions (a)/(b) is now written down as a
+  decision in PLAY-STORE.md, **pending the author's confirmation** (D-4).
+  [docs/AUDITORIA-2026-12-14.md](docs/AUDITORIA-2026-12-14.md) (internal, on `d820f5f`): D-1…D-8,
+  all worked on 14 Dec (D-7 deployed to both VPS that day); see its §9.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
-  audits** (never call them independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
+  No independent review exists: the reviews in `docs/` are **internal audits** (never call them
+  independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
   Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20.
 
 ## Rules learned the hard way
@@ -76,6 +82,11 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
 - Read receipts carry **only what just went from unread to read** (`markIncomingRead` returns it), in
   batches of 100 (O-2).
 - Budgets: every WAN step has its own; `pollOnce` must fit in 45 s (broadcast ~60 s, wake lock 55 s).
+  **A deadline that must hold lives in the layer that blocks** (D-1, 14 Dec 2026): a
+  `withTimeoutOrNull` around a JNI call is decorative — the thread stays in Go. Pass `timeoutMs`
+  to the bridge (step budget − `BRIDGE_MARGIN_MS`) and let Go enforce it with `ctx` +
+  `SetDeadline`. Test doubles that simulate a hang must block like the bridge
+  (`blockLikeTheBridge`), not with `awaitCancellation()`, which obeys cancellation.
 - The heartbeat schedules its next alarm **at the start** of `onReceive`, and every WAN cycle
   re-seeds it if it is >15 min overdue (D-2). On HiOS, `dumpsys alarm` **hides** held alarms
   from its pending list: read `Pending alarms per uid` and `dumpsys activity broadcasts history`.
@@ -180,7 +191,8 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
                 ChatScreens.kt (chat screen), MessageBubble.kt (bubble + attachments).
                 KryptaApplication (@HiltAndroidApp), MainActivity (singleTop for deep links),
                 KryptaForegroundService, IncomingNotifier (owns every user-facing alert; attached
-                from the Application), KryptaNotifications, NotificationPrivacy,
+                from the Application), KryptaNotifications, SettingsStore (theme,
+                wallpaper, notification content; pure rules in NotificationPrivacy & co.),
                 CallActionReceiver, HeartbeatReceiver, BootReceiver, AppLock, DiskFileStore +
                 FileVault, MediaCodec audio/video engines.
 :core           Pure domain: interfaces (ISignalingService, MessageRepository, ContactRepository,
@@ -191,7 +203,8 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
 :native-bridge  Kotlin wrapper over the go-libp2p AAR (Libp2pNode) + IdentityStore (Keystore).
 :p2p-signaling  ChatService (encrypt → persist → send / receive → open → persist) and its pieces:
                 Outbox, FileTransfer, ReadReceipts, CapabilityNegotiator, WanLoop, ContactService,
-                DiagnosticsLog, ProtocolGates. Plus Ratchet/RatchetState/RatchetSessions, Padding,
+                DiagnosticsLog, ProtocolGates, with budgets in `Budgets` and protocol
+                constants in `Protocol`. Plus Ratchet/RatchetState/RatchetSessions, Padding,
                 CallService, RendezvousService, MailboxLabel, SafetyNumber, IdentityBackup,
                 BackupManager, SignalingService (implements ISignalingService), DI modules.
 ```
@@ -414,7 +427,8 @@ post-quantum, transparency, identity rotation). Designs written but deliberately
 [DISENO-rotacion-identidad.md](docs/DISENO-rotacion-identidad.md). Reviews and audits so far:
 [REVISION-protocolo-2026-09-14.md](docs/REVISION-protocolo-2026-09-14.md) (H-0…H-7),
 [AUDITORIA-interna-2026-10-11.md](docs/AUDITORIA-interna-2026-10-11.md) (crypto design, A-01…A-09),
-[AUDITORIA-2026-10-12.md](docs/AUDITORIA-2026-10-12.md) (architecture and code, O-1…O-11).
+[AUDITORIA-2026-10-12.md](docs/AUDITORIA-2026-10-12.md) (architecture and code, O-1…O-11),
+[AUDITORIA-2026-12-14.md](docs/AUDITORIA-2026-12-14.md) (architecture and code, D-1…D-8).
 
 **History:** [docs/HISTORIAL.md](docs/HISTORIAL.md) is append-only narrative. When a change is worth
 a story (a live failure, a reversed decision, a non-obvious why), add it there with its date, and

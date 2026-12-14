@@ -1906,3 +1906,21 @@ described it; tail-on-the-last-of-a-group (Telegram/iMessage) was offered and no
 wallpapers are drawn in code from theme colors only, so none brings a color from outside the palette;
 the "Krypta" motifs were toned down (alpha 0.055, 152 dp tile) after the first look, and the author
 made Krypta the default. A stored choice, Liso included, is kept.
+
+**14 Dec 2026 — the December audit, worked the same day, and two of its premises corrected.** The
+internal audit ([AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md)) found that the Kotlin deadlines
+around the native bridge were decorative: a `withTimeoutOrNull` cannot cut a JNI call, the thread
+stays in Go, and the test doubles hid it because `awaitCancellation()` obeys cancellation. The
+deadlines now live in Go (`timeoutMs` on `StartDHT`, `MailboxFetch`, `MailboxPut`, `SendMessage`;
+`ctx` plus `SetDeadline`; the fetch processes until its deadline and acks only that), and the
+doubles block like the bridge. The heartbeat now schedules its next alarm before fetching, and a
+received file keeps its staging until its row is committed. Two premises did not survive
+contact. First, the cheap check proposed for D-2 ("look for the heartbeat in `dumpsys alarm`")
+gives a false "chain broken" on HiOS: the printed list hid Krypta's alarm, as well as WhatsApp's,
+Telegram's and Nyx's, while `Pending alarms per uid` counted it. The broadcast history showed the
+last heartbeat had finished in 948 ms, so the alarm was rescheduled, and HiOS then held it for
+26+ minutes. Second, `withTimeoutOrNull` returns null even when the block swallows the
+cancellation, so the WAN step already logged a timeout correctly. What `runCatching` really broke
+was the inner code: a timeout logged as a mailbox error, and loops that kept going. Both corrections
+are in the audit's §9. The node side (D-7, mailbox stream deadlines) went to Dallas first and,
+once `check-nodes.sh` was green there, to São Paulo; both kept their PeerIDs.

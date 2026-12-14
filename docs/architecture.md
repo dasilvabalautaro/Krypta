@@ -78,8 +78,13 @@ desacoplados y testeables.
   tocar la cita de un mensaje que no está cargado agranda la ventana hasta él y salta. Los acuses
   se piden con cada **último mensaje** nuevo, no con el tamaño de la lista, que con la ventana
   llena ya no cambia.
-- **Contenido de los avisos** (O-4): `NotificationPrivacy` (*Todo* / *Solo nombre* / *Nada*, pref
-  en `krypta_settings`); con el bloqueo de la app activado nunca sale el texto, y la versión
+- **Preferencias locales de la UI** (14 dic 2026): `SettingsStore`, un singleton inyectado que lee
+  `krypta_settings` al construirse y expone tema, fondo del chat y contenido de los avisos como
+  `StateFlow`. Sustituye a tres `object` con `init(context)` (§5 de AUDITORIA-2026-12-14); en
+  `ThemePreference`, `NotificationPrivacy` y `ChatWallpaperPreference` quedan solo las decisiones
+  puras. Las mismas claves de siempre, así que nadie pierde lo que eligió.
+- **Contenido de los avisos** (O-4): `NotificationPrivacy` (*Todo* / *Solo nombre* / *Nada*, en
+  `SettingsStore`); con el bloqueo de la app activado nunca sale el texto, y la versión
   pública de cada aviso (pantalla de bloqueo) no lleva ni nombre ni texto.
 - `ChatViewModel` (`@HiltViewModel`) sobre `ChatService`: `contacts` (StateFlow),
   `messages(contact)` (descifra para mostrar), `send`, `addContact`.
@@ -255,7 +260,7 @@ desacoplados y testeables.
     imagen). **Fondo del chat** (14 dic 2026): cinco plantillas dibujadas con código y solo con
     colores del tema (`ui/ChatWallpaperLayer.kt`: Liso/Puntos/Líneas/Krypta/Suave), elegidas en
     Ajustes → Apariencia (`ui/ChatWallpaperPicker.kt`) y guardadas en `krypta_settings`
-    (`ChatWallpaperPreference`, por defecto **Krypta**; local, no va en la `.krbk`); **separadores por día** ("Hoy"/"Ayer"/fecha); **hoja inferior de
+    (`SettingsStore.wallpaper`, por defecto **Krypta**; local, no va en la `.krbk`); **separadores por día** ("Hoy"/"Ayer"/fecha); **hoja inferior de
     adjuntos** (clip → Foto/Archivo); **nota de voz mantener-y-soltar** (mantener graba y
     soltar envía, <1 s descarta; toque corto = grabación fijada con Cancelar/Enviar — y el
     Box del micro permanece en composición durante la grabación, o su `pointerInput` se
@@ -324,6 +329,7 @@ constructores no cambiaron (todos los tests siguen pasando sin tocarlos):
 | `ContactService` | Alta, verificación, bloqueo, vaciar y borrar (escrituras de una sola columna, O-3) |
 | `DiagnosticsLog` | El registro del panel de Diagnóstico, compartido por todas |
 | `CpuContext` | Dónde corre el cifrado: `Dispatchers.Default` en la app (inyectado), el hilo del test en la JVM |
+| `Budgets` / `Protocol` | (14 dic 2026) Los plazos de cada paso y del puente (`bridgeTimeout`), y la versión de protocolo con el mínimo de cada capacidad. Antes vivían en `ChatService.Companion` y siete piezas los importaban de quien las compone; `ChatService` conserva alias para la UI y los tests |
 
 **Entrega y acuse (12 oct 2026, O-1 y O-7).** Por las dos vías, el receptor guarda antes de
 confirmar: el procesador del buzón y el nuevo **procesador directo**
@@ -625,6 +631,25 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   separado, y `fetchMailbox` las pone en serie con un `Mutex`. En paralelo, cada una bajaba el
   mismo lote (152 sobres, dos veces, medido en vivo); en serie, la segunda solo trae lo nuevo. Un
   archivo recibido por el buzón lleva la hora de depósito del sobre que lo completa, como un texto.
+  **Los plazos los cumple Go (14 dic 2026, D-1 de
+  [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md))**: un `withTimeoutOrNull` no corta una
+  llamada JNI (el hilo sigue en Go y `withContext(IO)` espera a que vuelva), así que los plazos
+  por paso de `WanLoop` y los del latido solo valían lo que los de Go, y la retirada no tenía
+  ninguno ni al leer la lista ni al procesar. Ahora `StartDHT`, `MailboxFetch`, `MailboxPut` y
+  `SendMessage` reciben `timeoutMs`; Go deriva una hora límite para el `ctx` del dial y de
+  `NewStream` y la aplica con `SetDeadline` a lecturas y escrituras. `MailboxFetch` procesa
+  sobres hasta el límite menos 2 s de reserva (`mbxAckReserve`), acusa solo lo procesado y deja
+  el resto en el nodo. Kotlin pasa al puente el plazo del paso menos `BRIDGE_MARGIN_MS` (1 s)
+  (`connectDht(…, timeoutMs)` y `fetchMailbox(…, timeoutMs)` en `ISignalingService`, contando
+  la espera al cerrojo de la retirada); el envío directo y el depósito usan plazos fijos de
+  30 s (`Libp2pNode.SEND_TIMEOUT_MS`, `MAILBOX_PUT_TIMEOUT_MS`), así que un paso que los use
+  puede pasarse de su plazo como mucho eso. Los dobles de test bloquean como el puente
+  (`blockLikeTheBridge`: `NonCancellable` + el plazo recibido) y no con
+  `awaitCancellation()`. Siguen sin plazo propio en Go `ReserveRelay`, `Advertise`/`FindPeers`
+  (tienen los suyos) y los streams de llamada. En ese camino, `runSuspendCatching`
+  (`SuspendCatching.kt`) sustituye a `runCatching`, que se tragaba la propia cancelación: un
+  plazo vencido salía en el Diagnóstico como «buzón: Timed out…» y `announceAndFind` seguía
+  anotando un error por cada contacto restante (§5.3 de la auditoría).
   Expone `incoming` (Flow de contacto+mensaje ya persistido) para las notificaciones del
   Foreground Service. `setBootstrap(addr): BootstrapResult` valida y
   decide: **vacío** → `CLEARED` (persiste `""` y `stopWan()`, deteniendo el bucle en vivo →
