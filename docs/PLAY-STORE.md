@@ -92,6 +92,7 @@ tiene que ser creciente).
 | 7           | 1.6         | 4 oct 2026   | **subido a Play** (aceptado el 4 oct) — ratchet, SQLCipher, nodos São Paulo + Dallas, filtro de conexiones, bloqueo, responder citando, reintento de archivos |
 | 8           | 1.7         | 18 oct 2026  | **subido a Play** (lo confirma el autor el 12 dic) — protocolo v4, acuse en la entrega directa, acuses de lectura acotados, contenido de los avisos, base v10, una retirada del buzón a la vez |
 | 9           | 1.7.1       | 12 dic 2026  | **subido a Play** (aceptado el 12 dic, lo confirma el autor) — mismo código que la 1.7 (solo cambia la versión), tras la aprobación de Google |
+| 10          | 1.8         | 14 dic 2026  | generado — para la salida totalmente pública. D-1…D-8 (plazos en Go, latido, staging, ids que no se reescriben, plazos del buzón, cancelación), foto/GIF a pantalla completa, mensaje respondido marcado, lista en tarjetas |
 
 > **11 oct 2026:** según el autor, Play está en la **última fase de verificación antes de salir a
 > producción**.
@@ -176,6 +177,40 @@ tiene que ser creciente).
 >
 > No se repitió la prueba de actualización en el emulador: no hay migración nueva (la base sigue
 > en v10) ni código distinto respecto a la 1.7, cuya actualización desde la 1.6 sí se probó.
+
+> ✅ **Versión 10 (1.8), 14 dic 2026, para la salida totalmente pública.** La pide el autor tras
+> cerrar el seguimiento de [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md). El AAB es
+> `app/build/outputs/bundle/release/app-release.aab` (92,97 MB, SHA-256 `ee70149b…7f390a90fc`), con
+> una copia en `~/Desktop/krypta-1.8-release.aab`. Se comprobó:
+>
+> - los 433 tests JVM pasan, y `lintRelease` termina sin errores;
+> - firmado con `krypta.jks`, mismo certificado SHA-256 (`77:DA:A5:4C…27:EF:25`);
+> - `versionCode 10` / `1.8`, `minSdk 30`, `targetSdk 36` en el manifiesto (`aapt2 dump xmltree`
+>   sobre el manifiesto proto del AAB);
+> - las 12 `.so` a `0x4000`, y los símbolos nativos y el `proguard.map` en `BUNDLE-METADATA`;
+> - el AAR nativo construido desde `5037412`, limpio, posterior al último cambio en Go (`4c17ac3`,
+>   D-1). D-7 es del nodo, no de la app;
+> - permisos (18 `uses-permission`), servicios, receptores y sus atributos idénticos a los de la
+>   1.7.1, así que no hay nada nuevo que declarar en Console;
+> - las claves de `krypta_settings` (tema, fondo, contenido de los avisos) no cambiaron con el
+>   `SettingsStore`, y ningún esquema de la base ni formato del ratchet cambió (base en v10);
+> - **la actualización 1.7.1 → 1.8** en un emulador desechable (Android 15), con APK universales
+>   sacados de los dos AAB (`bundletool build-apks --mode=universal`) y firmados con la clave real.
+>   En la 1.7.1, sin red, se creó un contacto con un PeerID desechable y dos mensajes. Tras instalar
+>   la 1.8 encima se arrancó **dos veces** en frío (~1,1 s, sin cierres): contacto, mensajes y
+>   PeerID iguales. Se borró el contacto antes de dar red, para no dejar sobres en los nodos; con
+>   red, «conectado» a los ~10 s, y el Diagnóstico dio DHT, relay en los dos nodos y wake. Después
+>   se borró el AVD.
+>
+> Sigue vigente todo lo aceptado en D-4: §13 (a) y (b) y §16/§19/§20 siguen sin hacerse, y la ficha
+> de la tienda no avisa de la entrega en segundo plano en móviles que congelan procesos.
+>
+> Para repetir la prueba: `bundletool` 1.18.3 está en el caché de Gradle como biblioteca (sin
+> `Main-Class`); se lanza con `java -cp` añadiendo sus dependencias del mismo caché (protobuf,
+> guava, dagger, `jakarta.inject-api`, jose4j, aapt2-proto…), la clase
+> `com.android.tools.build.bundletool.BundleToolMain` y `--aapt2=<build-tools>/aapt2`. El AVD
+> `Pixel_8` no arranca: su imagen (`android-35/google_apis_playstore`) está incompleta. La de
+> `android-35/google_apis` se reinstaló entera el 14 dic.
 
 ## Listo
 
