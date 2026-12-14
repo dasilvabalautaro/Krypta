@@ -281,6 +281,17 @@ class ChatServiceTest {
         override suspend fun deleteLocal(fileId: String, path: String?) {
             deleted.add(fileId to path)
         }
+        /**
+         * Segunda fase, como el real: suelta el staging. Después, un trozo de ese archivo ya no
+         * lo completa (no hay meta), que es lo que hacía perder el archivo cuando el real borraba
+         * el staging al ensamblar, antes de que la fila estuviera confirmada (D-3).
+         */
+        val commits = mutableListOf<String>()
+        override suspend fun commit(fileId: String) {
+            commits.add(fileId)
+            meta = null
+            chunks.clear()
+        }
     }
 
     @Test
@@ -1761,6 +1772,55 @@ class ChatServiceTest {
                 }
             }
             assertArrayEquals("el archivo debe llegar idéntico", bytes, fsB.assembled)
+        }
+    }
+
+    /**
+     * D-3 de docs/AUDITORIA-2026-12-14.md: por ratchet, el último trozo se procesa **dentro** de
+     * la transacción. Si la fila del archivo no se puede guardar, la transacción vuelve atrás,
+     * el sobre no se confirma y el staging sigue ahí: la reentrega completa el archivo. Antes el
+     * staging se borraba al ensamblar, la reentrega devolvía null, el sobre se confirmaba y el
+     * archivo no volvía nunca.
+     */
+    @Test
+    fun `un archivo cuya fila no se pudo guardar se completa al reentregarse, por ratchet`() = runTest {
+        conRatchet {
+            val contactoDeA = contact.copy(peerProtocol = 2)
+            val contactoDeB = Contact(
+                id = "contacto-a", displayName = "Yo", peerId = "12D3KooWSelf",
+                publicKey = ByteArray(0), sharedSecret = secret, peerProtocol = 2,
+            )
+            val sigA = FakeSignaling()
+            val sigB = FakeSignaling()
+            val msgsB = FakeMessages()
+            val fsB = FakeFileStore()
+            val a = parte("12D3KooWSelf", contactoDeA, sigA, scope = backgroundScope)
+            parte("12D3KooWBob", contactoDeB, sigB, messages = msgsB, fileStore = fsB, scope = backgroundScope)
+            val buzon: suspend (ByteArray, String) -> Boolean =
+                { c, id -> sigB.registeredMailboxProcessor!!("12D3KooWSelf", c, id, 1L, "") }
+
+            val bytes = ByteArray(60 * 1024) { (it % 251).toByte() }
+            kotlinx.coroutines.runBlocking {
+                a.sendFile(contactoDeA, "doc.pdf", "application/pdf", bytes)
+                val envs = sigA.sentAll.toList()
+                assertEquals(3, envs.size) // meta + 2 trozos
+                assertTrue(envs.all { Ratchet.looksLikeRatchet(it) })
+                assertTrue(buzon(envs[0], "env-meta"))
+                assertTrue(buzon(envs[1], "env-k0"))
+
+                // El último trozo ensambla el archivo, pero la fila no se puede guardar.
+                msgsB.failOnSave = true
+                assertFalse("sin fila no se confirma", buzon(envs[2], "env-k1"))
+                assertTrue(msgsB.saved.none { it.senderId == contactoDeB.id })
+                assertTrue("sin confirmar, el staging no se suelta", fsB.commits.isEmpty())
+
+                // Reentrega: el mismo archivo, ya con su fila, y solo entonces se suelta el staging.
+                msgsB.failOnSave = false
+                assertTrue(buzon(envs[2], "env-k1"))
+            }
+            assertArrayEquals(bytes, fsB.assembled)
+            assertEquals(1, msgsB.saved.count { it.senderId == contactoDeB.id })
+            assertEquals(1, fsB.commits.size)
         }
     }
 

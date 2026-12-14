@@ -447,7 +447,15 @@ un acuse perdido se confirma sin volver a avisar). Ver
   descriptor. **v2 (5 jul): staging en disco** — cada trozo/meta se escribe al llegar en
   `krypta_files/staging/<fileId>/` (tmp+rename atómico), así que una transferencia a medias
   **sobrevive a la muerte del proceso** y las reentregas son idempotentes; al completar se
-  concatena desde disco y se borra el staging (`DiskFileStoreTest`).
+  concatena desde disco (`DiskFileStoreTest`). **Dos fases (14 dic 2026, D-3 de
+  [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md))**: al ensamblar se deja la marca
+  `assembled` en el staging y **no** se borra; lo borra `FileStore.commit(fileId)`, que
+  `ChatService.onReceived` llama cuando la transacción del ratchet ya confirmó la fila. Antes se
+  borraba al ensamblar, dentro de la transacción: si la fila no se guardaba (disco lleno, muerte
+  del proceso), la reentrega encontraba un staging sin meta, devolvía null y el sobre se
+  confirmaba sin archivo. Con la marca, la reentrega de cualquier sobre del archivo devuelve el
+  mismo descriptor sin reescribirlo. Si la reentrega no llega nunca, el ensamblado queda sin fila:
+  el barrido de 24 h limpia el staging, pero no borra el archivo, porque no sabe si su fila existe.
   **v3 (9 sep 2026): cifrado en reposo** — todo lo que escribe el almacén (trozos y meta del
   staging, archivo ensamblado y la copia propia del emisor en `sent/`) va cifrado con
   `FileVault` (AES-256-GCM, clave de 32 B envuelta por el Keystore, marca `KFV1`). La UI ya no

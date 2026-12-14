@@ -33,8 +33,20 @@ interface FileStore {
     /** Registra la meta; devuelve el archivo si los trozos ya estaban todos, o null. */
     suspend fun onMeta(fileId: String, meta: IncomingFileMeta): AssembledFile?
 
-    /** Guarda un trozo; devuelve el archivo si con este se completó (y hay meta), o null. */
+    /**
+     * Guarda un trozo; devuelve el archivo si con este se completó (y hay meta), o null.
+     *
+     * Un archivo ya ensamblado **no suelta su staging** hasta [commit]: si la transacción que
+     * guarda su fila falla, la reentrega de cualquiera de sus sobres vuelve a devolver el
+     * archivo (D-3 de docs/AUDITORIA-2026-12-14.md).
+     */
     suspend fun onChunk(fileId: String, index: Int, bytes: ByteArray): AssembledFile?
+
+    /**
+     * Segunda fase: la fila del archivo ya está confirmada en la base, así que su staging se
+     * puede borrar. Se llama **después** de la transacción, nunca dentro. No lanza si no existe.
+     */
+    suspend fun commit(fileId: String)
 
     /**
      * Contenido **en claro** de un adjunto del almacén, o null si no está (o no es del

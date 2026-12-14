@@ -332,6 +332,10 @@ receive(C, wire, persist):
   start from the same state and **repeat key and nonce**.
 - **Atomicity**: the ratchet advance and the persistence of the message go in the same transaction.
   If the process dies in between, the mailbox redelivers and the envelope is still readable.
+  Inside the transaction **only the database is written**: what lives outside it is not undone if
+  it fails. The on-disk staging of an assembled file is released **after** the commit
+  (`FileStore.commit`), so redelivering any of its envelopes returns the same file (since
+  14 Dec 2026, D-3 of [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md)).
 - **Deduplication**: SHA-256 fingerprint of the wire envelope. Kept if younger than **8 days**
   (margin over the mailbox's 7-day TTL) **or** among the conversation's **500** most recent; pruned
   once every 64 inserts. **Fingerprints of epoch-0 envelopes are never pruned** (`pinned` column,

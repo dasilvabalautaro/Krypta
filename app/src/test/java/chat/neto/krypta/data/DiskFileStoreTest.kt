@@ -15,7 +15,7 @@ import java.io.File
 /**
  * El contrato v2 del staging en disco: los trozos sobreviven a la muerte del proceso (se
  * simula creando OTRA instancia sobre el mismo directorio), las reentregas son inocuas y
- * al completarse el archivo el staging se limpia. Es la mitad local de la garantía
+ * el staging se limpia en `commit`, cuando la fila del archivo ya está confirmada (D-3). Es la mitad local de la garantía
  * "ack-tras-persistir" (la otra mitad, no confirmar sobres fallidos, está en ChatServiceTest).
  */
 class DiskFileStoreTest {
@@ -62,8 +62,37 @@ class DiskFileStoreTest {
 
         assertEquals("doc.pdf", f.name)
         assertArrayEquals("0123456789".toByteArray(), s.read(f.path))
-        // staging limpiado al completar
+        // El staging se queda hasta que la fila esté confirmada (D-3), y commit lo suelta.
+        assertTrue(File(tmp.root, "krypta_files/staging/f1").exists())
+        s.commit("f1")
         assertFalse(File(tmp.root, "krypta_files/staging/f1").exists())
+        s.commit("f1") // idempotente
+    }
+
+    /**
+     * D-3 de docs/AUDITORIA-2026-12-14.md, con el proceso muerto entre ensamblar y confirmar la
+     * fila: la reentrega del último trozo, desde una instancia nueva, devuelve el mismo archivo.
+     * Antes devolvía null (el staging se borraba al ensamblar) y dejaba el trozo huérfano.
+     */
+    @Test
+    fun `un archivo ensamblado y sin confirmar vuelve con la reentrega`() = runBlocking {
+        val first = store()
+        assertNull(first.onMeta("fx", meta))
+        assertNull(first.onChunk("fx", 0, chunks[0]))
+        assertNull(first.onChunk("fx", 1, chunks[1]))
+        val f = first.onChunk("fx", 2, chunks[2])!!
+
+        val second = store()
+        val again = second.onChunk("fx", 2, chunks[2])
+        assertEquals(f, again)
+        assertArrayEquals("0123456789".toByteArray(), second.read(again!!.path))
+        // También si lo que vuelve es otro sobre del mismo archivo (la meta o un trozo anterior).
+        assertEquals(f, second.onMeta("fx", meta))
+        assertEquals(f, second.onChunk("fx", 0, chunks[0]))
+
+        second.commit("fx")
+        assertFalse(File(tmp.root, "krypta_files/staging/fx").exists())
+        assertArrayEquals("0123456789".toByteArray(), second.read(f.path))
     }
 
     @Test

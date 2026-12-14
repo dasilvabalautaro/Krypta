@@ -816,9 +816,17 @@ class ChatService @Inject constructor(
         if (contact.blocked) return null
         if (contact.sharedSecret == null) return null
 
+        // Archivos ensamblados por este sobre: su staging se suelta solo cuando la transacción
+        // que guarda su fila ha confirmado (D-3 de docs/AUDITORIA-2026-12-14.md). Si algo lanza
+        // antes, no se llega aquí y la reentrega vuelve a encontrar el archivo.
+        val assembled = mutableListOf<String>()
         val message =
-            if (Ratchet.looksLikeRatchet(ciphertext)) openRatchet(contact, ciphertext, mailboxId, ts)
-            else openLegacy(contact, ciphertext, mailboxId, ts)
+            if (Ratchet.looksLikeRatchet(ciphertext)) openRatchet(contact, ciphertext, mailboxId, ts, assembled)
+            else openLegacy(contact, ciphertext, mailboxId, ts, assembled)
+        for (fileId in assembled) {
+            runCatching { fileStore.commit(fileId) }
+                .onFailure { logLine("staging de $fileId sin limpiar: ${(it.message ?: "$it").take(60)}") }
+        }
         // El aviso al usuario va FUERA de la transacción del ratchet: dentro alargaría el
         // bloqueo de la base por algo que no tiene nada que ver con persistir.
         message?.let { emitIncoming(contact, it) }
@@ -838,6 +846,7 @@ class ChatService @Inject constructor(
         ciphertext: ByteArray,
         mailboxId: String?,
         ts: Long?,
+        assembled: MutableList<String>,
     ): Message? {
         // Solo «no se pudo abrir» ([RatchetException], el único error de `Ratchet.decrypt`) cae al
         // camino v1. Cualquier otro —Room al guardar, el staging de un trozo, leer el estado—
@@ -846,9 +855,9 @@ class ChatService @Inject constructor(
         // ratchet), devolvía null y el sobre se confirmaba y se perdía (O-1 de
         // docs/AUDITORIA-2026-10-12.md).
         val recibido = try {
-            sessions.receive(contact, ciphertext, kdf4(contact)) { plain -> persistEnvelope(contact, plain, mailboxId, ts) }
+            sessions.receive(contact, ciphertext, kdf4(contact)) { plain -> persistEnvelope(contact, plain, mailboxId, ts, assembled) }
         } catch (e: RatchetException) {
-            return openLegacy(contact, ciphertext, mailboxId, ts, parecíaRatchet = true)
+            return openLegacy(contact, ciphertext, mailboxId, ts, assembled, parecíaRatchet = true)
         }
         return when (recibido) {
             is RatchetSessions.Received.Opened -> {
@@ -868,6 +877,7 @@ class ChatService @Inject constructor(
         ciphertext: ByteArray,
         mailboxId: String?,
         ts: Long?,
+        assembled: MutableList<String>,
         parecíaRatchet: Boolean = false,
     ): Message? {
         val plain = runCatching { cipher.decrypt(requireNotNull(contact.sharedSecret), ciphertext) }
@@ -885,18 +895,23 @@ class ChatService @Inject constructor(
             if (parecíaRatchet && !caps.relayIfBehind(contact, ciphertext)) caps.rehook(contact)
             return null
         }
-        return persistEnvelope(contact, plain, mailboxId, ts)
+        return persistEnvelope(contact, plain, mailboxId, ts, assembled)
     }
 
     /**
      * Ramifica por el contenido de un sobre **ya descifrado** y persiste lo que corresponda.
      * No avisa al usuario: eso lo hace [onReceived] al salir, fuera de la transacción.
+     *
+     * Puede correr dentro de la transacción del ratchet, así que aquí solo se escribe en la
+     * base: el `fileId` de un archivo ensamblado se apunta en [assembled] y [onReceived] suelta
+     * su staging cuando la transacción ya ha confirmado (D-3).
      */
     private suspend fun persistEnvelope(
         contact: Contact,
         plain: ByteArray,
         mailboxId: String?,
         ts: Long?,
+        assembled: MutableList<String>,
     ): Message? {
         val envelope = MessageEnvelope.decode(plain)
         // La cita es un envoltorio: se abre aquí para que el resto ramifique por el contenido
@@ -922,11 +937,11 @@ class ChatService @Inject constructor(
                         decoded.name, decoded.mime, decoded.size, decoded.totalChunks, replyTo,
                     ),
                 )
-                return f?.let { persistFile(contact, decoded.fileId, it, ts) }
+                return f?.let { assembled += decoded.fileId; persistFile(contact, decoded.fileId, it, ts) }
             }
             is MessageEnvelope.Decoded.FileChunk -> {
                 val f = fileStore.onChunk(decoded.fileId, decoded.index, decoded.bytes)
-                return f?.let { persistFile(contact, decoded.fileId, it, ts) }
+                return f?.let { assembled += decoded.fileId; persistFile(contact, decoded.fileId, it, ts) }
             }
             is MessageEnvelope.Decoded.Call -> {
                 _callSignals.tryEmit(contact to decoded)

@@ -187,6 +187,7 @@ class CallServiceTest {
         override suspend fun read(path: String): ByteArray? = null
         override suspend fun saveSent(name: String, bytes: ByteArray): String? = null
         override suspend fun deleteLocal(fileId: String, path: String?) = Unit
+        override suspend fun commit(fileId: String) = Unit
     }
 
     private class FakeAudioEngine : AudioEngine {

@@ -67,6 +67,10 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   synchronous and return whether the envelope was stored. A persistence error must propagate; it
   must never be swallowed as "doesn't open" (O-1 of AUDITORIA-2026-10-12: the ratchet path did
   exactly that and acked lost messages). An id that already exists is never rewritten.
+- **Inside the ratchet transaction only the database is written** (D-3, 14 Dec 2026): disk,
+  flows and signals are not rolled back with it. Either the side effect is idempotent under
+  redelivery or it runs after the commit (`FileStore.commit` releases a file's staging only once
+  its row is committed).
 - Anything the receiver sends in reaction to an incoming envelope (rehook, hello) is **launched**,
   never awaited on the mailbox path, and rate-limited per contact.
 - Read receipts carry **only what just went from unread to read** (`markIncomingRead` returns it), in

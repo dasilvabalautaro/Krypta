@@ -329,6 +329,10 @@ receive(C, wire, persistir):
   se crucen parten del mismo estado y **repiten clave y nonce**.
 - **Atomicidad**: el avance del ratchet y la persistencia del mensaje van en la misma transacción.
   Si el proceso muere entre medias, el buzón reentrega y el sobre sigue siendo legible.
+  Dentro de la transacción **solo se escribe en la base**: lo que vive fuera de ella no se deshace
+  si falla. El staging en disco de un archivo ensamblado se suelta **después** de confirmar
+  (`FileStore.commit`), así que la reentrega de cualquiera de sus sobres devuelve el mismo
+  archivo (desde el 14 dic 2026, D-3 de [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md)).
 - **Deduplicación**: huella SHA-256 del sobre de red. Se conserva si tiene menos de **8 días**
   (margen sobre los 7 de TTL del buzón) **o** está entre las **500** más recientes de la
   conversación; se poda una de cada 64 inserciones. **Las huellas de sobres de la época 0 no se
