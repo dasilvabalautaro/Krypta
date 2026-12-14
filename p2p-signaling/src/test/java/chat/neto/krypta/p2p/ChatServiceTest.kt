@@ -57,14 +57,22 @@ class ChatServiceTest {
         override suspend fun bootstrap(): String? = bootstrapAddr
         override suspend fun setBootstrap(addr: String) { lastSetBootstrap = addr }
         var connectCalls = 0
-        /** Simula un nodo que acepta el TCP y deja el handshake colgado (nunca vuelve). */
+        /** Plazo que recibió el último `connectDht` (lo que se le pasa al puente). */
+        var lastConnectTimeoutMs = -1L
+        /**
+         * Simula un nodo que acepta el TCP y deja el handshake colgado. Bloquea **como el puente
+         * real** (D-1 de docs/AUDITORIA-2026-12-14.md): no obedece a la cancelación y solo
+         * vuelve cuando vence el plazo que recibe, como hace Go. Antes era `awaitCancellation()`,
+         * que sí obedece, y por eso los tests no veían que los plazos de Kotlin no cortaban nada.
+         */
         var hangOnConnect = false
         /** Simula un dial que falla de inmediato. */
         var failOnConnect = false
-        override suspend fun connectDht(bootstrap: String) {
+        override suspend fun connectDht(bootstrap: String, timeoutMs: Long) {
             connectCalls++
             connectedBootstrap = bootstrap
-            if (hangOnConnect) kotlinx.coroutines.awaitCancellation()
+            lastConnectTimeoutMs = timeoutMs
+            if (hangOnConnect) blockLikeTheBridge(timeoutMs)
             if (failOnConnect) error("connect bootstrap: i/o timeout")
         }
         override suspend fun selfAddrs(): List<String> = emptyList()
@@ -105,15 +113,18 @@ class ChatServiceTest {
         var fetchCalls = 0
         /** Etiquetas pedidas en la última retirada (una por línea). */
         var fetchedLabels: String = ""
-        /** Simula un nodo que acepta la retirada y no contesta nunca. */
+        /** Simula un nodo que acepta la retirada y no contesta nunca (bloquea como el puente). */
         var hangOnFetch = false
+        /** Plazo que recibió la última retirada (lo que se le pasa al puente). */
+        var lastFetchTimeoutMs = -1L
         /** Si está puesta, cada retirada espera a que se complete (una retirada lenta, en curso). */
         var fetchGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         var fetchesInFlight = 0
         var maxFetchesInFlight = 0
-        override suspend fun fetchMailbox(labels: String): Int {
+        override suspend fun fetchMailbox(labels: String, timeoutMs: Long): Int {
             fetchCalls++
-            if (hangOnFetch) kotlinx.coroutines.awaitCancellation()
+            lastFetchTimeoutMs = timeoutMs
+            if (hangOnFetch) blockLikeTheBridge(timeoutMs)
             fetchGate?.let { gate ->
                 fetchesInFlight++
                 maxFetchesInFlight = maxOf(maxFetchesInFlight, fetchesInFlight)
@@ -2988,9 +2999,49 @@ class ChatServiceTest {
         chat.pollOnce()
         val duro = testScheduler.currentTime - inicio
 
-        assertTrue("el latido tardó ${duro} ms", duro <= ChatService.POLL_BUDGET_MS)
+        assertTrue("el latido tardó ${duro} ms\n${chat.log.value.joinToString("\n")}", duro <= ChatService.POLL_BUDGET_MS)
         assertTrue("aun así lo intentó todo", signaling.connectCalls > 0 && signaling.fetchCalls > 0)
         assertTrue(ChatService.POLL_BUDGET_MS < 60_000L)
+        // El puente vuelve antes de que venza el paso (D-1): el paso ve el error de Go, no un
+        // plazo vencido que en realidad no cortó nada.
+        assertFalse(chat.log.value.joinToString("\n"), chat.log.value.any { "sin respuesta" in it })
+    }
+
+    /**
+     * D-1 de docs/AUDITORIA-2026-12-14.md: cada paso pasa al puente un plazo menor que el suyo,
+     * en el latido y en el ciclo WAN. Es el único plazo que se cumple de verdad.
+     */
+    @Test
+    fun `el puente recibe un plazo menor que el del paso`() = runTest {
+        val signaling = FakeSignaling().apply { bootstrapAddr = validAddr }
+        val chat = ChatService(signaling, cipher, FakeMessages(), FakeContacts(emptyList()), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+
+        chat.pollOnce()
+        assertTrue(signaling.lastConnectTimeoutMs in 1 until ChatService.POLL_CONNECT_BUDGET_MS)
+        assertTrue(signaling.lastFetchTimeoutMs in 1 until ChatService.POLL_MAILBOX_BUDGET_MS)
+
+        signaling.lastConnectTimeoutMs = -1
+        signaling.lastFetchTimeoutMs = -1
+        chat.setBootstrap(validAddr)
+        testScheduler.runCurrent()
+        assertTrue(signaling.lastConnectTimeoutMs in 1 until ChatService.CONNECT_BUDGET_MS)
+        assertTrue(signaling.lastFetchTimeoutMs in 1 until ChatService.MAILBOX_BUDGET_MS)
+    }
+
+    /** Con el puente colgado en la conexión y en el buzón, un ciclo WAN termina en su plazo. */
+    @Test
+    fun `un ciclo WAN con el puente colgado termina dentro de su plazo`() = runTest {
+        val signaling = FakeSignaling().apply {
+            hangOnConnect = true
+            hangOnFetch = true
+        }
+        val chat = ChatService(signaling, cipher, FakeMessages(), FakeContacts(emptyList()), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+
+        chat.setBootstrap(validAddr)
+        testScheduler.advanceTimeBy(ChatService.CONNECT_BUDGET_MS + ChatService.MAILBOX_BUDGET_MS)
+        testScheduler.runCurrent()
+        assertEquals("el ciclo llegó al buzón y lo terminó", 1, signaling.fetchCalls)
+        assertFalse(chat.log.value.joinToString("\n"), chat.log.value.any { "abortado por tiempo" in it || "sin respuesta" in it })
     }
 
     // --- Acuse de la entrega directa (O-7, auditoría del 12 oct 2026) -----------------------
@@ -3042,3 +3093,18 @@ class ChatServiceTest {
         assertEquals(MessageStatus.READ, messages.findById("d-2")!!.status)
     }
 }
+
+/**
+ * Bloquea como una llamada al puente nativo (D-1 de docs/AUDITORIA-2026-12-14.md): no obedece a
+ * la cancelación, porque un `withTimeoutOrNull` de Kotlin no corta una llamada JNI, y vuelve con
+ * el error de Go cuando vence el plazo que recibió. Corre en el reloj virtual de `runTest` (por
+ * eso no es `Thread.sleep`), y así se mide cuánto dura de verdad la llamada. Con plazo 0 (quien
+ * llama no pasó ninguno) se cuelga 10 min: el test falla por tiempo en vez de no acabar nunca.
+ */
+private suspend fun blockLikeTheBridge(timeoutMs: Long): Nothing {
+    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+        kotlinx.coroutines.delay(if (timeoutMs > 0) timeoutMs else 600_000L)
+    }
+    error("context deadline exceeded")
+}
+

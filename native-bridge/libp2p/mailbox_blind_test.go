@@ -152,7 +152,7 @@ func TestBuzonCiegoIdaYVuelta(t *testing.T) {
 	srv, addr := startBlindMailbox(t, "")
 	a, b := newBridgeNode(t), newBridgeNode(t)
 
-	if err := a.MailboxPut(addr, b.PeerID(), etiquetaA, []byte("hola a ciegas")); err != nil {
+	if err := a.MailboxPut(addr, b.PeerID(), etiquetaA, []byte("hola a ciegas"), 0); err != nil {
 		t.Fatalf("put: %v", err)
 	}
 
@@ -166,7 +166,7 @@ func TestBuzonCiegoIdaYVuelta(t *testing.T) {
 
 	recv := &blindRecv{}
 	b.SetMailboxHandler(recv)
-	n, err := b.MailboxFetch(addr, etiquetaA)
+	n, err := b.MailboxFetch(addr, etiquetaA, 0)
 	if err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
@@ -179,7 +179,7 @@ func TestBuzonCiegoIdaYVuelta(t *testing.T) {
 	}
 
 	// Tras el ack, el buzón queda vacío.
-	if n, err := b.MailboxFetch(addr, etiquetaA); err != nil || n != 0 {
+	if n, err := b.MailboxFetch(addr, etiquetaA, 0); err != nil || n != 0 {
 		t.Fatalf("tras el ack debía quedar vacío: n=%d err=%v", n, err)
 	}
 }
@@ -190,12 +190,12 @@ func TestBuzonCiegoCaeAV1SiElNodoNoLoEntiende(t *testing.T) {
 	_, addr := startTestMailbox(t) // solo habla v1
 	a, b := newBridgeNode(t), newBridgeNode(t)
 
-	if err := a.MailboxPut(addr, b.PeerID(), etiquetaA, []byte("por el camino viejo")); err != nil {
+	if err := a.MailboxPut(addr, b.PeerID(), etiquetaA, []byte("por el camino viejo"), 0); err != nil {
 		t.Fatalf("debía caer a v1: %v", err)
 	}
 	recv := &blindRecv{}
 	b.SetMailboxHandler(recv)
-	n, err := b.MailboxFetch(addr, etiquetaA)
+	n, err := b.MailboxFetch(addr, etiquetaA, 0)
 	if err != nil || n != 1 {
 		t.Fatalf("fetch v1: n=%d err=%v", n, err)
 	}
@@ -211,7 +211,7 @@ func TestBuzonCiegoNoDegradaAnteUnErrorDeVerdad(t *testing.T) {
 	srv, addr := startBlindMailbox(t, "buzón lleno para esa etiqueta")
 	a, b := newBridgeNode(t), newBridgeNode(t)
 
-	err := a.MailboxPut(addr, b.PeerID(), etiquetaA, []byte("no debería colarse"))
+	err := a.MailboxPut(addr, b.PeerID(), etiquetaA, []byte("no debería colarse"), 0)
 	if err == nil {
 		t.Fatal("el depósito debía fallar, no degradar a v1")
 	}
@@ -235,16 +235,16 @@ func TestBuzonCiegoRetiraPorLasDosViasEnLaTransicion(t *testing.T) {
 
 	nuevo, antiguo, b := newBridgeNode(t), newBridgeNode(t), newBridgeNode(t)
 
-	if err := nuevo.MailboxPut(ciegoAddr, b.PeerID(), etiquetaA, []byte("del actualizado")); err != nil {
+	if err := nuevo.MailboxPut(ciegoAddr, b.PeerID(), etiquetaA, []byte("del actualizado"), 0); err != nil {
 		t.Fatalf("put ciego: %v", err)
 	}
-	if err := antiguo.MailboxPut(viejoAddr, b.PeerID(), "", []byte("del que no actualizó")); err != nil {
+	if err := antiguo.MailboxPut(viejoAddr, b.PeerID(), "", []byte("del que no actualizó"), 0); err != nil {
 		t.Fatalf("put v1: %v", err)
 	}
 
 	recv := &blindRecv{}
 	b.SetMailboxHandler(recv)
-	n, err := b.MailboxFetch(ciegoAddr+"\n"+viejoAddr, etiquetaA)
+	n, err := b.MailboxFetch(ciegoAddr+"\n"+viejoAddr, etiquetaA, 0)
 	if err != nil {
 		t.Fatalf("fetch: %v", err)
 	}

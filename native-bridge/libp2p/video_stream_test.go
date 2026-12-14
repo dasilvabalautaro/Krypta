@@ -41,7 +41,7 @@ func TestVideoStreamEcho(t *testing.T) {
 	h := &echoVideoHandler{opened: make(chan *VideoStream, 1)}
 	b.SetVideoHandler(h)
 
-	if err := a.StartDHT(loopbackBootstrap(t, b), false); err != nil {
+	if err := a.StartDHT(loopbackBootstrap(t, b), false, 0); err != nil {
 		t.Fatalf("connect A→B: %v", err)
 	}
 	s, err := a.OpenVideoStream(b.PeerID())

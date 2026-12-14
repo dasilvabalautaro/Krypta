@@ -41,7 +41,7 @@ func TestCallStreamEcho(t *testing.T) {
 	b.SetCallHandler(h)
 
 	// A conoce las addrs de B (como tras un rendezvous/mDNS).
-	if err := a.StartDHT(loopbackBootstrap(t, b), false); err != nil {
+	if err := a.StartDHT(loopbackBootstrap(t, b), false, 0); err != nil {
 		t.Fatalf("connect A→B: %v", err)
 	}
 	s, err := a.OpenCallStream(b.PeerID())

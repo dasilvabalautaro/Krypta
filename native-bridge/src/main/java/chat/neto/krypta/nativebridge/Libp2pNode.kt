@@ -237,7 +237,7 @@ class Libp2pNode @Inject constructor(
 
     /** Envía un blob a [peerId] abriendo un stream libp2p (lo descubre/conecta antes). */
     suspend fun sendMessage(peerId: String, data: ByteArray) = withContext(Dispatchers.IO) {
-        node?.sendMessage(peerId, data)
+        node?.sendMessage(peerId, data, SEND_TIMEOUT_MS)
         Unit
     }
 
@@ -278,8 +278,8 @@ class Libp2pNode @Inject constructor(
         node?.gaterStats().orEmpty()
     }
 
-    suspend fun startDht(bootstrap: String, server: Boolean = false) = withContext(Dispatchers.IO) {
-        node?.startDHT(bootstrap, server)
+    suspend fun startDht(bootstrap: String, server: Boolean = false, timeoutMs: Long = 0) = withContext(Dispatchers.IO) {
+        node?.startDHT(bootstrap, server, timeoutMs)
         Unit
     }
 
@@ -338,7 +338,8 @@ class Libp2pNode @Inject constructor(
      * camino de siempre solo contra los nodos que aún no entiendan v2.
      */
     suspend fun mailboxPut(to: String, data: ByteArray, label: String = "") = withContext(Dispatchers.IO) {
-        checkNotNull(node) { "nodo no iniciado" }.mailboxPut(savedBootstrap().orEmpty(), to, label, data)
+        checkNotNull(node) { "nodo no iniciado" }
+            .mailboxPut(savedBootstrap().orEmpty(), to, label, data, MAILBOX_PUT_TIMEOUT_MS)
     }
 
     /**
@@ -351,8 +352,8 @@ class Libp2pNode @Inject constructor(
      * puente consulta además el buzón v1 por el PeerID propio, porque durante la transición un
      * contacto sin actualizar sigue depositando por ahí.
      */
-    suspend fun mailboxFetch(labels: String = ""): Long = withContext(Dispatchers.IO) {
-        node?.mailboxFetch(savedBootstrap().orEmpty(), labels) ?: 0L
+    suspend fun mailboxFetch(labels: String = "", timeoutMs: Long = 0): Long = withContext(Dispatchers.IO) {
+        node?.mailboxFetch(savedBootstrap().orEmpty(), labels, timeoutMs) ?: 0L
     }
 
     /** Anuncia este nodo bajo el rendezvous diario (bytes HKDF) en la DHT. */
@@ -426,6 +427,16 @@ class Libp2pNode @Inject constructor(
     }
 
     companion object {
+        /**
+         * Plazo, **en Go**, de un envío directo (dial + escritura + acuse). Un plazo de Kotlin
+         * no corta una llamada al puente (D-1 de docs/AUDITORIA-2026-12-14.md): quien llama
+         * puede pasarse como mucho esto de su propio plazo.
+         */
+        const val SEND_TIMEOUT_MS = 30_000L
+
+        /** Plazo, en Go, de un depósito en el buzón, repartido entre los nodos que falten. */
+        const val MAILBOX_PUT_TIMEOUT_MS = 30_000L
+
         /**
          * Nodos bootstrap WAN por defecto (uno por línea), en orden de preferencia —
          * `MailboxPut` deposita en el primero vivo, así que quien esté primero aquí es el

@@ -71,6 +71,44 @@ const (
 	ackRetry byte = 0
 )
 
+// --- Plazos (D-1 de docs/AUDITORIA-2026-12-14.md) -------------------------------------
+//
+// Un `withTimeoutOrNull` de Kotlin **no corta** una llamada a este puente: la llamada JNI
+// bloquea un hilo y la corrutina solo se entera cuando Go vuelve. Así que el plazo que importa
+// es el de Go, y cada llamada que bloquea lo recibe de Kotlin (`timeoutMs`; 0 o negativo = el
+// valor por defecto de cada función). Con él se deriva una hora límite que acota el `ctx` del
+// dial y de `NewStream` y, con `SetDeadline`, las lecturas y escrituras del stream, que el
+// `ctx` de `NewStream` no cubre.
+
+const (
+	defaultSendTimeout     = 30 * time.Second
+	defaultMailboxPutTime  = 60 * time.Second
+	defaultMailboxFetchTTL = 60 * time.Second
+	// mbxAckReserve es el tiempo que la retirada se guarda al final para escribir el ack: los
+	// sobres se procesan hasta `límite - reserva` y lo que quede se acusa a tiempo.
+	mbxAckReserve = 2 * time.Second
+	// msgReadTimeout acota la lectura de un mensaje directo entrante: sin él, un peer que
+	// abre el stream y no envía nunca el EOF retiene una goroutine para siempre.
+	msgReadTimeout = 60 * time.Second
+)
+
+// deadlineFrom convierte el plazo de Kotlin en una hora límite.
+func deadlineFrom(timeoutMs int, def time.Duration) time.Time {
+	d := def
+	if timeoutMs > 0 {
+		d = time.Duration(timeoutMs) * time.Millisecond
+	}
+	return time.Now().Add(d)
+}
+
+// earliest devuelve la más temprana de dos horas.
+func earliest(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
 // msgAckTimeout acota la espera del acuse. El receptor guarda antes de contestar (Room, el
 // avance del ratchet y, en un trozo de archivo, escribir el trozo en disco), así que no es
 // inmediato; pero un receptor que no contesta en este plazo cuenta como no entregado. Es
@@ -465,6 +503,7 @@ func (n *Node) SetMessageHandler(h MessageHandler) {
 // rechazaría, pero como "mensaje ilegible", no como lo que es). Si no vale, resetea el stream
 // y devuelve false.
 func readIncomingMessage(s network.Stream) ([]byte, bool) {
+	_ = s.SetReadDeadline(time.Now().Add(msgReadTimeout))
 	data, err := io.ReadAll(io.LimitReader(s, maxIncomingMessage+1))
 	if err != nil && err != io.EOF {
 		_ = s.Reset()
@@ -484,20 +523,28 @@ func readIncomingMessage(s network.Stream) ([]byte, bool) {
 // si dice que lo guardó; cualquier otra cosa (no contesta, contesta [ackRetry], se cae) es un
 // error, y la app lo deja en el buzón. Con un receptor que solo habla 1.0.0, se envía como
 // siempre y se da por enviado al escribirlo.
-func (n *Node) SendMessage(peerID string, data []byte) error {
+//
+// [timeoutMs] acota la llamada entera: dial, negociación, escritura y espera del acuse (0 =
+// [defaultSendTimeout]). Antes `NewStream` iba sobre `n.ctx`, sin plazo, y la escritura
+// tampoco tenía (D-1).
+func (n *Node) SendMessage(peerID string, data []byte, timeoutMs int) error {
 	pid, err := peer.Decode(peerID)
 	if err != nil {
 		return err
 	}
+	dl := deadlineFrom(timeoutMs, defaultSendTimeout)
+	ctx, cancel := context.WithDeadline(n.ctx, dl)
+	defer cancel()
 	// Las conexiones por Circuit Relay v2 son "limited" (transient). go-libp2p se niega a abrir
 	// un stream sobre ellas salvo que el contexto lo permita explícitamente; sin esto espera una
 	// conexión directa que (tras NAT) no llega → "context deadline exceeded".
-	ctx := network.WithAllowLimitedConn(n.ctx, "krypta-msg")
+	ctx = network.WithAllowLimitedConn(ctx, "krypta-msg")
 	s, err := n.h.NewStream(ctx, pid, ProtocolIDAck, ProtocolID)
 	if err != nil {
 		return err
 	}
 	defer s.Close()
+	_ = s.SetDeadline(dl)
 	if _, err := s.Write(data); err != nil {
 		_ = s.Reset()
 		return err
@@ -508,7 +555,7 @@ func (n *Node) SendMessage(peerID string, data []byte) error {
 	if s.Protocol() != ProtocolIDAck {
 		return nil // receptor anterior: sin acuse, como antes
 	}
-	_ = s.SetReadDeadline(time.Now().Add(msgAckTimeout))
+	_ = s.SetReadDeadline(earliest(time.Now().Add(msgAckTimeout), dl))
 	ack := make([]byte, 1)
 	if _, err := io.ReadFull(s, ack); err != nil {
 		_ = s.Reset()
@@ -525,7 +572,11 @@ func (n *Node) SendMessage(peerID string, data []byte) error {
 // StartDHT is idempotent: it creates the DHT once and, on every call, (re)connects to the
 // bootstrap peers. Call it periodically to self-heal the WAN link (e.g., Cloudflare recycles
 // WebSocket connections ~every 10 min on the Free plan).
-func (n *Node) StartDHT(bootstrap string, server bool) error {
+//
+// [timeoutMs] acota la llamada (0 = [BootstrapDialTimeout]): cada dial dura como mucho eso y,
+// si ninguno ha conectado al vencer, se devuelve error aunque queden dials en marcha (D-1).
+func (n *Node) StartDHT(bootstrap string, server bool, timeoutMs int) error {
+	dl := deadlineFrom(timeoutMs, BootstrapDialTimeout)
 	if n.dht == nil {
 		mode := dht.ModeClient
 		if server {
@@ -590,7 +641,7 @@ func (n *Node) StartDHT(bootstrap string, server bool) error {
 	results := make(chan error, len(ais))
 	for _, ai := range ais {
 		go func(ai *peer.AddrInfo) {
-			ctx, cancel := context.WithTimeout(n.ctx, BootstrapDialTimeout)
+			ctx, cancel := context.WithDeadline(n.ctx, earliest(time.Now().Add(BootstrapDialTimeout), dl))
 			defer cancel()
 			if err := n.h.Connect(ctx, *ai); err != nil {
 				results <- fmt.Errorf("connect bootstrap %s: %w", ai.ID, err)
@@ -600,12 +651,20 @@ func (n *Node) StartDHT(bootstrap string, server bool) error {
 		}(ai)
 	}
 
+	timer := time.NewTimer(time.Until(dl))
+	defer timer.Stop()
 	var lastErr error
 	for range ais {
-		if err := <-results; err == nil {
-			return nil // un bootstrap vivo = estamos en la WAN
-		} else {
+		select {
+		case err := <-results:
+			if err == nil {
+				return nil // un bootstrap vivo = estamos en la WAN
+			}
 			lastErr = err
+		case <-timer.C:
+			// `results` tiene búfer para todos: los dials que sigan en marcha escriben y
+			// terminan solos, sin que nadie los espere.
+			return fmt.Errorf("bootstrap: ninguno conectó en el plazo (último error: %v)", lastErr)
 		}
 	}
 	return lastErr
@@ -980,14 +1039,24 @@ func (n *Node) connectNode(ctx context.Context, ai peer.AddrInfo) error {
 // offline. Multi-nodo: prueba los nodos EN ORDEN y deposita en el primero que acepte
 // (failover); como todo cliente retira de TODOS los nodos (MailboxFetch), da igual en
 // cuál aterrice. Devuelve error solo si ninguno lo aceptó.
-func (n *Node) MailboxPut(mailboxAddrs string, to string, label string, data []byte) error {
+//
+// [timeoutMs] acota la llamada entera (0 = [defaultMailboxPutTime]). El plazo que queda se
+// reparte entre los nodos que faltan, para que un nodo colgado no se coma el de los demás.
+func (n *Node) MailboxPut(mailboxAddrs string, to string, label string, data []byte, timeoutMs int) error {
 	nodes := parseAddrInfos(mailboxAddrs)
 	if len(nodes) == 0 {
 		return errors.New("sin nodo de buzón configurado")
 	}
+	dl := deadlineFrom(timeoutMs, defaultMailboxPutTime)
 	var errs []string
-	for _, ai := range nodes {
-		err := n.putTo(ai, to, label, data)
+	for i, ai := range nodes {
+		left := time.Until(dl)
+		if left <= 0 {
+			errs = append(errs, fmt.Sprintf("%s: sin tiempo", shortID(ai.ID)))
+			continue
+		}
+		nodeDl := time.Now().Add(left / time.Duration(len(nodes)-i))
+		err := n.putTo(ai, to, label, data, nodeDl)
 		if err == nil {
 			return nil
 		}
@@ -999,19 +1068,19 @@ func (n *Node) MailboxPut(mailboxAddrs string, to string, label string, data []b
 // putTo deposita en UN nodo: primero a ciegas (v2) y, solo si ese nodo todavía no entiende el
 // protocolo, por el camino antiguo. Cualquier otro error —cuota, ritmo, red— se propaga tal
 // cual: caer a v1 ante un fallo cualquiera sería renunciar a la privacidad en silencio.
-func (n *Node) putTo(ai peer.AddrInfo, to, label string, data []byte) error {
+func (n *Node) putTo(ai peer.AddrInfo, to, label string, data []byte, dl time.Time) error {
 	if label != "" {
-		err := n.mailboxPutBlindTo(ai, label, data)
+		err := n.mailboxPutBlindTo(ai, label, data, dl)
 		if err == nil || !isUnsupportedProtocol(err) {
 			return err
 		}
 	}
-	return n.mailboxPutTo(ai, to, data)
+	return n.mailboxPutTo(ai, to, data, dl)
 }
 
 // mailboxPutBlindTo deposita bajo una etiqueta (v2): el nodo no llega a saber para quién es.
-func (n *Node) mailboxPutBlindTo(ai peer.AddrInfo, label string, data []byte) error {
-	ctx, cancel := context.WithTimeout(n.ctx, 30*time.Second)
+func (n *Node) mailboxPutBlindTo(ai peer.AddrInfo, label string, data []byte, dl time.Time) error {
+	ctx, cancel := context.WithDeadline(n.ctx, dl)
 	defer cancel()
 	if err := n.connectNode(ctx, ai); err != nil {
 		return err
@@ -1021,6 +1090,7 @@ func (n *Node) mailboxPutBlindTo(ai peer.AddrInfo, label string, data []byte) er
 		return err
 	}
 	defer s.Close()
+	_ = s.SetDeadline(dl)
 	req, err := json.Marshal(map[string]any{
 		"v":     2,
 		"label": label,
@@ -1047,8 +1117,8 @@ func (n *Node) mailboxPutBlindTo(ai peer.AddrInfo, label string, data []byte) er
 	return nil
 }
 
-func (n *Node) mailboxPutTo(ai peer.AddrInfo, to string, data []byte) error {
-	ctx, cancel := context.WithTimeout(n.ctx, 30*time.Second)
+func (n *Node) mailboxPutTo(ai peer.AddrInfo, to string, data []byte, dl time.Time) error {
+	ctx, cancel := context.WithDeadline(n.ctx, dl)
 	defer cancel()
 	if err := n.connectNode(ctx, ai); err != nil {
 		return err
@@ -1058,6 +1128,7 @@ func (n *Node) mailboxPutTo(ai peer.AddrInfo, to string, data []byte) error {
 		return err
 	}
 	defer s.Close()
+	_ = s.SetDeadline(dl)
 	req, err := json.Marshal(map[string]any{
 		"v":    1,
 		"to":   to,
@@ -1089,11 +1160,17 @@ func (n *Node) mailboxPutTo(ai peer.AddrInfo, to string, data []byte) error {
 // ack'ea al nodo para que los borre. Multi-nodo: retira de TODOS los nodos alcanzables
 // (un depósito puede haber aterrizado en cualquiera, según qué nodo viera el emisor);
 // devuelve el total y error solo si TODOS fallaron.
-func (n *Node) MailboxFetch(mailboxAddrs string, labelsHex string) (int, error) {
+//
+// [timeoutMs] acota la llamada entera (0 = [defaultMailboxFetchTTL]), y es lo que hace
+// cumplir los plazos del ciclo WAN y del latido (D-1): conectar, leer la lista y **procesar**
+// los sobres. Se procesan hasta el plazo menos [mbxAckReserve] y se acusa solo lo procesado;
+// el resto se queda en el nodo para la siguiente retirada, como ante un corte.
+func (n *Node) MailboxFetch(mailboxAddrs string, labelsHex string, timeoutMs int) (int, error) {
 	nodes := parseAddrInfos(mailboxAddrs)
 	if len(nodes) == 0 {
 		return 0, errors.New("sin nodo de buzón configurado")
 	}
+	dl := deadlineFrom(timeoutMs, defaultMailboxFetchTTL)
 	labels := splitLines(labelsHex)
 	// En paralelo: cada nodo ya tenía su plazo de 60 s, pero en serie el paso podía costar
 	// hasta 180 s con tres nodos — y este es justo el paso que entrega los mensajes.
@@ -1110,8 +1187,8 @@ func (n *Node) MailboxFetch(mailboxAddrs string, labelsHex string) (int, error) 
 			// Durante la transición se retira por las DOS vías: v1 por el PeerID propio (donde
 			// sigue depositando quien no haya actualizado) y v2 por las etiquetas. Sin esto,
 			// el correo de un contacto con la versión anterior se quedaría sin recoger.
-			got, err := n.mailboxFetchFrom(ai)
-			gotBlind, errBlind := n.mailboxFetchBlindFrom(ai, labels)
+			got, err := n.mailboxFetchFrom(ai, dl)
+			gotBlind, errBlind := n.mailboxFetchBlindFrom(ai, labels, dl)
 			mu.Lock()
 			defer mu.Unlock()
 			total += got + gotBlind
@@ -1132,8 +1209,18 @@ func (n *Node) MailboxFetch(mailboxAddrs string, labelsHex string) (int, error) 
 	return total, nil
 }
 
-func (n *Node) mailboxFetchFrom(ai peer.AddrInfo) (int, error) {
-	ctx, cancel := context.WithTimeout(n.ctx, 60*time.Second)
+// mbxProcessBy es la hora hasta la que se procesan sobres: el límite menos la reserva para el
+// ack, que nunca se come más de una cuarta parte de lo que queda (con plazos cortos).
+func mbxProcessBy(dl time.Time) time.Time {
+	reserve := mbxAckReserve
+	if left := time.Until(dl); left/4 < reserve {
+		reserve = left / 4
+	}
+	return dl.Add(-reserve)
+}
+
+func (n *Node) mailboxFetchFrom(ai peer.AddrInfo, dl time.Time) (int, error) {
+	ctx, cancel := context.WithDeadline(n.ctx, dl)
 	defer cancel()
 	if err := n.connectNode(ctx, ai); err != nil {
 		return 0, err
@@ -1143,6 +1230,11 @@ func (n *Node) mailboxFetchFrom(ai peer.AddrInfo) (int, error) {
 		return 0, err
 	}
 	defer s.Close()
+	processBy := mbxProcessBy(dl)
+	// La lista se lee como mucho hasta `processBy` (antes no tenía plazo: un nodo que no
+	// mandara nunca el `done` dejaba la retirada colgada), y el ack se escribe hasta `dl`.
+	_ = s.SetReadDeadline(processBy)
+	_ = s.SetWriteDeadline(dl)
 	// Buffer de tamaño fijo + ReadSlice (y no ReadBytes, que crece sin límite): un nodo que
 	// no mandara nunca el '\n' hacía que el buffer creciera hasta donde él quisiera escribir.
 	// Aquí el interlocutor es un nodo de la propia lista de bootstrap, no un peer cualquiera,
@@ -1176,6 +1268,9 @@ func (n *Node) mailboxFetchFrom(ai peer.AddrInfo) (int, error) {
 	// nada que persistir y reentregarlo sería un bucle envenenado.
 	ids := make([]string, 0, len(envs))
 	for _, env := range envs {
+		if time.Now().After(processBy) {
+			break // lo que queda, a la siguiente retirada (D-1)
+		}
 		data, err := base64.StdEncoding.DecodeString(env.Blob)
 		if err != nil {
 			ids = append(ids, env.ID)
@@ -1210,11 +1305,11 @@ func splitLines(s string) []string {
 
 // mailboxFetchBlindFrom retira de UN nodo por etiquetas (v2). Devuelve 0 sin error si no hay
 // etiquetas que pedir, y el error de negociación si ese nodo aún no habla v2.
-func (n *Node) mailboxFetchBlindFrom(ai peer.AddrInfo, labels []string) (int, error) {
+func (n *Node) mailboxFetchBlindFrom(ai peer.AddrInfo, labels []string, dl time.Time) (int, error) {
 	if len(labels) == 0 {
 		return 0, nil
 	}
-	ctx, cancel := context.WithTimeout(n.ctx, 60*time.Second)
+	ctx, cancel := context.WithDeadline(n.ctx, dl)
 	defer cancel()
 	if err := n.connectNode(ctx, ai); err != nil {
 		return 0, err
@@ -1224,6 +1319,9 @@ func (n *Node) mailboxFetchBlindFrom(ai peer.AddrInfo, labels []string) (int, er
 		return 0, err
 	}
 	defer s.Close()
+	processBy := mbxProcessBy(dl)
+	_ = s.SetReadDeadline(processBy)
+	_ = s.SetWriteDeadline(dl)
 	req, err := json.Marshal(map[string]any{"v": 2, "labels": labels})
 	if err != nil {
 		return 0, err
@@ -1258,6 +1356,9 @@ func (n *Node) mailboxFetchBlindFrom(ai peer.AddrInfo, labels []string) (int, er
 	acked := map[string][]string{}
 	count := 0
 	for _, env := range envs {
+		if time.Now().After(processBy) {
+			break // lo que queda, a la siguiente retirada (D-1)
+		}
 		data, err := base64.StdEncoding.DecodeString(env.Blob)
 		if err != nil {
 			acked[env.Label] = append(acked[env.Label], env.ID) // basura: borrarla, no reintentarla

@@ -48,13 +48,13 @@ func TestBlindMailboxAgainstLiveNode(t *testing.T) {
 	defer b.Close()
 
 	const payload = "sonda de deposito ciego"
-	if err := a.MailboxPut(addr, b.PeerID(), label, []byte(payload)); err != nil {
+	if err := a.MailboxPut(addr, b.PeerID(), label, []byte(payload), 0); err != nil {
 		t.Fatalf("el nodo no acepta el depósito ciego (¿binario sin v2?): %v", err)
 	}
 
 	recv := &blindRecv{}
 	b.SetMailboxHandler(recv)
-	n, err := b.MailboxFetch(addr, label)
+	n, err := b.MailboxFetch(addr, label, 0)
 	if err != nil {
 		t.Fatalf("retirada por etiqueta: %v", err)
 	}

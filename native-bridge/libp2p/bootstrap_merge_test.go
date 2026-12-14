@@ -75,7 +75,7 @@ func TestStartDHTUnaConexionPorNodoConDosVias(t *testing.T) {
 				t.Fatalf("NewNode: %v", err)
 			}
 			defer client.Close()
-			if err := client.StartDHT(list, false); err != nil {
+			if err := client.StartDHT(list, false, 0); err != nil {
 				t.Fatalf("StartDHT: %v", err)
 			}
 			// Más que wsDialDelay: si la vía WebSocket se marcara por su cuenta, ya estaría.

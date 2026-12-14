@@ -32,7 +32,7 @@ func pair(t *testing.T) (a, b *Node) {
 		t.Fatalf("NewNode B: %v", err)
 	}
 	t.Cleanup(func() { b.Close() })
-	if err := b.StartDHT(loopbackBootstrap(t, a), true); err != nil {
+	if err := b.StartDHT(loopbackBootstrap(t, a), true, 0); err != nil {
 		t.Fatalf("B StartDHT: %v", err)
 	}
 	return a, b
@@ -45,7 +45,7 @@ func TestEntregaDirectaConAcuse(t *testing.T) {
 	h := &verdictHandler{got: make(chan []byte, 1), store: true}
 	a.SetMessageHandler(h)
 
-	if err := b.SendMessage(a.PeerID(), []byte("hola")); err != nil {
+	if err := b.SendMessage(a.PeerID(), []byte("hola"), 0); err != nil {
 		t.Fatalf("con acuse positivo SendMessage no debe fallar: %v", err)
 	}
 	select {
@@ -65,7 +65,7 @@ func TestEntregaDirectaSinGuardarEsError(t *testing.T) {
 	h := &verdictHandler{got: make(chan []byte, 1), store: false}
 	a.SetMessageHandler(h)
 
-	if err := b.SendMessage(a.PeerID(), []byte("hola")); err == nil {
+	if err := b.SendMessage(a.PeerID(), []byte("hola"), 0); err == nil {
 		t.Fatal("un receptor que no guardó no puede dar el mensaje por entregado")
 	}
 	select {
@@ -92,7 +92,7 @@ func TestEntregaDirectaSinAcuseEsError(t *testing.T) {
 	})
 
 	inicio := time.Now()
-	if err := b.SendMessage(a.PeerID(), []byte("hola")); err == nil {
+	if err := b.SendMessage(a.PeerID(), []byte("hola"), 0); err == nil {
 		t.Fatal("sin acuse no puede darse por entregado")
 	}
 	if d := time.Since(inicio); d > 4*time.Second {
@@ -112,7 +112,7 @@ func TestEntregaDirectaAUnReceptorAnterior(t *testing.T) {
 		got <- d
 	})
 
-	if err := b.SendMessage(a.PeerID(), []byte("hola")); err != nil {
+	if err := b.SendMessage(a.PeerID(), []byte("hola"), 0); err != nil {
 		t.Fatalf("con un receptor 1.0.0 debe entregarse como antes: %v", err)
 	}
 	select {

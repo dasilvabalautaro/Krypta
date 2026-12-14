@@ -48,7 +48,7 @@ func TestStartDHTNotBlockedByStalledBootstrap(t *testing.T) {
 		t.Fatalf("NewNode live: %v", err)
 	}
 	defer live.Close()
-	if err := live.StartDHT("", true); err != nil {
+	if err := live.StartDHT("", true, 0); err != nil {
 		t.Fatalf("live StartDHT: %v", err)
 	}
 
@@ -62,7 +62,7 @@ func TestStartDHTNotBlockedByStalledBootstrap(t *testing.T) {
 	list := blackHole(t) + "\n" + loopbackBootstrap(t, live)
 
 	start := time.Now()
-	if err := client.StartDHT(list, false); err != nil {
+	if err := client.StartDHT(list, false, 0); err != nil {
 		t.Fatalf("StartDHT debería tener éxito por el nodo vivo, got: %v", err)
 	}
 	elapsed := time.Since(start)
@@ -86,7 +86,7 @@ func TestStartDHTAllStalledRespectsTimeout(t *testing.T) {
 
 	list := blackHole(t) + "\n" + blackHole(t)
 	start := time.Now()
-	err = client.StartDHT(list, false)
+	err = client.StartDHT(list, false, 0)
 	elapsed := time.Since(start)
 
 	if err == nil {

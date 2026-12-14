@@ -15,7 +15,7 @@ func TestStartDHTPartialBootstrapFailure(t *testing.T) {
 		t.Fatalf("NewNode A: %v", err)
 	}
 	defer a.Close()
-	if err := a.StartDHT("", true); err != nil {
+	if err := a.StartDHT("", true, 0); err != nil {
 		t.Fatalf("A StartDHT: %v", err)
 	}
 
@@ -36,7 +36,7 @@ func TestStartDHTPartialBootstrapFailure(t *testing.T) {
 
 	// Nodo caído + nodo vivo → conectado (nil), no error.
 	list := dead + "\n" + loopbackBootstrap(t, a)
-	if err := b.StartDHT(list, false); err != nil {
+	if err := b.StartDHT(list, false, 0); err != nil {
 		t.Fatalf("StartDHT with one live bootstrap should succeed, got: %v", err)
 	}
 
@@ -46,7 +46,7 @@ func TestStartDHTPartialBootstrapFailure(t *testing.T) {
 		t.Fatalf("NewNode C: %v", err)
 	}
 	defer c.Close()
-	if err := c.StartDHT(dead, false); err == nil {
+	if err := c.StartDHT(dead, false, 0); err == nil {
 		t.Fatalf("StartDHT with all bootstraps down should fail")
 	}
 }

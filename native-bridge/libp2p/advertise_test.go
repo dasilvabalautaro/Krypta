@@ -22,7 +22,7 @@ func TestAdvertiseIsSinglePass(t *testing.T) {
 		t.Fatalf("NewNode: %v", err)
 	}
 	defer n.Close()
-	if err := n.StartDHT("", true); err != nil {
+	if err := n.StartDHT("", true, 0); err != nil {
 		t.Fatalf("StartDHT: %v", err)
 	}
 

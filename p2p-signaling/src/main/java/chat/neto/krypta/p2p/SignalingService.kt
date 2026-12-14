@@ -124,7 +124,8 @@ class SignalingService @Inject constructor(
 
     override suspend fun setBootstrap(addr: String) = node.setBootstrap(addr)
 
-    override suspend fun connectDht(bootstrap: String) = node.startDht(bootstrap, server = false)
+    override suspend fun connectDht(bootstrap: String, timeoutMs: Long) =
+        node.startDht(bootstrap, server = false, timeoutMs = timeoutMs)
 
     override suspend fun setAllowedPeers(peers: String) = node.setAllowedPeers(peers)
 
@@ -148,7 +149,8 @@ class SignalingService @Inject constructor(
     override suspend fun sendOffline(contact: Contact, ciphertext: ByteArray, label: String) =
         node.mailboxPut(contact.peerId, ciphertext, label)
 
-    override suspend fun fetchMailbox(labels: String): Int = node.mailboxFetch(labels).toInt()
+    override suspend fun fetchMailbox(labels: String, timeoutMs: Long): Int =
+        node.mailboxFetch(labels, timeoutMs).toInt()
 
     override suspend fun startWake(labels: String) = node.startWake(labels)
 

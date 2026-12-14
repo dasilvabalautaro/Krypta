@@ -10,6 +10,7 @@ import chat.neto.krypta.p2p.ChatService.Companion.RELAY_BUDGET_MS
 import chat.neto.krypta.p2p.ChatService.Companion.RENDEZVOUS_BUDGET_MS
 import chat.neto.krypta.p2p.ChatService.Companion.RETRY_BUDGET_MS
 import chat.neto.krypta.p2p.ChatService.Companion.WAKE_IDLE_MS
+import chat.neto.krypta.p2p.ChatService.Companion.bridgeTimeout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -22,7 +23,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Lo que hace cada ciclo WAN; lo pone [ChatService], que es quien sabe de buzón y contactos. */
 internal interface WanSteps {
     suspend fun inboxLabels(): String
-    suspend fun fetchMailbox()
+    /** Retira el buzón; [budgetMs] es el plazo del paso, y la retirada lo pasa al puente. */
+    suspend fun fetchMailbox(budgetMs: Long)
     suspend fun logRelayStatus()
     suspend fun announceAndFind()
     suspend fun retryFailed()
@@ -124,7 +126,11 @@ internal class WanLoop(
         val wasConnected = _wanStatus.value == WanStatus.CONNECTED
         if (!wasConnected) _wanStatus.value = WanStatus.CONNECTING
 
-        val connected = step("DHT", CONNECT_BUDGET_MS) { signaling.connectDht(bootstrap) }
+        // Los plazos que cumplen de verdad son los que se pasan al puente: [step] no puede cortar
+        // una llamada nativa (D-1 de docs/AUDITORIA-2026-12-14.md).
+        val connected = step("DHT", CONNECT_BUDGET_MS) {
+            signaling.connectDht(bootstrap, bridgeTimeout(CONNECT_BUDGET_MS))
+        }
         if (connected) {
             if (!wasConnected) logLine("DHT: conectado")
             _wanStatus.value = WanStatus.CONNECTED
@@ -140,7 +146,7 @@ internal class WanLoop(
         // Aunque el DHT no haya conectado: el buzón se retira por dial directo a cada nodo,
         // y es la vía que entrega los mensajes. Antes iba dentro del `if` del DHT, así que un
         // fallo al conectar dejaba el correo sin recoger.
-        step("buzón", MAILBOX_BUDGET_MS) { steps.fetchMailbox() }
+        step("buzón", MAILBOX_BUDGET_MS) { steps.fetchMailbox(MAILBOX_BUDGET_MS) }
 
         if (connected) {
             step("relay", RELAY_BUDGET_MS) { steps.logRelayStatus() }

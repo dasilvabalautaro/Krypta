@@ -108,13 +108,13 @@ class CallServiceTest {
         override suspend fun stop() = Unit
         override suspend fun announce(rendezvous: ByteArray) = Unit
         override suspend fun findPeers(rendezvous: ByteArray): List<String> = emptyList()
-        override suspend fun fetchMailbox(labels: String): Int = 0
+        override suspend fun fetchMailbox(labels: String, timeoutMs: Long): Int = 0
         override suspend fun startWake(labels: String) = Unit
         override suspend fun stopWake() = Unit
         override suspend fun wakeConnected(): Boolean = false
         override suspend fun bootstrap(): String? = null
         override suspend fun setBootstrap(addr: String) = Unit
-        override suspend fun connectDht(bootstrap: String) = Unit
+        override suspend fun connectDht(bootstrap: String, timeoutMs: Long) = Unit
         override suspend fun selfAddrs(): List<String> = emptyList()
         override suspend fun reserveRelay(): String = ""
         override suspend fun pingProbe(count: Int, intervalMs: Int): String = "n=0/0"

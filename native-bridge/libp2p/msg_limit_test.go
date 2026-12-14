@@ -36,11 +36,11 @@ func TestIncomingMessageIsBounded(t *testing.T) {
 	defer b.Close()
 	// Conectar al bootstrap deja las direcciones de A en el peerstore de B, que es lo que
 	// necesita SendMessage para marcar (sin pasar por el descubrimiento del DHT).
-	if err := b.StartDHT(loopbackBootstrap(t, a), true); err != nil {
+	if err := b.StartDHT(loopbackBootstrap(t, a), true, 0); err != nil {
 		t.Fatalf("B StartDHT: %v", err)
 	}
 
-	if err := b.SendMessage(a.PeerID(), make([]byte, maxIncomingMessage)); err != nil {
+	if err := b.SendMessage(a.PeerID(), make([]byte, maxIncomingMessage), 0); err != nil {
 		t.Fatalf("SendMessage en el tope: %v", err)
 	}
 	select {
@@ -54,7 +54,7 @@ func TestIncomingMessageIsBounded(t *testing.T) {
 
 	// Un byte por encima: el emisor puede incluso no ver error (escribe en un buffer que ya
 	// nadie lee), pero el receptor no debe entregar nada.
-	_ = b.SendMessage(a.PeerID(), make([]byte, maxIncomingMessage+1))
+	_ = b.SendMessage(a.PeerID(), make([]byte, maxIncomingMessage+1), 0)
 	select {
 	case n := <-h.got:
 		t.Fatalf("se entregó un mensaje de %d bytes, por encima del tope de %d", n, maxIncomingMessage)

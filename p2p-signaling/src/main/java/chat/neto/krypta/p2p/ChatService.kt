@@ -117,7 +117,7 @@ class ChatService @Inject constructor(
         signaling, scope, diag,
         object : WanSteps {
             override suspend fun inboxLabels() = this@ChatService.inboxLabels()
-            override suspend fun fetchMailbox() = this@ChatService.fetchMailbox()
+            override suspend fun fetchMailbox(budgetMs: Long) = this@ChatService.fetchMailbox(budgetMs)
             override suspend fun logRelayStatus() = this@ChatService.logRelayStatus()
             override suspend fun announceAndFind() = this@ChatService.announceAndFind()
             override suspend fun retryFailed() = this@ChatService.retryFailed()
@@ -255,7 +255,7 @@ class ChatService @Inject constructor(
                     }
                     is SignalingEvent.WakeReceived -> {
                         // El nodo avisa de correo (o el stream de wake reconectó): retirar ya.
-                        fetchMailbox()
+                        fetchMailbox(MAILBOX_BUDGET_MS)
                     }
                     is SignalingEvent.Failure ->
                         logLine("⚠ ${event.cause.message ?: event.cause}")
@@ -408,8 +408,13 @@ class ChatService @Inject constructor(
             // llamadas sin plazo y en este orden, así que un dial colgado dejaba al latido sin
             // llegar nunca a `fetchMailbox()`: la red de seguridad fallaba justo en el escenario
             // para el que existe (medido en vivo el 2 sep 2026).
-            wan.step("DHT (latido)", POLL_CONNECT_BUDGET_MS) { signaling.connectDht(bootstrap) }
-            wan.step("buzón (latido)", POLL_MAILBOX_BUDGET_MS) { fetchMailbox() }
+            //
+            // Los plazos que cuentan son los que se pasan al puente: `wan.step` no puede cortar
+            // una llamada nativa, solo dejar de esperarla cuando vuelve (D-1).
+            wan.step("DHT (latido)", POLL_CONNECT_BUDGET_MS) {
+                signaling.connectDht(bootstrap, bridgeTimeout(POLL_CONNECT_BUDGET_MS))
+            }
+            wan.step("buzón (latido)", POLL_MAILBOX_BUDGET_MS) { fetchMailbox(POLL_MAILBOX_BUDGET_MS) }
         } ?: logLine("latido: sin terminar en ${POLL_BUDGET_MS / 1000}s, se corta")
     }
 
@@ -579,8 +584,22 @@ class ChatService @Inject constructor(
      */
     private val mailboxFetch = Mutex()
 
-    private suspend fun fetchMailbox(): Unit = mailboxFetch.withLock {
-        runCatching { signaling.fetchMailbox(inboxLabels()) }
+    /**
+     * Retira el buzón dentro de [budgetMs], contando lo que se espere al cerrojo: el plazo que
+     * recibe el puente es el que queda, menos [BRIDGE_MARGIN_MS] para que Go vuelva antes de
+     * que venza el plazo de quien llama (D-1 de docs/AUDITORIA-2026-12-14.md). Si otra retirada
+     * se ha comido el plazo esperando, esta no se hace: la otra acaba de retirar.
+     */
+    private suspend fun fetchMailbox(budgetMs: Long) {
+        val deadline = monotonicMs() + bridgeTimeout(budgetMs)
+        mailboxFetch.withLock {
+            val left = deadline - monotonicMs()
+            if (left >= MIN_BRIDGE_TIMEOUT_MS) fetchMailboxLocked(left)
+        }
+    }
+
+    private suspend fun fetchMailboxLocked(timeoutMs: Long) {
+        runCatching { signaling.fetchMailbox(inboxLabels(), timeoutMs) }
             .onSuccess { n ->
                 lastMailboxError = null
                 if (n > 0) logLine("buzón: $n mensaje(s) recogido(s)")
@@ -1201,6 +1220,22 @@ class ChatService @Inject constructor(
         const val POLL_CONNECT_BUDGET_MS = 15_000L
         const val POLL_MAILBOX_BUDGET_MS = 20_000L
         const val POLL_BUDGET_MS = 45_000L
+
+        /**
+         * Cuánto antes que el plazo de Kotlin vence el que se pasa al puente nativo. Un
+         * `withTimeoutOrNull` no corta una llamada JNI (D-1 de docs/AUDITORIA-2026-12-14.md):
+         * el plazo lo hace cumplir Go, y este margen hace que Go devuelva su error antes de que
+         * el paso se dé por vencido.
+         */
+        const val BRIDGE_MARGIN_MS = 1_000L
+
+        /** Por debajo de esto no merece la pena llamar al puente: no da tiempo a nada. */
+        const val MIN_BRIDGE_TIMEOUT_MS = 1_000L
+
+        /** El plazo para el puente de un paso de [budgetMs]. */
+        fun bridgeTimeout(budgetMs: Long): Long = budgetMs - BRIDGE_MARGIN_MS
+
+        private fun monotonicMs(): Long = System.nanoTime() / 1_000_000
         // Reintentos de FALLIDOS por ciclo: suficiente para vaciar una racha corta sin
         // convertir el ciclo en una tormenta de envíos tras una caída larga.
         const val MAX_RETRIES_PER_CYCLE = 10

@@ -66,7 +66,7 @@ func TestRelayMessagingLocal(t *testing.T) {
 	exigirCifradoDeExtremoAExtremo(t, a, b, true)
 	exigirCifradoDeExtremoAExtremo(t, b, a, true)
 
-	if err := a.SendMessage(b.PeerID(), []byte("hola por relay")); err != nil {
+	if err := a.SendMessage(b.PeerID(), []byte("hola por relay"), 0); err != nil {
 		t.Fatalf("SendMessage: %v", err)
 	}
 	select {

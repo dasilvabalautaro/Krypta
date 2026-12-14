@@ -68,8 +68,13 @@ interface ISignalingService {
      * Retira los mensajes pendientes del buzón propio; cada uno se entrega EN EL SITIO al
      * procesador de [setMailboxProcessor] y solo los confirmados se ack'ean (borran) en el
      * nodo — los demás se reentregan en el próximo fetch. Devuelve cuántos se confirmaron.
+     *
+     * [timeoutMs] es el plazo de la llamada entera y lo hace cumplir **la capa que bloquea**
+     * (Go), porque un `withTimeoutOrNull` no corta una llamada nativa (D-1 de
+     * docs/AUDITORIA-2026-12-14.md). Los sobres se procesan hasta el plazo y lo demás se queda
+     * en el nodo. 0 = el plazo por defecto del puente.
      */
-    suspend fun fetchMailbox(labels: String = ""): Int
+    suspend fun fetchMailbox(labels: String = "", timeoutMs: Long = 0): Int
 
     /**
      * Registra el procesador síncrono de los mensajes que llegan por **stream directo**: recibe
@@ -117,8 +122,11 @@ interface ISignalingService {
     /** Persiste el multiaddr del nodo bootstrap para futuras conexiones. */
     suspend fun setBootstrap(addr: String)
 
-    /** Se une a la DHT a través del nodo [bootstrap] (modo client). */
-    suspend fun connectDht(bootstrap: String)
+    /**
+     * Se une a la DHT a través del nodo [bootstrap] (modo client). [timeoutMs] acota la
+     * llamada en la capa que bloquea, como en [fetchMailbox]; 0 = el plazo por defecto.
+     */
+    suspend fun connectDht(bootstrap: String, timeoutMs: Long = 0)
 
     /** Multiaddrs propias de escucha/anunciadas (incluye `/p2p-circuit` si hay reserva de relay). */
     suspend fun selfAddrs(): List<String>

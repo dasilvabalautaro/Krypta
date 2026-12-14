@@ -31,7 +31,7 @@ func TestRendezvousDiscovery(t *testing.T) {
 		t.Fatalf("NewNode A: %v", err)
 	}
 	defer a.Close()
-	if err := a.StartDHT("", true); err != nil {
+	if err := a.StartDHT("", true, 0); err != nil {
 		t.Fatalf("A StartDHT: %v", err)
 	}
 
@@ -42,7 +42,7 @@ func TestRendezvousDiscovery(t *testing.T) {
 		t.Fatalf("NewNode B: %v", err)
 	}
 	defer b.Close()
-	if err := b.StartDHT(boot, true); err != nil {
+	if err := b.StartDHT(boot, true, 0); err != nil {
 		t.Fatalf("B StartDHT: %v", err)
 	}
 
@@ -108,7 +108,7 @@ func TestMessageExchange(t *testing.T) {
 		t.Fatalf("NewNode A: %v", err)
 	}
 	defer a.Close()
-	if err := a.StartDHT("", true); err != nil {
+	if err := a.StartDHT("", true, 0); err != nil {
 		t.Fatalf("A StartDHT: %v", err)
 	}
 	cap := &capture{ch: make(chan string, 1)}
@@ -120,7 +120,7 @@ func TestMessageExchange(t *testing.T) {
 		t.Fatalf("NewNode B: %v", err)
 	}
 	defer b.Close()
-	if err := b.StartDHT(loopbackBootstrap(t, a), true); err != nil {
+	if err := b.StartDHT(loopbackBootstrap(t, a), true, 0); err != nil {
 		t.Fatalf("B StartDHT: %v", err)
 	}
 
@@ -137,7 +137,7 @@ func TestMessageExchange(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 
-	if err := b.SendMessage(a.PeerID(), []byte("hola krypta")); err != nil {
+	if err := b.SendMessage(a.PeerID(), []byte("hola krypta"), 0); err != nil {
 		t.Fatalf("SendMessage: %v", err)
 	}
 

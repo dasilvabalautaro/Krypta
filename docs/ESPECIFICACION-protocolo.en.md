@@ -118,12 +118,16 @@ through the node's **mailbox**. On both, the receiver **stores before acknowledg
 - **Mailbox**: the receiver acks only the envelopes it stored; the rest come back on the next
   fetch. This already held; since 12 Oct 2026 it also holds when storing fails **inside** the
   ratchet transaction (before, that error was treated as "does not open" and the envelope was acked:
-  O-1 of [AUDITORIA-2026-10-12.md](AUDITORIA-2026-10-12.md), Spanish).
+  O-1 of [AUDITORIA-2026-10-12.md](AUDITORIA-2026-10-12.md), Spanish). The fetch has a deadline
+  enforced by the bridge (since 14 Dec 2026, D-1 of
+  [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md), Spanish): it processes envelopes until the
+  deadline minus 2 s, acks **only those** and leaves the rest on the node.
 - **Direct**: `/krypta/msg/1.1.0`. The sender writes the envelope and closes its half; the receiver
   reads it (at most 1 MiB), stores it and answers **one byte**: `0x01` stored (or discarded on
   purpose: unknown or blocked sender), `0x00` not stored. The sender counts the envelope as sent
   **only** on `0x01`; on `0x00`, no answer within 20 s or a dropped stream, it deposits it in the
-  mailbox. The sender offers 1.1.0 and `/krypta/msg/1.0.0` in the same negotiation: with an older
+  mailbox. The whole send (dial, write and ack) also has a 30 s deadline, and the receiver stops
+  reading an envelope after 60 s. The sender offers 1.1.0 and `/krypta/msg/1.0.0` in the same negotiation: with an older
   receiver 1.0.0 is negotiated, which has no ack and counts as sent once written (as before).
 
 Since an envelope can arrive twice (ack lost → also through the mailbox), the receiver **never

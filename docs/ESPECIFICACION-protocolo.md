@@ -115,12 +115,15 @@ el **buzón** del nodo. En las dos, el receptor **guarda antes de confirmar**:
 - **Buzón**: el receptor confirma (ack) solo los sobres que guardó; el resto vuelve en la siguiente
   retirada. Esto ya regía; desde el 12 oct 2026 también cuando el guardado falla **dentro** de la
   transacción del ratchet (antes ese error se trataba como «no abre» y el sobre se confirmaba: O-1
-  de [AUDITORIA-2026-10-12.md](AUDITORIA-2026-10-12.md)).
+  de [AUDITORIA-2026-10-12.md](AUDITORIA-2026-10-12.md)). La retirada tiene un plazo que hace
+  cumplir el puente (desde el 14 dic 2026, D-1 de [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md)):
+  procesa sobres hasta el plazo menos 2 s, confirma **solo esos** y deja el resto en el nodo.
 - **Directo**: `/krypta/msg/1.1.0`. El emisor escribe el sobre y cierra su mitad; el receptor lo
   lee (como mucho 1 MiB), lo guarda y contesta **un byte**: `0x01` guardado (o descartado a
   propósito: remitente desconocido o bloqueado), `0x00` no guardado. El emisor da el sobre por
   enviado **solo** con `0x01`; con `0x00`, sin respuesta en 20 s o con el stream caído, lo deja en
-  el buzón. El emisor ofrece 1.1.0 y `/krypta/msg/1.0.0` en la misma negociación: con un receptor
+  el buzón. El envío entero (dial, escritura y acuse) tiene además un plazo de 30 s, y el receptor
+  deja de leer un sobre a los 60 s. El emisor ofrece 1.1.0 y `/krypta/msg/1.0.0` en la misma negociación: con un receptor
   anterior se negocia 1.0.0, que no tiene acuse y se da por enviado al escribirlo (como antes).
 
 Como un sobre puede llegar dos veces (acuse perdido → también por el buzón), el receptor **no
