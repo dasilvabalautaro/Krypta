@@ -46,7 +46,7 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   protocol v3, uploaded 4 Oct); versionCode 8 (1.7, protocol v4, AAR from `913d8f8`) was built on
   18 Oct and uploaded; versionCode 9 (1.7.1, same code, only the version bumped) was built on 12 Dec and
   accepted by Play the same day; versionCode 10 (1.8, D-1…D-8 + chat polish, AAR from `5037412`)
-  was built on 14 Dec for the fully public release, its 1.7.1 → 1.8 upgrade checked on an emulator.
+  was built on 14 Dec for the fully public release and accepted by Play the same day; its 1.7.1 → 1.8 upgrade checked on an emulator.
   **Open
   blocker**: background delivery fails on phones that freeze processes (TECNO/HiOS; 8 h without a
   WAN cycle on 3–4 Oct; on 18 Oct, with the 12 Oct build, it received only with the app open and
