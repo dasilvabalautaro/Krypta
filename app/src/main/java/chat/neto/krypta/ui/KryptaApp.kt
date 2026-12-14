@@ -74,6 +74,7 @@ fun KryptaApp(
     val bootstrapError by settingsViewModel.bootstrapError.collectAsState()
     val wanStatus by viewModel.wanStatus.collectAsState()
     val diagnostics by settingsViewModel.diagnostics.collectAsState()
+    val wallpaper by settingsViewModel.settings.wallpaper.collectAsState()
 
     // Una llamada en curso (cualquier fase ≠ IDLE) toma toda la pantalla.
     val callState by callViewModel.callState.collectAsState()
@@ -144,6 +145,7 @@ fun KryptaApp(
                 myPeerId = myPeerId,
                 onBack = { current = null },
                 onStartCall = callViewModel::startCall,
+                wallpaper = wallpaper,
             )
         }
         // La Ayuda va antes que Ajustes: abierta desde Ajustes se muestra encima, y "atrás"
@@ -175,6 +177,7 @@ fun KryptaApp(
                 onExportBackup = settingsViewModel::exportBackup,
                 onImportBackup = settingsViewModel::importBackup,
                 onBackupMessageShown = settingsViewModel::clearBackupMessage,
+                settings = settingsViewModel.settings,
             )
         }
         else -> {

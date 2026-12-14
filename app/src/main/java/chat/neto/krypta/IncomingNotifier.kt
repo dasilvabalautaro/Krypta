@@ -53,6 +53,7 @@ class IncomingNotifier @Inject constructor(
     @ApplicationContext private val context: Context,
     private val chat: ChatService,
     private val calls: CallService,
+    private val settings: SettingsStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val main = Handler(Looper.getMainLooper())
@@ -73,7 +74,6 @@ class IncomingNotifier @Inject constructor(
         if (attached) return
         attached = true
         KryptaNotifications.ensureChannels(context)
-        NotificationPrivacy.init(context)
         main.post {
             ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {
@@ -106,7 +106,7 @@ class IncomingNotifier @Inject constructor(
         // Solo se calla si tienes ESA conversación delante; con la app abierta en la lista,
         // en ajustes o en otro chat sí avisa (heads-up), como cualquier mensajería.
         if (uiVisible && visibleConversationId == contact.id) return
-        val content = NotificationPrivacy.current(context)
+        val content = settings.effectiveNotificationContent()
         // Si el texto no se va a enseñar, ni se descifra para el aviso.
         val text = if (content != NotificationContent.NAME_AND_MESSAGE) "" else
             runCatching { chat.notificationText(contact, message) }.getOrDefault("Mensaje nuevo")
@@ -127,7 +127,7 @@ class IncomingNotifier @Inject constructor(
             runCatching { KryptaForegroundService.start(context) }
             startRinging()
             KryptaNotifications.notifyIncomingCall(
-                context, state.contact?.displayName ?: "Contacto", NotificationPrivacy.current(context),
+                context, state.contact?.displayName ?: "Contacto", settings.effectiveNotificationContent(),
             )
         } else {
             stopRinging()

@@ -71,7 +71,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import chat.neto.krypta.ChatWallpaperPreference
+import chat.neto.krypta.ChatWallpaper
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -120,6 +120,7 @@ internal fun ChatScreen(
     myPeerId: String,
     onBack: () -> Unit,
     onStartCall: (Contact) -> Unit,
+    wallpaper: ChatWallpaper,
 ) {
     // `remember`: viewModel.messages(contact) construye un Flow NUEVO en cada llamada, y
     // collectAsState está keyed por la instancia — sin esto, cada recomposición (escribir en el
@@ -483,7 +484,6 @@ internal fun ChatScreen(
             }
             // El fondo elegido en Ajustes va detrás de la lista, fijo: los mensajes se desplazan
             // por encima (ver ChatWallpaperLayer).
-            val wallpaper by ChatWallpaperPreference.wallpaper.collectAsState()
             Box(Modifier.weight(1f)) {
                 ChatWallpaperLayer(wallpaper, Modifier.matchParentSize())
                 LazyColumn(

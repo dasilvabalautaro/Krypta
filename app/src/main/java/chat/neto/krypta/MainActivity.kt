@@ -20,9 +20,12 @@ import androidx.compose.runtime.setValue
 import chat.neto.krypta.ui.KryptaApp
 import chat.neto.krypta.ui.theme.KryptaTheme
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject lateinit var settings: SettingsStore
 
     private val askNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* opcional */ }
@@ -46,10 +49,6 @@ class MainActivity : ComponentActivity() {
         // Bloqueo de acceso: cargar la preferencia y armar el observador de visibilidad
         // antes de componer, para que un arranque en frío ya nazca bloqueado.
         AppLock.init(applicationContext)
-        // Preferencia de tema (claro/oscuro/sistema); por defecto sigue al sistema.
-        ThemePreference.init(applicationContext)
-        ChatWallpaperPreference.init(applicationContext)
-        NotificationPrivacy.init(applicationContext)
         openContactId = intent.getStringExtra(KryptaNotifications.EXTRA_OPEN_CONTACT)
         // Android 13+ exige permiso en tiempo de ejecución para notificar mensajes nuevos.
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -74,7 +73,8 @@ class MainActivity : ComponentActivity() {
         // El servicio mantiene el nodo (y las notificaciones) vivos al cerrar la UI.
         KryptaForegroundService.start(this)
         setContent {
-            val themeMode by ThemePreference.mode.collectAsState()
+            // Tema elegido (claro/oscuro/sistema); por defecto sigue al sistema.
+            val themeMode by settings.themeMode.collectAsState()
             KryptaTheme(darkTheme = ThemePreference.resolveDark(themeMode, isSystemInDarkTheme())) {
                 KryptaApp(
                     openContactId = openContactId,

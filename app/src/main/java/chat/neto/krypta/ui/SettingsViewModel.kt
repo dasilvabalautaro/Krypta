@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import chat.neto.krypta.p2p.BootstrapResult
 import chat.neto.krypta.p2p.ChatService
+import chat.neto.krypta.SettingsStore
 
 /**
  * **Ajustes**: identidad, nodos, red local, copia de seguridad y diagnóstico. Se separó de
@@ -24,6 +25,8 @@ class SettingsViewModel @Inject constructor(
     private val chat: ChatService,
     private val backup: chat.neto.krypta.p2p.BackupManager,
     @ApplicationContext private val context: Context,
+    /** Preferencias locales de la UI (tema, fondo, avisos); la pantalla las lee y cambia aquí. */
+    val settings: SettingsStore,
 ) : ViewModel() {
 
     private val _myPeerId = MutableStateFlow("")

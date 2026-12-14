@@ -1,9 +1,5 @@
 package chat.neto.krypta
 
-import android.content.Context
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-
 /** Qué enseña un aviso de mensaje o de llamada. De más a menos revelador. */
 enum class NotificationContent { NAME_AND_MESSAGE, NAME_ONLY, NOTHING }
 
@@ -14,40 +10,11 @@ enum class NotificationContent { NAME_AND_MESSAGE, NAME_ONLY, NOTHING }
  * "asistentes"), queda en el historial de notificaciones si está activado y se ve en la cortina
  * aunque el bloqueo de la app esté puesto (O-4 de docs/AUDITORIA-2026-10-12.md).
  *
- * Mismo patrón que [ThemePreference]: estado en el proceso, preferencia en `krypta_settings`.
+ * Aquí quedan las decisiones puras; el valor elegido y su persistencia viven en [SettingsStore].
  * Por defecto [NotificationContent.NAME_AND_MESSAGE], que es el comportamiento de siempre y el de
  * cualquier mensajería; quien quiera menos lo elige en Ajustes.
  */
 object NotificationPrivacy {
-
-    private const val KEY_CONTENT = "notification_content"
-
-    private val _content = MutableStateFlow(NotificationContent.NAME_AND_MESSAGE)
-    val content: StateFlow<NotificationContent> = _content
-
-    @Volatile
-    private var initialized = false
-
-    private fun settings(context: Context) =
-        context.getSharedPreferences("krypta_settings", Context.MODE_PRIVATE)
-
-    /** Carga la preferencia guardada. Idempotente y sin hilo exigido. */
-    fun init(context: Context) {
-        if (initialized) return
-        initialized = true
-        _content.value = read(settings(context).getString(KEY_CONTENT, null))
-    }
-
-    fun setContent(context: Context, value: NotificationContent) {
-        settings(context).edit().putString(KEY_CONTENT, value.name).apply()
-        _content.value = value
-    }
-
-    /** Lo que se muestra de verdad ahora mismo, con el bloqueo de la app tenido en cuenta. */
-    fun current(context: Context): NotificationContent {
-        init(context)
-        return effective(_content.value, AppLock.isEnabled(context))
-    }
 
     /** Tolera un valor ausente o corrupto cayendo al de siempre. */
     internal fun read(stored: String?): NotificationContent =

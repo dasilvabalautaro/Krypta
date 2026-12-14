@@ -76,7 +76,7 @@ object AppLock {
 
     /**
      * ¿Está activado? Vale también en un proceso que no ha pasado por [init] —uno revivido por el
-     * latido, donde no hay Activity— leyendo la preferencia. Lo usa [NotificationPrivacy].
+     * latido, donde no hay Activity— leyendo la preferencia. Lo usa [SettingsStore].
      */
     fun isEnabled(context: Context): Boolean =
         if (initialized) _enabled.value else settings(context).getBoolean(KEY_ENABLED, false)

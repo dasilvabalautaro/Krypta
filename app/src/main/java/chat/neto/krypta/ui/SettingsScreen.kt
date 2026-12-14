@@ -64,8 +64,7 @@ import chat.neto.krypta.KryptaNotifications
 import chat.neto.krypta.NotificationContent
 import chat.neto.krypta.NotificationPrivacy
 import chat.neto.krypta.ThemeMode
-import chat.neto.krypta.ThemePreference
-import chat.neto.krypta.ChatWallpaperPreference
+import chat.neto.krypta.SettingsStore
 import chat.neto.krypta.p2p.WanStatus
 
 /**
@@ -92,6 +91,7 @@ fun SettingsScreen(
     onExportBackup: (passphrase: String, uri: Uri) -> Unit,
     onImportBackup: (passphrase: String, uri: Uri) -> Unit,
     onBackupMessageShown: () -> Unit,
+    settings: SettingsStore,
 ) {
     val context = LocalContext.current
     var bootstrapDraft by remember(bootstrap) { mutableStateOf(bootstrap) }
@@ -331,7 +331,7 @@ fun SettingsScreen(
             }
 
             SettingsCard("Contenido de los avisos") {
-                val chosen by NotificationPrivacy.content.collectAsState()
+                val chosen by settings.notificationContent.collectAsState()
                 val lockOn by AppLock.enabled.collectAsState()
                 Text(
                     "Lo que muestra un aviso sale de Krypta: se ve en la pantalla de bloqueo y lo " +
@@ -348,7 +348,7 @@ fun SettingsScreen(
                     options.forEachIndexed { index, (value, label) ->
                         SegmentedButton(
                             selected = chosen == value,
-                            onClick = { NotificationPrivacy.setContent(context, value) },
+                            onClick = { settings.setNotificationContent(value) },
                             shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
                         ) {
                             Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -377,7 +377,7 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                val themeMode by ThemePreference.mode.collectAsState()
+                val themeMode by settings.themeMode.collectAsState()
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 12.dp)) {
                     val options = listOf(
                         ThemeMode.SYSTEM to "Sistema",
@@ -387,7 +387,7 @@ fun SettingsScreen(
                     options.forEachIndexed { index, (value, label) ->
                         SegmentedButton(
                             selected = themeMode == value,
-                            onClick = { ThemePreference.setMode(context, value) },
+                            onClick = { settings.setThemeMode(value) },
                             shape = SegmentedButtonDefaults.itemShape(
                                 index = index,
                                 count = options.size,
@@ -402,10 +402,10 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(top = 20.dp, bottom = 8.dp),
                 )
-                val wallpaper by ChatWallpaperPreference.wallpaper.collectAsState()
+                val wallpaper by settings.wallpaper.collectAsState()
                 ChatWallpaperPicker(
                     selected = wallpaper,
-                    onSelect = { ChatWallpaperPreference.set(context, it) },
+                    onSelect = { settings.setWallpaper(it) },
                 )
             }
 
@@ -466,7 +466,7 @@ fun SettingsScreen(
                         KryptaNotifications.notifyMessage(
                             context, "diag-test", "Prueba de aviso",
                             "Si ves esto con sonido y banner, ¡listo!",
-                            content = NotificationPrivacy.current(context),
+                            content = settings.effectiveNotificationContent(),
                         )
                     }
                     SettingsActionButton(
