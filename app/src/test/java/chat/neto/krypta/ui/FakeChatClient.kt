@@ -10,7 +10,6 @@ import chat.neto.krypta.p2p.ChatService
 import chat.neto.krypta.p2p.WanStatus
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import java.util.Collections
 
@@ -43,9 +42,19 @@ class FakeChatClient : ChatClient {
     var retryError: Throwable? = null
     var blockError: Throwable? = null
 
+    // Ajustes de red (SettingsViewModel).
+    var bootstrapAddr: String? = null
+    var bootstrapResult: BootstrapResult = BootstrapResult.OK
+    var setBootstrapError: Throwable? = null
+    val bootstrapsSet: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    @Volatile var lan = false
+    var setLanError: Throwable? = null
+    val diagnoses: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    @Volatile var latencyProbes = 0
+
     override val onlinePeers = MutableStateFlow<Set<String>>(emptySet())
     override val wanStatus = MutableStateFlow(WanStatus.DISABLED)
-    override val log: StateFlow<List<String>> = MutableStateFlow(emptyList())
+    override val log = MutableStateFlow<List<String>>(emptyList())
 
     override suspend fun start() {}
 
@@ -136,17 +145,24 @@ class FakeChatClient : ChatClient {
 
     override suspend fun deleteContact(contact: Contact) { actions += "delete:${contact.id}" }
 
-    override suspend fun bootstrap(): String? = null
+    override suspend fun bootstrap(): String? = bootstrapAddr
 
-    override suspend fun setBootstrap(addr: String): BootstrapResult = BootstrapResult.OK
+    override suspend fun setBootstrap(addr: String): BootstrapResult {
+        setBootstrapError?.let { throw it }
+        bootstrapsSet += addr
+        return bootstrapResult
+    }
 
-    override suspend fun lanDiscovery(): Boolean = false
+    override suspend fun lanDiscovery(): Boolean = lan
 
-    override suspend fun setLanDiscovery(enabled: Boolean) {}
+    override suspend fun setLanDiscovery(enabled: Boolean) {
+        setLanError?.let { throw it }
+        lan = enabled
+    }
 
-    override fun diagnose(msg: String) {}
+    override fun diagnose(msg: String) { diagnoses += msg }
 
-    override suspend fun latencyProbe(count: Int, intervalMs: Int) {}
+    override suspend fun latencyProbe(count: Int, intervalMs: Int) { latencyProbes++ }
 
     companion object {
         /** Remitente de los mensajes propios (cualquier id que no sea el del contacto). */

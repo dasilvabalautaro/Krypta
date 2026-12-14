@@ -6,6 +6,8 @@ import chat.neto.krypta.core.Kem
 import chat.neto.krypta.core.KeyExchange
 import chat.neto.krypta.core.MessageCipher
 import chat.neto.krypta.p2p.AesGcmMessageCipher
+import chat.neto.krypta.p2p.BackupClient
+import chat.neto.krypta.p2p.BackupManager
 import chat.neto.krypta.p2p.ChatClient
 import chat.neto.krypta.p2p.ChatService
 import chat.neto.krypta.nativebridge.BridgeCurve25519
@@ -28,6 +30,10 @@ abstract class SignalingModule {
     // doble (A-13). Es el mismo @Singleton: no hay una segunda instancia.
     @Binds
     abstract fun bindChatClient(impl: ChatService): ChatClient
+
+    // Ídem para el respaldo: SettingsViewModel ve BackupManager por su interfaz.
+    @Binds
+    abstract fun bindBackupClient(impl: BackupManager): BackupClient
 
     @Binds
     abstract fun bindMessageCipher(impl: AesGcmMessageCipher): MessageCipher

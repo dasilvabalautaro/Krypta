@@ -1,33 +1,48 @@
 package chat.neto.krypta.ui
 
-import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import chat.neto.krypta.p2p.BackupClient
 import chat.neto.krypta.p2p.BootstrapResult
 import chat.neto.krypta.p2p.ChatClient
+import chat.neto.krypta.p2p.IdentityBackup
 import chat.neto.krypta.SettingsStore
 
 /**
  * **Ajustes**: identidad, nodos, red local, copia de seguridad y diagnóstico. Se separó de
  * `ChatViewModel` el 12 oct 2026 (§5 de docs/AUDITORIA-2026-10-12.md): aquel servía a todas las
  * pantallas a la vez.
+ *
+ * No recibe `Context`: el archivo de la copia va por [BackupDocuments] y el respaldo por
+ * [BackupClient], para que se pueda probar en la JVM (A-13 de docs/AUDITORIA-2026-09-07.md).
  */
 @HiltViewModel
-class SettingsViewModel @Inject constructor(
+class SettingsViewModel internal constructor(
     private val chat: ChatClient,
-    private val backup: chat.neto.krypta.p2p.BackupManager,
-    @ApplicationContext private val context: Context,
+    private val backup: BackupClient,
+    private val documents: BackupDocuments,
     /** Preferencias locales de la UI (tema, fondo, avisos); la pantalla las lee y cambia aquí. */
     val settings: SettingsStore,
+    /** Donde va el trabajo que bloquea; los tests pasan uno que corre en el sitio. */
+    private val io: CoroutineDispatcher,
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        chat: ChatClient,
+        backup: BackupClient,
+        documents: BackupDocuments,
+        settings: SettingsStore,
+    ) : this(chat, backup, documents, settings, Dispatchers.IO)
 
     private val _myPeerId = MutableStateFlow("")
 
@@ -62,12 +77,14 @@ class SettingsViewModel @Inject constructor(
     /** Guarda el nodo bootstrap WAN y arranca el descubrimiento por rendezvous. */
     fun setBootstrap(addr: String) {
         viewModelScope.launch {
+            // Un fallo al guardar no es «guardado»: el campo sigue mostrando el nodo de antes.
             when (runCatching { chat.setBootstrap(addr) }.getOrNull()) {
                 BootstrapResult.INVALID ->
                     _bootstrapError.value =
                         "Multiaddr inválido (uno por línea). " +
                             "Ej: /ip4/216.128.169.83/tcp/4001/p2p/<PeerID>"
-                else -> {
+                null -> _bootstrapError.value = "No se pudo guardar el nodo"
+                BootstrapResult.OK, BootstrapResult.CLEARED -> {
                     _bootstrapError.value = null
                     _bootstrap.value = addr.trim()
                 }
@@ -80,7 +97,7 @@ class SettingsViewModel @Inject constructor(
      * RTT al nodo; ambos salen por el panel de diagnóstico.
      */
     fun probeCallLatency() {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(io) {
             runCatching { chat.diagnose("🎙 ${AudioCodecs.summary()}") }
             runCatching { chat.latencyProbe() }
         }
@@ -101,12 +118,17 @@ class SettingsViewModel @Inject constructor(
     val restoredPeerId: StateFlow<String?> = _restoredPeerId.asStateFlow()
 
     /** Cifra identidad + contactos con [passphrase] y lo escribe en [uri] (SAF). */
-    fun exportBackup(passphrase: String, uri: android.net.Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
+    fun exportBackup(passphrase: String, uri: Uri) =
+        exportBackupTo(passphrase) { documents.write(uri, it) }
+
+    /**
+     * [exportBackup] con el destino como función: un `Uri` no se construye en la JVM, así que
+     * los tests entran por aquí.
+     */
+    internal fun exportBackupTo(passphrase: String, write: suspend (ByteArray) -> Unit) {
+        viewModelScope.launch(io) {
             runCatching {
-                val blob = backup.export(passphrase.toCharArray())
-                context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(blob) }
-                    ?: error("no se pudo abrir el destino")
+                write(backup.export(passphrase.toCharArray()))
             }.onSuccess {
                 _backupMessage.value = "Copia de identidad exportada ✓"
             }.onFailure {
@@ -116,18 +138,25 @@ class SettingsViewModel @Inject constructor(
     }
 
     /** Lee [uri], descifra con [passphrase] y restaura identidad + contactos. */
-    fun importBackup(passphrase: String, uri: android.net.Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
+    fun importBackup(passphrase: String, uri: Uri) =
+        importBackupFrom(passphrase) { limit -> documents.read(uri, limit) }
+
+    /**
+     * [importBackup] con el origen como función, que recibe cuántos bytes leer como mucho. Por
+     * aquí entran los tests (ver [exportBackupTo]).
+     */
+    internal fun importBackupFrom(passphrase: String, read: suspend (limit: Int) -> ByteArray) {
+        viewModelScope.launch(io) {
             runCatching {
-                val blob = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: error("no se pudo leer el archivo")
-                require(blob.size <= 1_000_000) { "demasiado grande para ser un respaldo" }
+                // Un byte de más basta para saber que no es un respaldo, sin leerlo entero.
+                val blob = read(MAX_BACKUP_BYTES + 1)
+                require(blob.size <= MAX_BACKUP_BYTES) { "demasiado grande para ser un respaldo" }
                 backup.import(passphrase.toCharArray(), blob)
             }.onSuccess { result ->
                 _restoredPeerId.value = result.peerId
             }.onFailure {
                 _backupMessage.value =
-                    if (it is chat.neto.krypta.p2p.IdentityBackup.InvalidBackup) {
+                    if (it is IdentityBackup.InvalidBackup) {
                         "Passphrase incorrecta o archivo no válido"
                     } else {
                         "No se pudo importar la copia"
@@ -137,10 +166,15 @@ class SettingsViewModel @Inject constructor(
     }
 
     init {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(io) {
             _myPeerId.value = chat.myPeerId()
             _bootstrap.value = chat.bootstrap().orEmpty()
             _lanDiscovery.value = chat.lanDiscovery()
         }
+    }
+
+    internal companion object {
+        /** Tope de un `.krbk`: identidad + contactos caben de sobra; más es otro archivo. */
+        const val MAX_BACKUP_BYTES = 1_000_000
     }
 }

@@ -17,11 +17,9 @@ import javax.inject.Singleton
 class BackupManager @Inject constructor(
     private val node: Libp2pNode,
     private val contacts: ContactRepository,
-) {
+) : BackupClient {
 
-    class ImportResult(val peerId: String, val contactCount: Int)
-
-    suspend fun export(passphrase: CharArray): ByteArray {
+    override suspend fun export(passphrase: CharArray): ByteArray {
         val all = contacts.observeAll().first()
         return IdentityBackup.encode(
             passphrase,
@@ -40,7 +38,7 @@ class BackupManager @Inject constructor(
      * de la identidad **importada** (no de la aún en uso), para que ya quede correcto
      * cuando el proceso reinicie con ella.
      */
-    suspend fun import(passphrase: CharArray, blob: ByteArray): ImportResult {
+    override suspend fun import(passphrase: CharArray, blob: ByteArray): BackupClient.ImportResult {
         val data = IdentityBackup.decode(passphrase, blob)
         val peerId = node.importIdentityBytes(data.identity)
         for (c in data.contacts) {
@@ -58,6 +56,6 @@ class BackupManager @Inject constructor(
                 ),
             )
         }
-        return ImportResult(peerId, data.contacts.size)
+        return BackupClient.ImportResult(peerId, data.contacts.size)
     }
 }

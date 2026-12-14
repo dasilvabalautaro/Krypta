@@ -90,8 +90,12 @@ desacoplados y testeables.
   `ChatService` (vive en `:p2p-signaling` porque habla con sus tipos; Hilt la enlaza al mismo
   singleton). Desde el 14 dic 2026 no recibe `Context`: los avisos van por `ConversationAlerts`
   (la implementa `IncomingNotifier`) y lo que elige el usuario por `PickedContent`. Así se prueba
-  en la JVM (`ChatViewModelTest`, con `FakeChatClient`; A-13). `SettingsViewModel` también
-  depende de `ChatClient`.
+  en la JVM (`ChatViewModelTest`, con `FakeChatClient`; A-13).
+- `SettingsViewModel` sobre `ChatClient`, **`BackupClient`** (la interfaz de `BackupManager`, en
+  `:p2p-signaling`) y **`BackupDocuments`** (leer y escribir el `.krbk` que se elige con SAF; lee
+  como mucho un byte más del tope de 1 MB). Tampoco recibe `Context`, y el dispatcher de IO le
+  llega por el constructor interno: `SettingsViewModelTest` corre todo en el sitio. Un fallo al
+  guardar el nodo bootstrap sale como error; hasta el 14 dic 2026 el campo lo daba por guardado.
 - `KryptaForegroundService` — **servicio en primer plano real** (Fase 5): `startForeground`
   (tipo **`specialUse`**, `START_STICKY`) y arranca `ChatService.start()` (idempotente).
   Mantiene vivos el nodo y el stream de wake; **ya no postea avisos** — eso es de
@@ -1019,6 +1023,6 @@ orden:
    directa (DCUtR) y cuánto en relay. Bloqueado por hardware.
 4. **Más operadores de nodo**: hoy son dos VPS del mismo operador
    ([PLAN-privacidad-y-confianza.md](PLAN-privacidad-y-confianza.md) §4.5).
-5. **Tests de los ViewModels**: `ChatViewModel` ya los tiene (14 dic 2026, sobre la interfaz
-   `ChatClient`). Faltan `SettingsViewModel` (`BackupManager` es concreto) y `CallViewModel`
-   (`CallService` y el motor de vídeo son concretos).
+5. **Tests de los ViewModels**: `ChatViewModel` y `SettingsViewModel` ya los tienen (14 dic 2026,
+   sobre las interfaces `ChatClient` y `BackupClient`). Falta `CallViewModel` (`CallService` y el
+   motor de vídeo son concretos).
