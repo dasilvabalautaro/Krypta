@@ -39,7 +39,8 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   envelopes inside it; attachments encrypted (`FileVault`); `secure_delete` on every connection.
 - **Product**: text, photos, chunked files (≤ 8 MB), voice notes, animated GIF/stickers, replies,
   copy, voice and video calls, safety number + QR, block, clear/delete chat, `.krbk` backup, app
-  lock, notification-content setting, light/dark theme, in-app help, `FLAG_SECURE` on the chat.
+  lock, notification-content setting, light/dark theme, chat wallpapers (5, code-drawn; default
+  Krypta), in-app help, `FLAG_SECURE` on the chat.
 - **Infra**: two VPS run by **4000MSNM S.R.L.** (São Paulo primary, Dallas backup), see Operations.
 - **Status**: Google approved the move to production on 18 Oct 2026. Play has versionCode 7 (1.6,
   protocol v3, uploaded 4 Oct); versionCode 8 (1.7, protocol v4, AAR from `913d8f8`) was built on

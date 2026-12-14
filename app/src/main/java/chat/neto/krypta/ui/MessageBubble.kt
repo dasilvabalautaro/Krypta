@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -73,9 +74,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.Popup
 import chat.neto.krypta.core.model.MessageStatus
+import chat.neto.krypta.ui.theme.LocalChatColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 // La burbuja de un mensaje y lo que va dentro (cita, archivo, nota de voz, estado). Se separó de
@@ -113,10 +116,11 @@ internal fun MessageBubble(
     // gris neutro) en ambos temas — el contraste que necesita quien tiene baja visión para
     // distinguir de un vistazo quién escribió cada mensaje. Con `primaryContainer` (menta muy
     // claro) y la recibida (gris muy claro) tenían casi la misma luminosidad en tema claro.
+    val chatColors = LocalChatColors.current
     val (bg, onBg) = when {
         failed -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
         message.mine -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
-        else -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurface
+        else -> chatColors.incomingBubble to chatColors.onIncomingBubble
     }
     // Destello al saltar aquí desde una cita: el color se mezcla con el terciario y vuelve
     // solo. Sin él, tras el scroll no se sabe cuál de los mensajes a la vista era el citado.
@@ -124,11 +128,21 @@ internal fun MessageBubble(
         if (highlighted) lerp(bg, MaterialTheme.colorScheme.tertiary, 0.35f) else bg,
         label = "bubble-highlight",
     )
-    // Esquina "cola" (menos redondeada) hacia el lado del emisor; en un grupo de mensajes
-    // consecutivos solo el primero abre la esquina superior de ese lado. El radio **no es
-    // fijo**: crece con la altura de la burbuja (ver [BubbleShape]).
-    val shape = remember(message.mine, first) { BubbleShape(mine = message.mine, first = first) }
-    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    // Todas las burbujas tienen la **misma** silueta: esquinas redondeadas y, abajo del lado
+    // del emisor, la cola en triángulo del icono de la app (ver [BubbleShape]). No depende de
+    // la posición en un grupo: antes la esquina superior cambiaba según el mensaje fuera el
+    // primero o no, y dos burbujas seguidas salían con formas distintas.
+    val shape = remember(message.mine) { BubbleShape(mine = message.mine) }
+    // Foto y GIF van "a sangre": la imagen llena la burbuja con un marco fino y la hora va
+    // encima de ella. Con el relleno de texto (12/8 dp) la foto quedaba como un recuadro
+    // dentro de otro, con esquinas que no seguían las de la burbuja.
+    val imageBitmap = remember(message.id) { message.image?.let { ImageCodec.decode(it) } }
+    val media = imageBitmap != null ||
+        (message.file?.localPath != null && message.file.mime in ANIMATED_IMAGE_MIMES)
+    val mediaShape = remember(message.mine, message.quoted != null) {
+        MediaShape(mine = message.mine, belowQuote = message.quoted != null)
+    }
+    val borderColor = chatColors.incomingBorder
 
     // BoxWithConstraints para conocer el ancho disponible de la fila: la burbuja se topa a
     // una fracción de él (ver BUBBLE_MAX_WIDTH_RATIO). Sin tope, la **silueta la decidía el
@@ -198,9 +212,9 @@ internal fun MessageBubble(
                 }
                 .clip(shape)
                 .background(bubbleBg)
-                // Las burbujas recibidas son un gris neutro cercano al fondo; un borde fino
-                // les da un segundo nivel de contraste con la pantalla (mismo criterio que
-                // las tarjetas de Ajustes). Se pinta a mano —y no con `Modifier.border`—
+                // Las burbujas recibidas llevan un borde fino: es lo que les da el contraste
+                // con el fondo (3:1 en oscuro; ver [ChatColors]), que el relleno solo no puede
+                // dar sin dejar de ser oscuro. Se pinta a mano —y no con `Modifier.border`—
                 // por lo mismo que la sombra: el grosor sale del tamaño real.
                 .then(
                     if (!message.mine && !failed) {
@@ -231,43 +245,120 @@ internal fun MessageBubble(
                         menuOpen = true
                     },
                 )
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                // La cola ocupa los últimos BUBBLE_TAIL_HEIGHT de la caja: el contenido acaba
+                // encima de ella, donde termina el cuerpo de la burbuja.
+                .then(
+                    if (media) {
+                        Modifier.padding(
+                            start = MEDIA_INSET, end = MEDIA_INSET, top = MEDIA_INSET,
+                            bottom = MEDIA_INSET + BUBBLE_TAIL_HEIGHT,
+                        )
+                    } else {
+                        Modifier.padding(
+                            start = 12.dp, end = 12.dp, top = 8.dp,
+                            bottom = 8.dp + BUBBLE_TAIL_HEIGHT,
+                        )
+                    },
+                )
         ) {
             CompositionLocalProvider(LocalContentColor provides onBg) {
                 message.quoted?.let { quoted ->
                     QuotedPreview(
                         quoted = quoted,
                         onBg = onBg,
-                        modifier = Modifier.padding(bottom = 4.dp),
+                        modifier = if (media) {
+                            // En una burbuja de foto el marco es de 4 dp: la cita recupera
+                            // aquí el aire que tiene en una de texto.
+                            Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 6.dp)
+                        } else Modifier.padding(bottom = 4.dp),
                         onClick = if (quoted.available) {
                             { onQuoteClick(quoted.id) }
                         } else null,
                     )
                 }
-                when {
-                    message.image != null -> {
-                        val bmp = remember(message.id) { ImageCodec.decode(message.image) }
-                        if (bmp != null) {
-                            Image(
-                                bitmap = bmp,
-                                contentDescription = "Imagen",
-                                modifier = Modifier
-                                    .heightIn(max = 240.dp)
-                                    .clip(RoundedCornerShape(8.dp)),
+                // Hora + estado. En foto/GIF se pinta sobre la imagen (pastilla oscura con texto
+                // blanco, legible sobre cualquier foto); en el resto, como pie de la burbuja.
+                val footer: @Composable (overlay: Boolean) -> Unit = { overlay ->
+                    val tint = if (overlay) Color.White else onBg
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = if (overlay) {
+                            Modifier
+                                .padding(6.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        } else Modifier,
+                    ) {
+                        if (message.timestamp > 0) {
+                            Text(
+                                bubbleTime(message.timestamp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tint.copy(alpha = if (overlay) 0.95f else 0.75f),
                             )
-                        } else {
-                            Text("📷 [imagen no disponible]", color = onBg)
+                        }
+                        if (message.mine) {
+                            // Sobre el fondo `primary` de la burbuja propia: "leído" opaco
+                            // (máximo contraste posible ahí) y el resto al 60%, para que
+                            // ✓✓ leído siga distinguiéndose de ✓✓ entregado.
+                            MessageStatusIcon(
+                                message.status,
+                                modifier = Modifier.padding(start = 3.dp),
+                                mutedTint = tint.copy(alpha = if (overlay) 0.75f else 0.6f),
+                                readTint = tint,
+                            )
                         }
                     }
+                }
+                val mediaOverlay = media && !failed
+                // La nota de voz lleva la hora en su propia línea de duración (ver [AudioNote]).
+                val audio = message.image == null && message.file?.localPath != null &&
+                    message.file.mime.startsWith("audio/")
+                when {
+                    message.image != null -> {
+                        if (imageBitmap != null) {
+                            Box {
+                                Image(
+                                    bitmap = imageBitmap,
+                                    contentDescription = "Imagen",
+                                    modifier = Modifier
+                                        .heightIn(max = 260.dp)
+                                        .clip(mediaShape),
+                                )
+                                if (mediaOverlay) {
+                                    Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomEnd) {
+                                        footer(true)
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(
+                                "📷 [imagen no disponible]",
+                                color = onBg,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    message.file != null && media && message.file.localPath != null ->
+                        Box {
+                            AnimatedImage(message.file.localPath, shape = mediaShape) {
+                                Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                                    FileAttachment(message.file)
+                                }
+                            }
+                            if (mediaOverlay) {
+                                Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomEnd) {
+                                    footer(true)
+                                }
+                            }
+                        }
                     message.file != null ->
                         // Con copia en disco: un audio se reproduce en la burbuja (nota de voz)
                         // y un GIF/WebP se anima. Sin copia local (o mime que no sea de esos)
                         // cae a la burbuja de archivo genérica; AnimatedImage también cae ahí
                         // si el archivo ya no se puede decodificar.
                         if (message.file.localPath != null && message.file.mime.startsWith("audio/")) {
-                            AudioNote(message.file)
-                        } else if (message.file.localPath != null && message.file.mime in ANIMATED_IMAGE_MIMES) {
-                            AnimatedImage(message.file.localPath) { FileAttachment(message.file) }
+                            AudioNote(message.file) { if (!failed) footer(false) }
                         } else {
                             FileAttachment(message.file)
                         }
@@ -279,31 +370,10 @@ internal fun MessageBubble(
                         "No enviado · toca para reintentar",
                         style = MaterialTheme.typography.labelSmall,
                         color = onBg,
+                        modifier = if (media) Modifier.padding(horizontal = 8.dp, vertical = 4.dp) else Modifier,
                     )
-                } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.align(Alignment.End).padding(top = 2.dp),
-                    ) {
-                        if (message.timestamp > 0) {
-                            Text(
-                                bubbleTime(message.timestamp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = onBg.copy(alpha = 0.75f),
-                            )
-                        }
-                        if (message.mine) {
-                            // Sobre el fondo `primary` de la burbuja propia: "leído" opaco
-                            // (máximo contraste posible ahí) y el resto al 60%, para que
-                            // ✓✓ leído siga distinguiéndose de ✓✓ entregado.
-                            MessageStatusIcon(
-                                message.status,
-                                modifier = Modifier.padding(start = 3.dp),
-                                mutedTint = onBg.copy(alpha = 0.6f),
-                                readTint = onBg,
-                            )
-                        }
-                    }
+                } else if (!mediaOverlay && !audio) {
+                    Box(Modifier.align(Alignment.End).padding(top = 2.dp)) { footer(false) }
                 }
             }
         }
@@ -464,18 +534,30 @@ private fun FileAttachment(file: FileInfo) {
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            KryptaAttachIcon,
-            contentDescription = null,
-            modifier = Modifier.size(24.dp),
-            tint = LocalContentColor.current,
-        )
-        Column(Modifier.padding(start = 8.dp)) {
+        // Todo en el color de contenido de la burbuja (y sus transparencias): antes el
+        // tamaño iba en `onSurfaceVariant`, un gris pensado para la superficie que casi no
+        // se leía sobre el `primary` de la burbuja propia.
+        val content = LocalContentColor.current
+        Box(
+            Modifier
+                .size(ATTACHMENT_BADGE)
+                .clip(CircleShape)
+                .background(content.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                KryptaAttachIcon,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+                tint = content,
+            )
+        }
+        Column(Modifier.padding(start = 10.dp)) {
             Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 humanSize(file.size) + if (openable) " · toca para abrir" else "",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = content.copy(alpha = 0.75f),
             )
         }
     }
@@ -486,7 +568,7 @@ private fun FileAttachment(file: FileInfo) {
  * con un MediaPlayer propio de la burbuja (se libera al salir de pantalla).
  */
 @Composable
-private fun AudioNote(file: FileInfo) {
+private fun AudioNote(file: FileInfo, footer: @Composable () -> Unit) {
     val path = file.localPath!!
     var playing by remember(path) { mutableStateOf(false) }
     var progress by remember(path) { mutableFloatStateOf(0f) }
@@ -508,8 +590,17 @@ private fun AudioNote(file: FileInfo) {
         }
     }
 
+    // Mismo criterio que el adjunto: botón en círculo y todo en el color de contenido de la
+    // burbuja. La barra usaba el `primary` por defecto, que es justo el fondo de la burbuja
+    // propia: en los audios enviados el progreso era invisible.
+    val content = LocalContentColor.current
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
-        IconButton(onClick = {
+        IconButton(
+            modifier = Modifier
+                .size(ATTACHMENT_BADGE)
+                .clip(CircleShape)
+                .background(content.copy(alpha = 0.16f)),
+            onClick = {
             if (playing) {
                 runCatching { player.pause() }
                 playing = false
@@ -539,16 +630,33 @@ private fun AudioNote(file: FileInfo) {
                 tint = LocalContentColor.current,
             )
         }
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier.weight(1f, fill = false).padding(horizontal = 4.dp).size(width = 120.dp, height = 4.dp),
-        )
-        Text(
-            if (durationMs > 0) formatSeconds(durationMs / 1000) else humanSize(file.size),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp),
-        )
+        // Barra arriba y, debajo, duración a la izquierda y hora/estado a la derecha: la hora
+        // comparte línea con la duración en vez de ocupar una fila propia bajo el reproductor.
+        Column(Modifier.padding(start = 10.dp).width(AUDIO_BAR_WIDTH)) {
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .padding(top = 12.dp)
+                    .fillMaxWidth()
+                    .height(4.dp),
+                color = content,
+                trackColor = content.copy(alpha = 0.25f),
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (durationMs > 0) formatSeconds(durationMs / 1000) else humanSize(file.size),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = content.copy(alpha = 0.75f),
+                    modifier = Modifier.weight(1f),
+                )
+                footer()
+            }
+        }
     }
 }
 
@@ -573,44 +681,86 @@ internal fun statusLabel(status: MessageStatus): String = when (status) {
 private val SWIPE_REPLY_THRESHOLD = 56.dp
 
 /**
- * Ancho máximo de una burbuja como fracción del ancho de la lista. Es lo que mantiene la
- * **forma al margen del contenido**: sin él, un texto largo, una imagen ancha o la cita de un
- * mensaje largo estiraban la burbuja hasta el borde y cada mensaje salía con una silueta
- * distinta. También deja siempre visible un margen del lado contrario, que es lo que hace
- * legible de un vistazo quién escribió cada mensaje.
- */
-/**
- * Forma de una burbuja de chat: rectángulo redondeado con la esquina "cola" (la del lado del
- * emisor) mucho menos redondeada, y —lo que la hace propia— un **radio que crece con la
- * altura**.
+ * Forma de una burbuja de chat: rectángulo redondeado con, abajo del lado del emisor, una
+ * **cola en triángulo** igual a la del icono de la app (la burbuja con candado): el borde
+ * exterior sigue recto hacia abajo y una diagonal vuelve a la base de la burbuja. A la
+ * izquierda en las recibidas y a la derecha en las propias (al revés en RTL). La cola es lo
+ * que dice de un vistazo quién escribió; las otras tres esquinas son iguales.
  *
- * El porqué: los 18 dp de esquina, el borde de 1 dp y la sombra de 1,5 dp se calibraron
- * sobre burbujas cortas, donde definen la silueta. En una burbuja alta de varias líneas ese
- * mismo radio es una fracción mínima del contorno y la sombra desaparece a ese tamaño: el
- * mensaje deja de leerse como una burbuja y pasa a ser un bloque de texto con un borde. La
- * salida es que lo que dibuja la silueta **escale con ella** en vez de ser fijo (esquina,
- * borde y sombra; ver [bubbleBorderPx] y [bubbleShadowPx]).
+ * La cola ocupa los últimos [BUBBLE_TAIL_HEIGHT] de la caja: el cuerpo termina encima, y por
+ * eso la burbuja suma esa altura a su relleno inferior. La punta es aguda, como en el icono;
+ * la unión de la diagonal con la base lleva un redondeo pequeño ([BUBBLE_TAIL_FILLET]) para
+ * que el contorno fluya en vez de quebrarse.
  *
- * Escala con la **altura**, no con el área ni con el ancho: una burbuja de una línea muy
- * larga sigue siendo baja y sus esquinas de 18 dp se leen perfectamente; es al crecer hacia
- * abajo cuando el contorno se pierde. El crecimiento es suave y va topado ([BUBBLE_CORNER_MAX]),
- * porque pasado cierto punto redondear más convierte la burbuja en una cápsula.
+ * El radio de las esquinas **crece con la altura** del cuerpo. Los 18 dp de esquina, el borde
+ * de 1 dp y la sombra de 1,5 dp se calibraron sobre burbujas cortas, donde definen la silueta;
+ * en una burbuja alta de varias líneas ese mismo radio es una fracción mínima del contorno y
+ * el mensaje deja de leerse como burbuja. Escala con la altura, no con el ancho (una línea
+ * muy larga sigue siendo baja), suave y topado ([BUBBLE_CORNER_MAX]) para no acabar en
+ * cápsula. Borde y sombra escalan igual ([bubbleBorderPx], [bubbleShadowPx]).
  *
  * Es un [Shape] y no un cálculo en la composición a propósito: `createOutline` recibe el
- * tamaño ya medido, así que el radio correcto sale **en el primer fotograma**. Midiendo con
- * `onSizeChanged` habría que recomponer, y la burbuja se pintaría un fotograma con el radio
- * corto — un "salto" visible al entrar en pantalla mientras se desplaza la lista.
+ * tamaño ya medido, así que la forma correcta sale **en el primer fotograma** (con
+ * `onSizeChanged` la burbuja se pintaría un fotograma con el radio corto).
  *
  * `data class` para que Compose pueda comparar dos formas iguales y saltarse el trabajo.
  */
-private data class BubbleShape(val mine: Boolean, val first: Boolean) : Shape {
+private data class BubbleShape(val mine: Boolean) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val big = bubbleCornerPx(size, density)
-        val small = with(density) { BUBBLE_TAIL_CORNER.toPx() }
+        val w = size.width
+        val h = size.height
+        val tailH = with(density) { BUBBLE_TAIL_HEIGHT.toPx() }.coerceAtMost(h / 2f)
+        val tailW = with(density) { BUBBLE_TAIL_WIDTH.toPx() }.coerceAtMost(w / 3f)
+        val fillet = with(density) { BUBBLE_TAIL_FILLET.toPx() }
+        val bodyH = h - tailH
+        // El radio no puede invadir la base de la cola ni pasar de media altura del cuerpo.
+        val r = bubbleCornerPx(Size(w, bodyH), density)
+            .coerceAtMost((w - tailW - fillet) / 2f)
+            .coerceAtLeast(0f)
+        // Se dibuja con la cola a la izquierda y se refleja en X si va a la derecha.
+        val tailLeft = mine == (layoutDirection == LayoutDirection.Rtl)
+        fun x(v: Float) = if (tailLeft) v else w - v
+        val k = CIRCLE_KAPPA * r
+        // Dirección de la diagonal (de la base de la cola hacia la punta), para el redondeo.
+        val len = hypot(tailW, tailH)
+        val dx = -tailW / len
+        val dy = tailH / len
+        val path = Path().apply {
+            moveTo(x(0f), r)
+            cubicTo(x(0f), r - k, x(r - k), 0f, x(r), 0f)                         // sup. cola
+            lineTo(x(w - r), 0f)
+            cubicTo(x(w - r + k), 0f, x(w), r - k, x(w), r)                       // sup. opuesta
+            lineTo(x(w), bodyH - r)
+            cubicTo(x(w), bodyH - r + k, x(w - r + k), bodyH, x(w - r), bodyH)    // inf. opuesta
+            lineTo(x(tailW + fillet), bodyH)
+            quadraticTo(x(tailW), bodyH, x(tailW + dx * fillet), bodyH + dy * fillet)
+            lineTo(x(0f), h)                                                      // punta
+            close()
+        }
+        return Outline.Generic(path)
+    }
+}
+
+/**
+ * Recorte de una foto o GIF dentro de su burbuja: sigue el contorno de la burbuja a
+ * [MEDIA_INSET] de distancia, así el marco que queda alrededor es del mismo grosor en todo el
+ * borde. Las esquinas son las de la burbuja menos el marco (calculadas para el tamaño que
+ * tendría la burbuja con esta imagen dentro); la del lado de la cola, donde el cuerpo acaba en
+ * ángulo recto, queda casi recta. Bajo una cita, las de arriba ya no tocan esquina de la
+ * burbuja y se quedan en un radio moderado.
+ */
+private data class MediaShape(val mine: Boolean, val belowQuote: Boolean) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val inset = with(density) { MEDIA_INSET.toPx() }
+        val outer = bubbleCornerPx(Size(size.width + 2 * inset, size.height + 2 * inset), density)
+        val r = (outer - inset).coerceAtLeast(0f)
+        val top = if (belowQuote) with(density) { 8.dp.toPx() } else r
+        val tail = with(density) { MEDIA_TAIL_CORNER.toPx() }
+        // RoundedCornerShape(topStart, topEnd, bottomEnd, bottomStart): ya refleja en RTL.
         val corners = if (mine) {
-            RoundedCornerShape(big, if (first) big else small, small, big)
+            RoundedCornerShape(top, top, tail, r)
         } else {
-            RoundedCornerShape(if (first) big else small, big, big, small)
+            RoundedCornerShape(top, top, r, tail)
         }
         return corners.createOutline(size, layoutDirection, density)
     }
@@ -644,8 +794,29 @@ private fun bubbleShadowPx(size: Size, density: Density): Float =
 /** Altura aproximada de una burbuja de una línea: por debajo, nada escala. */
 private val BUBBLE_SHORT_HEIGHT = 48.dp
 
-/** Esquina del lado del emisor: fija, es la "cola" que identifica quién escribe. */
-private val BUBBLE_TAIL_CORNER = 4.dp
+/** Alto de la cola en triángulo (lo que asoma por debajo del cuerpo de la burbuja). */
+internal val BUBBLE_TAIL_HEIGHT = 10.dp
+
+/** Ancho de la base de la cola: algo mayor que el alto, como en el icono, la hace "apuntar". */
+private val BUBBLE_TAIL_WIDTH = 13.dp
+
+/** Redondeo de la unión entre la diagonal de la cola y la base del cuerpo. */
+private val BUBBLE_TAIL_FILLET = 4.dp
+
+/** Aproximación de un cuarto de circunferencia con una Bézier cúbica. */
+private const val CIRCLE_KAPPA = 0.5523f
+
+/** Marco entre el borde de la burbuja y una foto/GIF que la llena. */
+private val MEDIA_INSET = 4.dp
+
+/** Esquina de la foto del lado de la cola, donde el cuerpo acaba en ángulo recto. */
+private val MEDIA_TAIL_CORNER = 3.dp
+
+/** Ancho de la barra de progreso de la nota de voz (y de su línea de duración y hora). */
+private val AUDIO_BAR_WIDTH = 150.dp
+
+/** Círculo del icono de adjunto y del botón de reproducir la nota de voz. */
+private val ATTACHMENT_BADGE = 40.dp
 
 private val BUBBLE_CORNER_MIN = 18.dp
 
@@ -665,6 +836,13 @@ private val BUBBLE_SHADOW_MAX = 3.dp
 
 private const val BUBBLE_SHADOW_GROWTH = 0.01f
 
+/**
+ * Ancho máximo de una burbuja como fracción del ancho de la lista. Es lo que mantiene la
+ * **forma al margen del contenido**: sin él, un texto largo, una imagen ancha o la cita de un
+ * mensaje largo estiraban la burbuja hasta el borde y cada mensaje salía con una silueta
+ * distinta. También deja siempre visible un margen del lado contrario, que es lo que hace
+ * legible de un vistazo quién escribió cada mensaje.
+ */
 private const val BUBBLE_MAX_WIDTH_RATIO = 0.78f
 
 private fun bubbleTime(timestamp: Long): String =

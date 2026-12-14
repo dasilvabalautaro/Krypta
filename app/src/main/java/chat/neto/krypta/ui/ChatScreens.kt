@@ -71,6 +71,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import chat.neto.krypta.ChatWallpaperPreference
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -480,30 +481,36 @@ internal fun ChatScreen(
             if (!contact.verified) {
                 UnverifiedBanner(onClick = { showVerify = true })
             }
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                items(
-                    rows,
-                    key = { row ->
+            // El fondo elegido en Ajustes va detrás de la lista, fijo: los mensajes se desplazan
+            // por encima (ver ChatWallpaperLayer).
+            val wallpaper by ChatWallpaperPreference.wallpaper.collectAsState()
+            Box(Modifier.weight(1f)) {
+                ChatWallpaperLayer(wallpaper, Modifier.matchParentSize())
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    items(
+                        rows,
+                        key = { row ->
+                            when (row) {
+                                is ChatRow.Day -> "day-${row.label}"
+                                is ChatRow.Msg -> row.message.id
+                            }
+                        },
+                    ) { row ->
                         when (row) {
-                            is ChatRow.Day -> "day-${row.label}"
-                            is ChatRow.Msg -> row.message.id
+                            is ChatRow.Day -> DaySeparator(row.label)
+                            is ChatRow.Msg -> MessageBubble(
+                                row.message,
+                                first = row.first,
+                                onRetry = { viewModel.retry(contact, row.message.id) },
+                                onReply = { replyingTo = row.message },
+                                onQuoteClick = { targetId -> jumpTo(targetId) },
+                                highlighted = highlightId == row.message.id,
+                            )
                         }
-                    },
-                ) { row ->
-                    when (row) {
-                        is ChatRow.Day -> DaySeparator(row.label)
-                        is ChatRow.Msg -> MessageBubble(
-                            row.message,
-                            first = row.first,
-                            onRetry = { viewModel.retry(contact, row.message.id) },
-                            onReply = { replyingTo = row.message },
-                            onQuoteClick = { targetId -> jumpTo(targetId) },
-                            highlighted = highlightId == row.message.id,
-                        )
                     }
                 }
             }

@@ -526,6 +526,28 @@ val KryptaLockIcon: ImageVector by lazy {
 }
 
 /**
+ * La silueta de la app: burbuja de chat con candado (el mismo path que `ic_launcher_foreground`
+ * e `ic_stat_krypta`). Se usa como motivo en el fondo "Krypta" del chat.
+ */
+val KryptaBrandIcon: ImageVector by lazy {
+    materialIcon(
+        "Brand",
+        "M20,2H4C2.9,2 2,2.9 2,4v18l4,-4h14c1.1,0 2,-0.9 2,-2V4C22,2.9 21.1,2 20,2zM15,13c0," +
+            "0.55 -0.45,1 -1,1h-4c-0.55,0 -1,-0.45 -1,-1v-3c0,-0.55 0.45,-1 1,-1V8c0,-1.1 0.9,-2 " +
+            "2,-2s2,0.9 2,2v1c0.55,0 1,0.45 1,1V13zM13,9V8c0,-0.55 -0.45,-1 -1,-1s-1,0.45 -1,1v1H13z",
+    )
+}
+
+/** Llave (`Key` de Material Symbols): motivo del fondo "Krypta" del chat. */
+val KryptaKeyIcon: ImageVector by lazy {
+    materialIcon(
+        "Key",
+        "M7,14c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2 2,0.9 2,2 -0.9,2 -2,2zM12.65,10C11.83,7.67 " +
+            "9.61,6 7,6c-3.31,0 -6,2.69 -6,6s2.69,6 6,6c2.61,0 4.83,-1.67 5.65,-4H17v4h4v-4h2v-4H12.65z",
+    )
+}
+
+/**
  * Icono "compartir" (equivalente a `Share` de Material), también local para no añadir
  * `material-icons-core`/`-extended` solo por dos iconos.
  */

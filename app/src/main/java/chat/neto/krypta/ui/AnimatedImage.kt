@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -49,6 +50,7 @@ import kotlin.math.roundToInt
 fun AnimatedImage(
     path: String,
     maxSize: Dp = 240.dp,
+    shape: Shape = RoundedCornerShape(8.dp),
     fallback: @Composable () -> Unit,
 ) {
     // El adjunto está cifrado en reposo, así que se decodifica desde los bytes ya descifrados
@@ -99,7 +101,7 @@ fun AnimatedImage(
     Canvas(
         Modifier
             .size(boxW, boxH)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(shape)
             .semantics { contentDescription = "GIF animado" },
     ) {
         tick // leído en la fase de DIBUJO: invalida el repintado, no la composición

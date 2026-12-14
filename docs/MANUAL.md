@@ -279,6 +279,11 @@ añadiste.
 - **Apariencia (tema):** elige el tema de la app entre **Sistema**, **Claro** y **Oscuro**.
   Por defecto es **Sistema**, que sigue el modo claro/oscuro del móvil (incluido el cambio
   automático por horario). El cambio se aplica al instante, sin reiniciar.
+- **Fondo del chat:** en la misma tarjeta, cinco fondos para la pantalla de conversación:
+  **Liso**, **Puntos**, **Líneas**, **Krypta** (candados, llaves y escudos muy tenues; es el
+  de por defecto) y **Suave** (un degradado). Todos usan los colores del tema, así que se adaptan al
+  modo claro y al oscuro. Es una preferencia de este teléfono: no se envía a nadie ni va en la
+  copia `.krbk`.
 - **Nodos WAN (bootstrap):** lista de nodos de arranque a la red (uno por línea). Viene
   precargado con el nodo público de Krypta; puedes añadir otros o dejarlo en blanco para
   forzar modo solo-LAN.

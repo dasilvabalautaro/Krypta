@@ -234,10 +234,17 @@ desacoplados y testeables.
     imagen). Nota para depurar: `adb shell screencap` sirve en todas las pantallas **menos el
     chat**; ahí sale negro — usa `uiautomator dump` (lee el árbol de accesibilidad, no se ve
     afectado) o la captura propia.
-  - **Chat** (UI-3): barra con avatar + "en línea"; burbujas con esquina-cola asimétrica
-    (propias `primaryContainer`, ajenas `surfaceContainerHigh`), **agrupadas** por lado y
-    ventana de 3 min (solo la primera del grupo abre esquina) y con **hora + checks de
-    estado** dentro; **separadores por día** ("Hoy"/"Ayer"/fecha); **hoja inferior de
+  - **Chat** (UI-3): barra con avatar + "en línea"; burbujas con **cola triangular** (14 dic
+    2026, `BubbleShape` en `MessageBubble.kt`: tres esquinas redondeadas y la cola del icono del
+    launcher, abajo a la izquierda las ajenas y a la derecha las propias, en todas las burbujas),
+    propias `primary`, ajenas con los colores de `ui/theme/ChatColors.kt` (`LocalChatColors`,
+    provisto en `KryptaTheme`: relleno y borde propios del chat para que la recibida no se funda
+    con el fondo, sin tocar los roles M3 globales), **agrupadas** por lado y ventana de 3 min y
+    con **hora + checks de estado** dentro (sobre foto/GIF, en una píldora oscura encima de la
+    imagen). **Fondo del chat** (14 dic 2026): cinco plantillas dibujadas con código y solo con
+    colores del tema (`ui/ChatWallpaperLayer.kt`: Liso/Puntos/Líneas/Krypta/Suave), elegidas en
+    Ajustes → Apariencia (`ui/ChatWallpaperPicker.kt`) y guardadas en `krypta_settings`
+    (`ChatWallpaperPreference`, por defecto **Krypta**; local, no va en la `.krbk`); **separadores por día** ("Hoy"/"Ayer"/fecha); **hoja inferior de
     adjuntos** (clip → Foto/Archivo); **nota de voz mantener-y-soltar** (mantener graba y
     soltar envía, <1 s descarta; toque corto = grabación fijada con Cancelar/Enviar — y el
     Box del micro permanece en composición durante la grabación, o su `pointerInput` se

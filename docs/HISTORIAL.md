@@ -1891,3 +1891,18 @@ didn't happen: every system image in the SDK had been emptied, so no emulator co
 throwaway AVD did it. The privacy policy review found one claim the code doesn't keep: "every call
 uses its own random key" is only true with contacts that negotiate; with an old-version contact the
 call key is still derived from the static secret. The policy says so now.
+
+**14 Dec 2026 — chat UI polish: bubble tail, media bubbles, contrast and wallpapers.** The received
+bubble faded into the chat in dark mode: `surfaceContainerHighest` against `surfaceContainerLow` is
+1.39:1, and its 50 % `outlineVariant` border barely showed — worse once the chat got a patterned
+background. Changing that M3 role would have moved every card and menu in the app, so the chat got
+its own colors (`ui/theme/ChatColors.kt`): dark fill `#3D4846` (1.80:1, text on it 7.3:1) and a
+`#64716E` border (3.37:1, the WCAG 3:1 for a non-text outline; a fill reaching 3:1 turns into a
+light grey that breaks dark mode, so the border carries the contrast); light mode is a white bubble
+with a `#94A09D` border (2.45:1 — a 3:1 border there looks like a form field). Own voice notes had an
+invisible progress bar (`primary` on a `primary` bubble), fixed by drawing media in the bubble's
+content color. The bubble tail copies the launcher icon's and goes on every bubble, as the author
+described it; tail-on-the-last-of-a-group (Telegram/iMessage) was offered and not chosen. Five
+wallpapers are drawn in code from theme colors only, so none brings a color from outside the palette;
+the "Krypta" motifs were toned down (alpha 0.055, 152 dp tile) after the first look, and the author
+made Krypta the default. A stored choice, Liso included, is kept.

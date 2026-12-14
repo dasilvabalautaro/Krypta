@@ -65,6 +65,7 @@ import chat.neto.krypta.NotificationContent
 import chat.neto.krypta.NotificationPrivacy
 import chat.neto.krypta.ThemeMode
 import chat.neto.krypta.ThemePreference
+import chat.neto.krypta.ChatWallpaperPreference
 import chat.neto.krypta.p2p.WanStatus
 
 /**
@@ -396,6 +397,16 @@ fun SettingsScreen(
                         }
                     }
                 }
+                Text(
+                    "Fondo del chat",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 20.dp, bottom = 8.dp),
+                )
+                val wallpaper by ChatWallpaperPreference.wallpaper.collectAsState()
+                ChatWallpaperPicker(
+                    selected = wallpaper,
+                    onSelect = { ChatWallpaperPreference.set(context, it) },
+                )
             }
 
             SettingsCard("Red") {
