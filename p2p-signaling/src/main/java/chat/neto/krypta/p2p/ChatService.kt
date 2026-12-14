@@ -375,7 +375,7 @@ class ChatService @Inject constructor(
      */
     internal suspend fun retryFailed() {
         val cutoff = System.currentTimeMillis() - RETRY_MAX_AGE_MS
-        val failed = runCatching { messages.findByStatus(MessageStatus.FAILED, MAX_RETRIES_PER_CYCLE) }
+        val failed = runSuspendCatching { messages.findByStatus(MessageStatus.FAILED, MAX_RETRIES_PER_CYCLE) }
             .getOrDefault(emptyList())
             // Solo lo reciente: reenviar solo un mensaje que falló hace semanas sería una
             // sorpresa desagradable (el usuario ya dio la conversación por cerrada). Lo viejo
@@ -414,7 +414,7 @@ class ChatService @Inject constructor(
         // docs/AUDITORIA-2026-10-12.md): la red de seguridad podía acabar con el proceso que
         // venía a rescatar.
         withTimeoutOrNull(POLL_BUDGET_MS) {
-            withTimeoutOrNull(POLL_START_BUDGET_MS) { runCatching { start() } }
+            withTimeoutOrNull(POLL_START_BUDGET_MS) { runSuspendCatching { start() } }
             val bootstrap = wan.bootstrapAddr
                 ?: runCatching { signaling.bootstrap() }.getOrNull()?.takeIf { it.isNotBlank() }
                 ?: return@withTimeoutOrNull
@@ -438,7 +438,7 @@ class ChatService @Inject constructor(
      * la anuncia el propio host (AddrsFactory en Go). Loguea solo al cambiar el estado.
      */
     private suspend fun logRelayStatus() {
-        val res = runCatching { signaling.reserveRelay() }.getOrElse { it.message ?: "error" }
+        val res = runSuspendCatching { signaling.reserveRelay() }.getOrElse { it.message ?: "error" }
         val state = relayState(res)
         if (state != lastReserveResult) {
             lastReserveResult = state
@@ -490,7 +490,7 @@ class ChatService @Inject constructor(
 
     /** Interno (no privado) para poder ejercitarlo desde los tests del módulo. */
     internal suspend fun announceAndFind() {
-        val targets = runCatching { contacts.observeAll().first() }
+        val targets = runSuspendCatching { contacts.observeAll().first() }
             .getOrDefault(emptyList())
             // El bloqueado se cae del rendezvous: se deja de anunciar el punto de cita
             // compartido con él, así que ni siquiera puede localizar a este dispositivo.
@@ -505,7 +505,9 @@ class ChatService @Inject constructor(
             // en el cambio de fecha UTC se anuncian y buscan las dos claves contiguas, para
             // que dos móviles que roten con unos segundos de diferencia sigan encontrándose.
             val keys = rendezvous.rendezvousWindow(contact.sharedSecret!!)
-            runCatching {
+            // Si vence el plazo del paso, se sale del bucle en vez de anotar un error por cada
+            // contacto que queda (§5.3 de docs/AUDITORIA-2026-12-14.md).
+            runSuspendCatching {
                 var hit = false
                 for (rdv in keys) {
                     signaling.announce(rdv)
@@ -613,7 +615,7 @@ class ChatService @Inject constructor(
     }
 
     private suspend fun fetchMailboxLocked(timeoutMs: Long) {
-        runCatching { signaling.fetchMailbox(inboxLabels(), timeoutMs) }
+        runSuspendCatching { signaling.fetchMailbox(inboxLabels(), timeoutMs) }
             .onSuccess { n ->
                 lastMailboxError = null
                 if (n > 0) logLine("buzón: $n mensaje(s) recogido(s)")

@@ -45,14 +45,14 @@ internal class CapabilityNegotiator(
      * es lo que hace seguro empezar a anunciarlo desde ya.
      */
     suspend fun announceCapabilities() {
-        val pendientes = runCatching { contacts.observeAll().first() }.getOrDefault(emptyList())
+        val pendientes = runSuspendCatching { contacts.observeAll().first() }.getOrDefault(emptyList())
             .filter { !it.blocked && it.sharedSecret != null && it.announcedProtocol < PROTOCOL_VERSION }
         var anunciados = 0
         for (contact in pendientes) {
             // Con la versión que tenemos apuntada de él: si nos consta por debajo de lo que ya
             // nos anunció, somos nosotros quienes la perdimos, y así nos la repite (H-1).
             val hello = MessageEnvelope.encodeHello(PROTOCOL_VERSION, knows = contact.peerProtocol)
-            val enviado = runCatching { outbox.sendRaw(contact, hello) }
+            val enviado = runSuspendCatching { outbox.sendRaw(contact, hello) }
                 .isSuccess
             if (enviado) {
                 // Solo esa columna: la copia es de antes de enviar y reescribirla entera deshacía

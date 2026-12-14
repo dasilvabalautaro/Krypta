@@ -171,7 +171,11 @@ internal class WanLoop(
      * paso lento repetido llenaría el diagnóstico).
      */
     suspend fun step(name: String, budgetMs: Long, block: suspend () -> Unit): Boolean {
-        val done = withTimeoutOrNull(budgetMs) { runCatching { block() }.isSuccess }
+        // `runSuspendCatching` y no `runCatching` (§5.3 de docs/AUDITORIA-2026-12-14.md): si
+        // vence el plazo, la cancelación sale del paso en vez de quedar como un fallo atrapado.
+        // `withTimeoutOrNull` devuelve null en los dos casos; lo que cambia es que el bloque no
+        // puede seguir trabajando después del plazo.
+        val done = withTimeoutOrNull(budgetMs) { runSuspendCatching { block() }.isSuccess }
         if (done == null) logLine("$name: sin respuesta en ${budgetMs / 1000}s, se salta este ciclo")
         return done == true
     }

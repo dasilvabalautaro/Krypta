@@ -232,12 +232,19 @@ class ChatViewModel @Inject constructor(
         return decoded
     }
 
-    private val decodedCache =
-        object : LinkedHashMap<String, chat.neto.krypta.core.model.DecodedMessage>(128, 0.75f, true) {
-            override fun removeEldestEntry(
-                eldest: MutableMap.MutableEntry<String, chat.neto.krypta.core.model.DecodedMessage>?,
-            ) = size > MAX_DECODED_CACHE
-        }
+    // Sincronizada (D-8 de docs/AUDITORIA-2026-12-14.md): es un LinkedHashMap en orden de
+    // acceso, así que hasta un `get` reordena la lista interna, y la usan a la vez todos los
+    // colectores de `messages(...)` en `Dispatchers.Default` (con `WhileSubscribed(5_000)` y la
+    // navegación entre chats puede haber dos). Sin cerrojo, lo peor realista era una excepción o
+    // una caché corrupta. Que dos colectores decodifiquen el mismo mensaje a la vez es inocuo.
+    private val decodedCache: MutableMap<String, chat.neto.krypta.core.model.DecodedMessage> =
+        java.util.Collections.synchronizedMap(
+            object : LinkedHashMap<String, chat.neto.krypta.core.model.DecodedMessage>(128, 0.75f, true) {
+                override fun removeEldestEntry(
+                    eldest: MutableMap.MutableEntry<String, chat.neto.krypta.core.model.DecodedMessage>?,
+                ) = size > MAX_DECODED_CACHE
+            },
+        )
 
     /** Cita pintable de [target] (el mensaje citado), o el aviso de que ya no está. */
     private fun quoteOf(contact: Contact, replyTo: String, target: DisplayMessage?): QuotedMessage =

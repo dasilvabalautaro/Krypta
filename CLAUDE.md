@@ -79,6 +79,11 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
 - The heartbeat schedules its next alarm **at the start** of `onReceive`, and every WAN cycle
   re-seeds it if it is >15 min overdue (D-2). On HiOS, `dumpsys alarm` **hides** held alarms
   from its pending list: read `Pending alarms per uid` and `dumpsys activity broadcasts history`.
+- In `suspend` code on the WAN/heartbeat path use `runSuspendCatching` (`SuspendCatching.kt`),
+  not `runCatching`: the latter swallows our own cancellation, so a loop keeps going after its
+  deadline and a timeout is logged as a network error. It rethrows only when the coroutine is
+  really cancelled; a stray `CancellationException` stays a failure (rethrowing it could kill the
+  WAN loop). Note `withTimeoutOrNull` returns null even if the block catches the cancellation.
 
 **Ratchet and protocol**
 - The ratchet state is **saved before the bytes leave**, and `RatchetSessions` serializes each

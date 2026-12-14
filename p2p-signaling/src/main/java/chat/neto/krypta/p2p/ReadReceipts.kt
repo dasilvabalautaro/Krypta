@@ -64,7 +64,7 @@ internal class ReadReceipts(
         if (ids.isEmpty()) return@withLock
         val failed = mutableListOf<String>()
         for (lote in ids.chunked(RECEIPT_BATCH)) {
-            val ok = runCatching { outbox.deliver(contact, outbox.seal(contact, MessageEnvelope.encodeRead(lote))) }.isSuccess
+            val ok = runSuspendCatching { outbox.deliver(contact, outbox.seal(contact, MessageEnvelope.encodeRead(lote))) }.isSuccess
             if (!ok) failed += lote
         }
         if (failed.isNotEmpty()) pendingReceipts[contact.id] = failed.takeLast(MAX_PENDING_RECEIPTS)
