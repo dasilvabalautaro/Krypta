@@ -447,7 +447,7 @@ en PRUEBAS-PENDIENTES §21.
 | # | Punto | Estado |
 |---|---|---|
 | 1 | D-2, diagnóstico en el TECNO | ✅ Hecho. Resultado en PRUEBAS-PENDIENTES §13 (14 dic) y en la corrección 1 de abajo |
-| 2 | D-4, decisión escrita | ✅ En `PLAY-STORE.md`, escrita a partir de los hechos y **pendiente de que el autor la confirme** |
+| 2 | D-4, decisión escrita | ✅ En `PLAY-STORE.md`, escrita a partir de los hechos. **El autor la confirmó sin cambios** el mismo 14 dic |
 | 3 | D-2, latido | ✅ Se programa al principio de `onReceive`; cada ciclo WAN lo resiembra si lleva más de 15 min vencido (`HeartbeatPolicy`, `ChatService.setWanCycleHook`) |
 | 4 | D-1, plazos en Go | ✅ `timeoutMs` en `StartDHT`, `MailboxFetch`, `MailboxPut` y `SendMessage`; `SetDeadline` en los streams; la retirada procesa hasta el plazo y acusa solo eso. Dobles que bloquean como el puente (`blockLikeTheBridge`). AAR regenerado |
 | 5 | D-3, archivos en dos fases | ✅ `FileStore.commit` tras la transacción; marca `assembled` en el staging |

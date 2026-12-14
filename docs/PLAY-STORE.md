@@ -53,7 +53,7 @@ casillas según se vayan cerrando; lo que está hecho lleva la fecha de verifica
 > **Se publicó sin (a) ni (b).** La 1.7 (vC 8) salió a producción el 18 oct, el mismo día en que el
 > fallo se reprodujo de día y con una llamada perdida, y la 1.7.1 (vC 9) se aceptó el 12 dic. No
 > quedó ninguna decisión escrita en su momento. Esta nota la deja por escrito a partir de los
-> hechos; **el autor debe confirmarla o corregirla**.
+> hechos. **El autor la confirmó tal como está escrita el 14 dic 2026.**
 >
 > **Lo que se acepta al publicar así:**
 > - En móviles que congelan procesos o retienen alarmas (comprobado en TECNO/HiOS), los mensajes

@@ -50,8 +50,10 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   WAN cycle on 3–4 Oct; on 18 Oct, with the 12 Oct build, it received only with the app open and
   missed a call) — see [docs/PLAY-STORE.md](docs/PLAY-STORE.md) and PRUEBAS-PENDIENTES §13. On
   14 Dec `dumpsys` showed HiOS **holding** the heartbeat alarm (26+ min instead of 2) with the chain
-  intact. Publishing without the project's own conditions (a)/(b) is now written down as a
-  decision in PLAY-STORE.md, **pending the author's confirmation** (D-4).
+  intact. Publishing without the project's own conditions (a)/(b) is written down as a
+  decision in PLAY-STORE.md (D-4), **confirmed by the author as written on 14 Dec 2026**: it
+  commits to fixing D-1/D-2 before re-measuring §13, then (a), (b), and §19/§20 before any new
+  feature next time the second phone is available.
   [docs/AUDITORIA-2026-12-14.md](docs/AUDITORIA-2026-12-14.md) (internal, on `d820f5f`): D-1…D-8,
   all worked on 14 Dec (D-7 deployed to both VPS that day); see its §9.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
