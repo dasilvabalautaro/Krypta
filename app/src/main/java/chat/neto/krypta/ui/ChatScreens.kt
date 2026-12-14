@@ -7,6 +7,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
@@ -77,6 +79,7 @@ import chat.neto.krypta.ChatWallpaper
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -499,7 +502,12 @@ internal fun ChatScreen(
                 CompositionLocalProvider(LocalImageCache provides imageCache) {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp)
+                        // Con una respuesta en curso, tocar la lista la descarta (el "me
+                        // arrepentí"): el mensaje deja de estar marcado y se cierra la cita.
+                        .dismissOnTap(enabled = replyingTo != null) { replyingTo = null },
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     items(
@@ -521,6 +529,7 @@ internal fun ChatScreen(
                                 onQuoteClick = { targetId -> jumpTo(targetId) },
                                 onOpenMedia = { viewingId = row.message.id },
                                 highlighted = highlightId == row.message.id,
+                                selected = replyingTo?.id == row.message.id,
                             )
                         }
                     }
@@ -1008,6 +1017,32 @@ private sealed interface ChatRow {
 
 /** Hueco máximo entre mensajes consecutivos del mismo lado para agruparlos como uno. */
 private const val GROUP_WINDOW_MS = 3 * 60_000L
+
+/**
+ * Un toque corto en cualquier punto del elemento llama a [onDismiss] y **se lo come**: no llega
+ * a la burbuja de debajo (no abre una foto ni reintenta un envío), solo descarta. Se escucha en
+ * el pase `Initial` —antes que los hijos— porque las burbujas consumen sus toques y un
+ * `detectTapGestures` del padre no los vería. El scroll, el deslizar-para-responder y la
+ * pulsación larga no cuentan: pasan del *slop* o del tiempo de pulsación larga y siguen su
+ * camino intactos.
+ */
+private fun Modifier.dismissOnTap(enabled: Boolean, onDismiss: () -> Unit): Modifier =
+    if (!enabled) this else pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial)
+                    .changes.firstOrNull { it.id == down.id } ?: break
+                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+                if (change.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) break
+                if (!change.pressed) {
+                    change.consume()
+                    onDismiss()
+                    break
+                }
+            }
+        }
+    }
 
 /**
  * Resumen de una línea del mensaje que se va a responder, para la barra de cita. Duplica a

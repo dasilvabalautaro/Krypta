@@ -66,6 +66,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -94,6 +96,7 @@ internal fun MessageBubble(
     onQuoteClick: (String) -> Unit = {},
     onOpenMedia: () -> Unit = {},
     highlighted: Boolean = false,
+    selected: Boolean = false,
 ) {
     val align = if (message.mine) Alignment.CenterEnd else Alignment.CenterStart
     val failed = message.mine && message.status == MessageStatus.FAILED
@@ -146,6 +149,15 @@ internal fun MessageBubble(
         MediaShape(mine = message.mine, belowQuote = message.quoted != null)
     }
     val borderColor = chatColors.incomingBorder
+    // Marcado mientras es el mensaje que se está respondiendo (tras deslizar o "Responder"):
+    // una franja tenue de lado a lado detrás de la burbuja, para no perder de vista a cuál se
+    // contesta. Distinta del destello de [highlighted] (que tiñe la burbuja y se va solo): esta
+    // dura hasta enviar o descartar la respuesta.
+    val selectionBg by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = SELECTED_ROW_ALPHA)
+        else Color.Transparent,
+        label = "bubble-selected",
+    )
 
     // BoxWithConstraints para conocer el ancho disponible de la fila: la burbuja se topa a
     // una fracción de él (ver BUBBLE_MAX_WIDTH_RATIO). Sin tope, la **silueta la decidía el
@@ -157,6 +169,8 @@ internal fun MessageBubble(
         Modifier
             .fillMaxWidth()
             .padding(top = if (first) 6.dp else 0.dp)
+            .background(selectionBg, RoundedCornerShape(SELECTED_ROW_CORNER))
+            .semantics { this.selected = selected }
             .pointerInput(message.id) {
                 var passedThreshold = false
                 detectHorizontalDragGestures(
@@ -698,6 +712,8 @@ internal fun statusLabel(status: MessageStatus): String = when (status) {
 
 /** Arrastre horizontal a partir del cual soltar la burbuja abre la respuesta. */
 private val SWIPE_REPLY_THRESHOLD = 56.dp
+private const val SELECTED_ROW_ALPHA = 0.18f
+private val SELECTED_ROW_CORNER = 12.dp
 
 /**
  * Forma de una burbuja de chat: rectángulo redondeado con, abajo del lado del emisor, una
