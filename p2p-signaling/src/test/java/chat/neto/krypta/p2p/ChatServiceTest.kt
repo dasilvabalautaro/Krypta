@@ -2736,7 +2736,9 @@ class ChatServiceTest {
         return kotlinx.coroutines.runBlocking {
             // 1. A anuncia; como no sabe qué habla B, va por el camino estático.
             a.announceCapabilities()
-            assertFalse(Ratchet.looksLikeRatchet(sigA.sentCiphertext!!))
+            // Abriéndolo, no mirando el primer byte: es de un nonce al azar y una de cada 256 veces
+            // coincide con el del ratchet.
+            cipher.decrypt(secret, sigA.sentCiphertext!!)
             assertNull(b.onReceived("12D3KooWSelf", sigA.sentCiphertext!!))
             // 2. B ya sabe que A habla v3: su anuncio va por el ratchet (época 0, con propuesta).
             b.announceCapabilities()
