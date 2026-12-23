@@ -431,15 +431,139 @@ class RatchetTest {
         b = ratchet.decrypt(b, secret, recibido.ciphertext).state
         val viejo = ratchet.encrypt(a, "el pasado".toByteArray()); a = viejo.state
 
-        // Unas cuantas épocas después su cadena ya no está en ninguna parte: ni entre las
-        // retiradas ni entre las saltadas. Esa es la forma observable del secreto hacia adelante.
-        repeat(Ratchet.MAX_PAST_CHAINS + 2) {
+        // Lo recibido no se reabre ni ahora ni nunca, por muchas cadenas que se guarden.
+        assertThrows(RatchetException::class.java) { ratchet.decrypt(b, secret, recibido.ciphertext) }
+
+        // Lo que se perdió se puede abrir mientras pueda estar de camino. Después su cadena ya no está
+        // en ninguna parte: ni entre las retiradas ni entre las saltadas. Esa es la forma observable del
+        // secreto hacia adelante.
+        repeat(5) {
             val ping = ratchet.encrypt(b, "ping".toByteArray()); b = ping.state
             a = ratchet.decrypt(a, secret, ping.ciphertext).state
             val pong = ratchet.encrypt(a, "pong".toByteArray()); a = pong.state
             b = ratchet.decrypt(b, secret, pong.ciphertext).state
         }
-        assertThrows(RatchetException::class.java) { ratchet.decrypt(b, secret, viejo.ciphertext) }
+        assertEquals("el pasado", String(ratchet.decrypt(b, secret, viejo.ciphertext).plaintext))
+        val despues = System.currentTimeMillis() + Ratchet.LATE_TTL_MS
+        assertThrows(RatchetException::class.java) { ratchet.decrypt(b, secret, viejo.ciphertext, now = despues) }
+        assertTrue(
+            "enviar también las tira, sin esperar a recibir",
+            ratchet.encrypt(b, "x".toByteArray(), now = despues).state.past.all { it.epoch == 0 },
+        )
+    }
+
+    // --- E-8: lo que llega tarde (docs/AUDITORIA-2026-12-18.md) ----------------------------
+
+    /** Una ida y vuelta entregada en orden. Devuelve los dos estados y las dos cabeceras. */
+    private fun idaYVuelta(a: RatchetState, b: RatchetState, now: Long): Pair<Pair<RatchetState, RatchetState>, List<Ratchet.Header>> {
+        val ping = ratchet.encrypt(b, "ping".toByteArray(), v4 = true, now = now)
+        val a1 = ratchet.decrypt(a, secret, ping.ciphertext, v4 = true, now = now).state
+        val pong = ratchet.encrypt(a1, "pong".toByteArray(), v4 = true, now = now)
+        val b1 = ratchet.decrypt(ping.state, secret, pong.ciphertext, v4 = true, now = now).state
+        return (pong.state to b1) to listOf(ping, pong).map { Ratchet.Header.decode(it.ciphertext)!! }
+    }
+
+    /** Pareja v4 fuera de la época 0, y un mensaje de A que se queda en el buzón. */
+    private fun conUnoAtascado(now: Long): Triple<RatchetState, RatchetState, ByteArray> {
+        var a = ratchet.initial(secret, alice, bob, lineage = now, v4 = true)
+        var b = ratchet.initial(secret, bob, alice, lineage = now, v4 = true)
+        repeat(2) { idaYVuelta(a, b, now).first.let { a = it.first; b = it.second } }
+        val atascado = ratchet.encrypt(a, "por el buzón".toByteArray(), v4 = true, now = now)
+        return Triple(atascado.state, b, atascado.ciphertext)
+    }
+
+    /**
+     * La época avanza con cada mensaje recibido, así que con tres cadenas retiradas un sobre que se
+     * quedara en el buzón mientras la pareja seguía hablando por directo se perdía a las dos idas y
+     * vueltas, y se confirmaba.
+     */
+    @Test
+    fun `un mensaje que se queda atras se abre aunque la conversacion siga`() {
+        val now = 1_000_000L
+        val (a0, b0, atascado) = conUnoAtascado(now)
+        var a = a0; var b = b0
+        repeat(50) { idaYVuelta(a, b, now + it).first.let { p -> a = p.first; b = p.second } }
+        assertEquals("por el buzón", String(ratchet.decrypt(b, secret, atascado, v4 = true, now = now + 60_000).plaintext))
+    }
+
+    /** El tope existe y es el que dice la constante; lo que se cae es lo más antiguo. */
+    @Test
+    fun `las cadenas retiradas tienen tope y el estado sigue siendo pequeno`() {
+        val now = 1_000_000L
+        val (a0, b0, atascado) = conUnoAtascado(now)
+        var a = a0; var b = b0
+        repeat(Ratchet.MAX_PAST_CHAINS / 2 + 1) { idaYVuelta(a, b, now).first.let { p -> a = p.first; b = p.second } }
+        assertEquals(Ratchet.MAX_PAST_CHAINS, b.past.count { it.epoch > 0 })
+        assertThrows(RatchetException::class.java) { ratchet.decrypt(b, secret, atascado, v4 = true, now = now) }
+        assertTrue("se reescribe con cada mensaje: ${b.encode().size} bytes", b.encode().size < 20_000)
+    }
+
+    /**
+     * Un estado de antes del formato 4 no dice cuándo se retiró cada cadena. Sus cadenas siguen valiendo
+     * y el plazo cuenta desde el primer uso, no desde nunca.
+     */
+    @Test
+    fun `las cadenas de un estado de formato 3 valen y empiezan a caducar al usarlo`() {
+        val now = 0x0102030405060708L
+        val (_, b0, atascado) = conUnoAtascado(now)
+        val b = ratchet.restart(b0, secret, lineage = now + 1, v4 = true, now = now)
+
+        // El formato 3 es el 4 sin los 8 bytes de fecha al final de cada cadena retirada.
+        val f4 = b.encode()
+        val blobs = listOf(b.rootKey, b.sendChain, b.recvChain, b.myCurPub, b.nextPriv, b.nextPub, b.peerNextPub ?: ByteArray(0))
+        var pos = 1 + 8 + 4 + 1 + 3 * 4 + blobs.sumOf { 4 + it.size } + 4
+        val f3 = java.io.ByteArrayOutputStream().apply { write(3); write(f4, 1, pos - 1) }
+        for (p in b.past) {
+            val largo = 8 + 4 + (4 + p.chainKey.size) + 4 + (4 + (p.bound?.size ?: 0))
+            f3.write(f4, pos, largo)
+            pos += largo + 8
+        }
+        f3.write(f4, pos, f4.size - pos)
+        val leido = RatchetState.decode(f3.toByteArray())
+        assertEquals(b.past.map { it.epoch to it.n }, leido.past.map { it.epoch to it.n })
+        assertEquals(b.suspended, leido.suspended)
+
+        assertEquals("por el buzón", String(ratchet.decrypt(leido, secret, atascado, v4 = true, now = now).plaintext))
+        val usado = ratchet.encrypt(leido, "x".toByteArray(), v4 = true, now = now).state
+        assertTrue(usado.past.filter { it.epoch > 0 }.all { it.at == now })
+        assertTrue(ratchet.encrypt(usado, "y".toByteArray(), v4 = true, now = now + Ratchet.LATE_TTL_MS).state.past.none { it.epoch > 0 })
+    }
+
+    /**
+     * Por qué no se arregla con `PN`: hablando por turnos, cada lado escribe una época sí y otra no,
+     * y `PN` cuenta la anterior, que está siempre vacía. No dice nada de la que importa.
+     */
+    @Test
+    fun `hablando por turnos PN siempre vale cero`() {
+        val now = 1_000_000L
+        val (a0, b0, _) = conUnoAtascado(now)
+        var a = a0; var b = b0
+        repeat(10) { i ->
+            val (estados, cabeceras) = idaYVuelta(a, b, now)
+            a = estados.first; b = estados.second
+            // La primera ronda aún lleva detrás la época en la que A escribió dos.
+            if (i > 0) assertTrue(cabeceras.all { it.pn == 0 && it.n == 0 })
+        }
+    }
+
+    /**
+     * Quien tiene S manda sobres de la época 0 con huecos de mil mensajes. Sus claves saltadas no pueden
+     * echar a las de una época ≥ 1, que no se rederivan de nada.
+     */
+    @Test
+    fun `las claves saltadas de la epoca 0 no echan a las que no se pueden rederivar`() {
+        val now = 1_000_000L
+        val (a0, b0, saltado) = conUnoAtascado(now)
+        val siguiente = ratchet.encrypt(a0, "llega antes".toByteArray(), v4 = true, now = now)
+        var b = ratchet.decrypt(b0, secret, siguiente.ciphertext, v4 = true, now = now).state
+
+        repeat(3) { i ->
+            var mallory = ratchet.initial(secret, alice, bob, lineage = 10L + i, v4 = true)
+            repeat(Ratchet.MAX_SKIP) { mallory = ratchet.encrypt(mallory, byteArrayOf(1), v4 = true, now = now).state }
+            val hueco = ratchet.encrypt(mallory, byteArrayOf(1), v4 = true, now = now).ciphertext
+            b = ratchet.decrypt(b, secret, hueco, v4 = true, now = now).state
+        }
+        assertEquals("por el buzón", String(ratchet.decrypt(b, secret, saltado, v4 = true, now = now).plaintext))
     }
 
     @Test
@@ -548,7 +672,7 @@ class RatchetTest {
     @Test
     fun `una sesion aparcada caduca, tambien si se fecho con el reloj adelantado`() {
         val ahora = 10_000_000L
-        val ttl = Ratchet.SUSPENDED_TTL_MS
+        val ttl = Ratchet.LATE_TTL_MS
         val (a, b0) = conUnaPorDelante(linaje = 1_000L)
         val tarde = ratchet.encrypt(a, "tarde".toByteArray(), v4 = true).ciphertext
 

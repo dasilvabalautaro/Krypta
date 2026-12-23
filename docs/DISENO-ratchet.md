@@ -129,7 +129,8 @@ mensaje queda persistido (§4.2, que es donde está el peligro).
   malicioso que anuncie `N = 2³¹` nos pone a derivar dos mil millones de HMAC.
 - **Huecos entre épocas**: la cabecera lleva `PN`, cuántos mensajes hubo en la cadena de la época
   anterior, para poder cerrar sus claves saltadas antes de abandonarla. Se conservan las cadenas
-  de las últimas `K = 3` épocas.
+  de las últimas `K` épocas. **Corregido el 23 dic 2026** (§1.15): `PN` no se usa ni serviría, y `K`
+  pasó de 3 a 256, con caducidad.
 - **Duplicados**: el buzón reentrega lo que no se acusa, así que el mismo ciphertext puede llegar
   dos veces — y a la segunda su `mk` ya está borrada. Hoy eso es inofensivo (clave estática);
   con ratchet hay que **deduplicar antes de descifrar**, por hash del ciphertext, con una tabla
@@ -245,7 +246,7 @@ pérdidas de estado con semillas fijas, y comprueba que ciertas cosas nunca pasa
 corrida encontró algo que no estaba escrito:
 
 **El ratchet no detecta la reproducción de un mensaje de la época 0.** Cuando el receptor ya ha
-dejado atrás esa época y su cadena ha salido de las retiradas (`MAX_PAST_CHAINS` = 3), `openOld`
+dejado atrás esa época y su cadena ha salido de las retiradas (`MAX_PAST_ZERO` = 3), `openOld`
 la **re-deriva del secreto compartido** —que es justo lo que hace que la época 0 no tenga secreto
 hacia adelante— y con ella vuelve a abrir el mensaje. Dentro de la cadena viva no pasa (la clave
 está gastada), y en una época retirada distinta de la 0 tampoco (su cadena se fue).
@@ -612,8 +613,32 @@ exija una prueba) cambian el protocolo y van con ese diseño.
 **Tests.** Cada caso se reprodujo antes de arreglarlo, y cada pieza se rompió después a propósito: siempre
 falla alguno. `RatchetPropertyTest` corre en la suite 800 semillas con relojes adelantados y 200 con
 cabeceras falsas en las que **ningún** mensaje se puede perder; una vez se corrieron 20.000 y 2.000. El
-límite que queda: con más de 6 sobres atascados y muchos relevos por medio sí se pueden perder, por los
-topes.
+límite era entonces de 6 sobres atascados por sentido; desde §1.15 la prueba corre con 40.
+
+### 1.15 Lo que llega tarde: 256 cadenas retiradas en vez de `PN` (23 dic 2026, implementado)
+
+**El problema** (lo que quedaba de E-8 de [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md)). La época
+avanza con cada mensaje recibido y solo se guardaban 3 cadenas retiradas. Un sobre que se quedara en el
+buzón mientras la pareja seguía hablando por directo dejaba de abrir a las **dos idas y vueltas** (los
+acuses de lectura cuentan), y se confirmaba y se perdía.
+
+**Por qué no `PN`.** Era lo que pedían el plan y §1.5: al salir de una época, `PN` dice cuántos mensajes
+hubo, se derivan las claves que faltan y se cierra la cadena, como en Signal. Aquí no funciona. Hablando
+por turnos, quien recibe avanza **dos** épocas de golpe (entra en la del otro y, con su propuesta, en la
+siguiente), así que cada lado escribe una época sí y otra no, y la anterior está siempre vacía: `PN` = 0.
+Lo fija un test. Para que sirviera tendría que contar la última época **en la que se escribió** y decir
+cuál fue, y eso es otro formato de cabecera.
+
+**Lo que se hizo.** Guardar 256 cadenas de época ≥ 1, unas 128 idas y vueltas, con fecha, y tirarlas a los
+8 días. Las de la época 0 siguen siendo 3 y no caducan: salen de `S`. Es un cambio local, sin nada nuevo
+en el cable. El estado pasa al formato 4 y ocupa 16 KB más como mucho.
+
+**El coste.** Quien se lleve el estado puede abrir, de esas épocas, **lo que no llegó a recibirse**, si lo
+tiene grabado. Lo recibido no: la cadena va siempre por delante. Es lo mismo que ya pasaba con las claves
+saltadas, y con el mismo plazo que las sesiones aparcadas.
+
+**De paso**, las claves saltadas de la época 0 tienen cupo propio. Con uno común, tres sobres de quien
+tuviera `S`, cada uno con un hueco de mil, echaban a todas las demás.
 
 ## 2. Por qué no el doble ratchet tal cual
 

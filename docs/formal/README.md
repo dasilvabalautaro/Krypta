@@ -36,6 +36,9 @@ Tamarin necesita para cerrar las pruebas. También se prueban.
   (`RatchetPropertyTest` con relojes y linajes forjados, `ChatServiceTest`). Su primera versión
   encontró una reflexión: el modelo no llevaba el sentido en la clave de la época 0. Krypta sí lo
   lleva.
+  Sus dos reglas de relevo exigen un linaje **estrictamente mayor**. No modela los otros disparos de R2
+  (el mismo linaje, sea en una época posterior o en la misma, y bajar cuando nadie contesta) ni las
+  sesiones aparcadas, que llegaron después. Eso lo cubren solo los tests de Kotlin.
 - Ninguno ve **condiciones de carrera** (H-0): en un modelo simbólico cada regla es atómica.
 - Ninguno ve **la reutilización de nonce** (W-16): AES-GCM es aquí un cifrado ideal. Eso lo fija
   `RatchetCompromisoTest`.

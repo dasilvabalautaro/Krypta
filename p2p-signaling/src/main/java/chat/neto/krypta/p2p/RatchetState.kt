@@ -79,7 +79,7 @@ data class RatchetState(
      * la raíz y la privada de esa época; lo de la época en curso va en [PastChain]. No guarda la cadena
      * de envío: por una sesión aparcada no se vuelve a escribir en la misma época.
      *
-     * Se gasta al usarla y caduca ([Ratchet.SUSPENDED_TTL_MS]): mientras esté, quien obtenga el estado
+     * Se gasta al usarla y caduca ([Ratchet.LATE_TTL_MS]): mientras esté, quien obtenga el estado
      * puede abrir esa época.
      */
     data class SuspendedSession(
@@ -109,9 +109,11 @@ data class RatchetState(
         val n: Int,
         /** Solo en la época 0 v4: la propuesta del emisor a la que va atada esta cadena. */
         val bound: ByteArray? = null,
+        /** Unix millis de cuándo se retiró, para caducarla ([Ratchet.LATE_TTL_MS]). */
+        val at: Long,
     ) {
         override fun equals(other: Any?) = other is PastChain &&
-            lineage == other.lineage && epoch == other.epoch && n == other.n &&
+            lineage == other.lineage && epoch == other.epoch && n == other.n && at == other.at &&
             chainKey.contentEquals(other.chainKey) &&
             (bound?.contentEquals(other.bound) ?: (other.bound == null))
 
@@ -173,6 +175,7 @@ data class RatchetState(
         for (p in past) {
             out.writeLong(p.lineage); out.writeInt(p.epoch); out.writeBlob(p.chainKey); out.writeInt(p.n)
             out.writeBlob(p.bound ?: ByteArray(0))
+            out.writeLong(p.at)
         }
         out.writeInt(skipped.size)
         for (s in skipped) {
@@ -197,16 +200,23 @@ data class RatchetState(
 
     companion object {
         /**
-         * 3 desde el 23 dic 2026 (E-7): añade las sesiones aparcadas, si la conversación salió alguna
+         * 4 desde el 23 dic 2026 (E-8): cuándo se retiró cada cadena. Las de un estado anterior no lo
+         * dicen; se leen con [UNDATED] y cuentan desde el primer uso.
+         *
+         * 3, del mismo día (E-7): añade las sesiones aparcadas, si la conversación salió alguna
          * vez de la época 0, y de qué propuesta es cada clave saltada. El 2 se sigue leyendo, sin ninguna aparcada.
          *
          * 2 desde el protocolo v4 (11 oct 2026): añade los flags v4 y la propuesta atada. El 1 se
          * sigue leyendo, con todo eso a falso. Un cliente anterior que lea un 2 lo trata como
          * ilegible y reengancha la conversación, que es el camino previsto para un estado perdido.
          */
-        private const val FORMAT_VERSION = 3
+        private const val FORMAT_VERSION = 4
+        private const val FORMAT_V3 = 3
         private const val FORMAT_V2 = 2
         private const val FORMAT_V1 = 1
+
+        /** Fecha en el futuro: [Ratchet] la cambia por la hora en cuanto usa el estado. */
+        private const val UNDATED = Long.MAX_VALUE
 
         /** Lee un estado serializado por [encode]; lanza si el blob no es de una versión conocida. */
         fun decode(bytes: ByteArray): RatchetState {
@@ -214,7 +224,8 @@ data class RatchetState(
             val version = r.byte()
             require(version in FORMAT_V1..FORMAT_VERSION) { "estado de ratchet versión $version desconocida" }
             val v2 = version >= FORMAT_V2
-            val v3 = version >= FORMAT_VERSION
+            val v3 = version >= FORMAT_V3
+            val v4 = version >= FORMAT_VERSION
             val lineage = r.long()
             val epoch = r.int()
             val sendDir = r.byte()
@@ -231,8 +242,12 @@ data class RatchetState(
             // Los contadores van acotados por lo que queda del blob: `List(n)` reserva `n`
             // huecos ANTES de leer nada, y con un contador corrupto a 2³¹ eso sería un
             // OutOfMemoryError, no un "blob truncado" (cerrado de paso al arreglar `blob()`).
-            val past = List(r.count(minBytesEach = if (v2) PAST_CHAIN_MIN_BYTES + 4 else PAST_CHAIN_MIN_BYTES)) {
-                PastChain(r.long(), r.int(), r.blob(), r.int(), if (v2) r.blob().takeIf { it.isNotEmpty() } else null)
+            val past = List(r.count(PAST_CHAIN_MIN_BYTES + (if (v2) 4 else 0) + (if (v4) 8 else 0))) {
+                PastChain(
+                    r.long(), r.int(), r.blob(), r.int(),
+                    bound = if (v2) r.blob().takeIf { it.isNotEmpty() } else null,
+                    at = if (v4) r.long() else UNDATED,
+                )
             }
             val skipped = List(r.count(minBytesEach = if (v3) SKIPPED_KEY_MIN_BYTES + 4 else SKIPPED_KEY_MIN_BYTES)) {
                 SkippedKey(r.long(), r.int(), r.int(), r.blob(), if (v3) r.blob().takeIf { it.isNotEmpty() } else null)

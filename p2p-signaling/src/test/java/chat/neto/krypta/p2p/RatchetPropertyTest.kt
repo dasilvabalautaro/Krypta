@@ -468,13 +468,12 @@ class RatchetPropertyTest {
      * adelanta a lo que venía detrás o no, al azar (directo frente a buzón). Ningún mensaje legítimo se
      * puede perder y ninguna clave se puede repetir. Sin las sesiones aparcadas, falla.
      *
-     * Lo que está en vuelo va acotado a [atasco] sobres por sentido, menos de los que se escriben entre
-     * dos relevos. Con atascos que abarcan muchos se pierden mensajes por los topes de cadenas
-     * retiradas o de sesiones aparcadas; lo de las cadenas es E-8 de docs/AUDITORIA-2026-12-18.md.
+     * Lo que está en vuelo va acotado a [atasco] sobres por sentido. Eran 6 hasta E-8: con más, los relevos
+     * expulsaban cadenas retiradas que aún hacían falta. El límite que queda son las 8 sesiones aparcadas.
      */
     @Test
     fun `las cabeceras falsas no hacen perder ningun mensaje`() {
-        val atasco = 6
+        val atasco = 40
         var relevos = 0
         for (seed in 601L..800L) {
             val rnd = Random(seed)
@@ -544,5 +543,54 @@ class RatchetPropertyTest {
             while (colas.any { it.isNotEmpty() }) { entregar(0); entregar(1) }
         }
         assertTrue("el sorteo apenas forzó relevos ($relevos)", relevos > 500)
+    }
+
+    /**
+     * **E-8 bajo caos.** Una pareja sana: unos sobres llegan en el acto (directo) y otros esperan en el
+     * buzón mientras se sigue hablando, hasta 150 pasos. La época avanza con cada mensaje recibido, así
+     * que esperan decenas de épocas. Ninguno se puede perder ni abrirse dos veces.
+     */
+    @Test
+    fun `lo que espera en el buzon mientras se sigue hablando no se pierde`() {
+        var maxEpocas = 0
+        for (seed in 901L..1000L) {
+            val rnd = Random(seed)
+            val now = 1_000_000L
+            val st = arrayOf(
+                ratchet.initial(secret, alice, bob, now, v4 = true),
+                ratchet.initial(secret, bob, alice, now, v4 = true),
+            )
+            class Atascado(val de: Int, val texto: String, val wire: ByteArray, val hasta: Int)
+            val buzon = mutableListOf<Atascado>()
+
+            fun entregar(de: Int, texto: String, wire: ByteArray) {
+                val a = 1 - de
+                maxEpocas = maxOf(maxEpocas, st[a].epoch - Ratchet.Header.decode(wire)!!.epoch)
+                try {
+                    val r = ratchet.decrypt(st[a], secret, wire, v4 = true, now = now)
+                    assertEquals(texto, String(r.plaintext))
+                    st[a] = r.state
+                } catch (e: RatchetException) {
+                    fail("semilla $seed: se pierde $texto (${e.message})")
+                }
+                if (Ratchet.isEpochZero(wire)) return // la 0 la para la huella, no el ratchet
+                try {
+                    ratchet.decrypt(st[a], secret, wire, v4 = true, now = now)
+                    fail("semilla $seed: $texto se abre dos veces")
+                } catch (_: RatchetException) {
+                }
+            }
+
+            repeat(300) { paso ->
+                buzon.filter { it.hasta <= paso }.shuffled(rnd).forEach { buzon.remove(it); entregar(it.de, it.texto, it.wire) }
+                val de = rnd.nextInt(2)
+                val s = ratchet.encrypt(st[de], "m$paso".toByteArray(), v4 = true, now = now)
+                st[de] = s.state
+                if (rnd.nextInt(8) == 0) buzon += Atascado(de, "m$paso", s.ciphertext, paso + rnd.nextInt(150))
+                else entregar(de, "m$paso", s.ciphertext)
+            }
+            buzon.shuffled(rnd).forEach { entregar(it.de, it.texto, it.wire) }
+        }
+        assertTrue("el sorteo apenas retrasó nada ($maxEpocas épocas)", maxEpocas > 50)
     }
 }

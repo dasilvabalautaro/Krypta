@@ -174,14 +174,14 @@ from Signal's double ratchet is in [DISENO-ratchet.md](DISENO-ratchet.md) §2.
 | `myCurPub` | My public key for the current epoch (32 zero bytes in epoch 0) |
 | `nextPriv`, `nextPub` | My proposal for epoch `e+1` |
 | `peerNextPub` | The other side's proposal for `e+1`, if it has arrived |
-| `past` | Retired receiving chains: `(L, e, chain key, n)`. Up to 3 of epoch ≥ 1 and, separately, up to 3 of epoch 0 |
-| `skipped` | Up to 2,000 skipped message keys: `(L, e, N, mk)`. In v4 epoch 0 they also carry the proposal their chain is bound to |
+| `past` | Retired receiving chains: `(L, e, chain key, n, when)`. Up to 256 of epoch ≥ 1, which expire after 8 days, and, separately, up to 3 of epoch 0 |
+| `skipped` | Skipped message keys: `(L, e, N, mk)`. Up to 2,000 of epoch ≥ 1 and, separately, up to 2,000 of epoch 0. In v4 epoch 0 they also carry the proposal their chain is bound to |
 | `suspended` | Up to 8 sessions **parked** when changing lineage: `(L, e, RK(e), nextPriv, nextPub, nextV4, sendN, when)`. They expire after 8 days (§5.7) |
 | `established` | The conversation has left epoch 0 at some point, in this lineage or another (for R3) |
 | `nextV4`, `epochV4`, `peerNextV4` | v4 (§5.10): my proposal is v4; the current epoch uses v4 derivations; the other side's proposal is v4 |
 | `recvBound` | v4, epoch 0: the other side's proposal that `recvChain` is bound to (null = unbound). Each chain in `past` carries its own too |
 
-It is serialised (`RatchetState.encode`, format 3 since 23 Dec 2026; formats 1 and 2 are still read) and stored as an opaque blob in the encrypted
+It is serialised (`RatchetState.encode`, format 4 since 23 Dec 2026; formats 1 to 3 are still read) and stored as an opaque blob in the encrypted
 database. `nextPriv` is inside it, and so are those of the parked sessions; what is **not** inside is `S`, which is derived when needed.
 
 ### 5.2 Derivations
@@ -340,9 +340,14 @@ with v4 is in §5.10.
 
 ### 5.8 Limits
 
-`MAX_SKIP = 1000` keys per gap; `MAX_SKIPPED_KEYS = 2000` in total (oldest discarded first);
-`MAX_PAST_CHAINS = 3`, for epoch ≥ 1 chains and for epoch-0 chains separately; `MAX_SUSPENDED = 8`;
-`SUSPENDED_TTL_MS` = 8 days; `UNANSWERED_MS` = 5 min.
+`MAX_SKIP = 1000` keys per gap; `MAX_SKIPPED_KEYS = 2000`, for epoch ≥ 1 keys and for epoch-0 keys
+separately (oldest discarded first); `MAX_PAST_CHAINS = 256` of epoch ≥ 1 and `MAX_PAST_ZERO = 3` of
+epoch 0; `MAX_SUSPENDED = 8`; `LATE_TTL_MS` = 8 days, for retired chains of epoch ≥ 1 and parked
+sessions; `UNANSWERED_MS` = 5 min.
+
+The epoch advances with every message received, so `MAX_PAST_CHAINS` is how late an envelope can be
+while the pair keeps talking: about 128 round trips. Until 23 Dec 2026 it was 3 chains, and an envelope
+was lost after two (E-8 of [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md)).
 
 ### 5.9 Persistence, exclusion and deduplication (`RatchetSessions`)
 
@@ -662,7 +667,7 @@ protocol has yet had formal analysis or external review** (see
 | **P1** | Confidentiality of content | A1, A2 | Tested | `RatchetTest`, `AesGcmMessageCipherTest`, `RatchetPropertyTest` ("nothing opens as another message") |
 | **P2** | Integrity of envelope and header against anyone without `S` | A1, A2 | Tested | `RatchetTest` (forged header), `RatchetPaddingTest` (padding bit), `ParserFuzzTest` |
 | **P3** | No `(L, e, N)` triple repeats for one sender, and therefore no key or nonce | — | Tested, **conditional**: on no lineage ever repeating with a v3 contact (W-16; in v4 epoch 0 is bound to a fresh proposal) and on the state never rolling back to an earlier copy (requires root). If it fails, it is AES-GCM nonce reuse | `RatchetPropertyTest` (sequential), `RatchetSessionsTest` (concurrent, since 14 Sep 2026); the counterexample is in `RatchetCompromisoTest` |
-| **P4** | Forward secrecy for messages of epoch ≥ 1: compromising identity and state at *t* does not open what was delivered before *t* | A5 | Claimed, **with exceptions**: epoch 0 (W-1), **the compromised device's current epoch with a contact still on v3** (W-15; closed in v4) and skipped keys, retired chains and parked sessions still stored at *t* (a parked one opens the next epoch of an abandoned lineage, for up to 8 days; §5.7). "Not kept" means not in the logical state; physical erasure (memory, free database pages) is not guaranteed | `RatchetCompromisoTest` pins W-15 on v3 and checks that v4 closes it; compromise at *t* in general is the first thing the formal model must cover |
+| **P4** | Forward secrecy for messages of epoch ≥ 1: compromising identity and state at *t* does not open what was delivered before *t* | A5 | Claimed, **with exceptions**: epoch 0 (W-1), **the compromised device's current epoch with a contact still on v3** (W-15; closed in v4) and skipped keys, retired chains and parked sessions still stored at *t* (a retired chain opens what was **never received** of its epoch, for up to 8 days; a parked one opens the next epoch of an abandoned lineage, for up to 8 days; §5.7). "Not kept" means not in the logical state; physical erasure (memory, free database pages) is not guaranteed | `RatchetCompromisoTest` pins W-15 on v3 and checks that v4 closes it; compromise at *t* in general is the first thing the formal model must cover |
 | **P5** | Post-compromise recovery against a **passive** attacker: after a DH round it did not see, it can no longer read | A5 passive | Claimed, not tested. Requires fresh ephemeral private keys, unknown to the attacker, **on both sides** | Same |
 | **P6** | Post-compromise recovery against an **active** attacker | A4, A5 active | **Does not hold** | W-3, W-4 (`RatchetTest`: "a forged lineage hijacks the session") |
 | **P7** | A genuine **ratchet** envelope is delivered at most once, also after deleting and re-adding the contact: in epochs ≥ 1 because its key is spent, and in epoch 0 because its fingerprint is not deleted. Exceptions in W-2 | A1 | Tested | `RatchetSessionsTest` (60 seeds with deletions in between), `RatchetSeenPruneSqlTest`, `RoomRatchetStoreForgetTest`, `ChatServiceTest` |
@@ -690,7 +695,7 @@ protocol has yet had formal analysis or external review** (see
 | **W-6** | Lineage monotonicity comes from the clock. **The real effect is on availability**: whoever loses their state with the clock behind the current lineage (restoring with the wrong date set, or a current lineage created by a phone whose clock ran ahead) creates a lower lineage; what they write arrives but never leaves epoch 0, what is written to them **is lost**, and fixing the clock does not help (§5.7). Repeating keys would require creating a lineage in the same millisecond as an earlier one (that is W-16) | — | **Fixed with v4 contacts on 11 Oct 2026** by the relay (R2): the message that triggers it is lost, not the following ones (`ChatServiceTest`, `RatchetPropertyTest`). The opposite case, a clock more than 10 min **ahead**, was still open (the other side does not adopt because of R1 and its lineage is lower, so there was no relay) and was closed on 23 Dec 2026: what arrives in the first 5 min is lost. **Remaining**: while a new session's lineage is above the other side's cap and nobody writes in an epoch ≥ 1, the two can read each other but do not leave epoch 0. With v3 contacts unchanged; pinned in `RatchetTest` |
 | **W-7** | No post-quantum protection: everything is X25519, and the PeerID *is* the public key | A6 | [DISENO-postcuantico.md](DISENO-postcuantico.md) |
 | **W-8** | **Call frames** carry no counter or window, and the key is the same in both directions: **the application layer** cannot tell a replayed, reordered or reflected frame. **Limited impact as long as libp2p's transport security (TLS 1.3 or Noise) keeps end-to-end authenticity, ordering and anti-replay**, and this was checked (15 Sep 2026): a middlebox that duplicates, reorders or reflects bytes kills the connection without delivering anything twice, and a relay sees neither the frame nor what is negotiated inside the circuit. The tests negotiated TLS 1.3. Not checked: the direct QUIC path after DCUtR (by inspection, go-libp2p does not use 0-RTT). It gives no freshness against a compromised end nor against code that re-injects frames after the transport, and it does not replace a counter if the transport changes. And the app cannot verify it at runtime: go-libp2p leaves `ConnState().Security` empty on relayed connections | A1, if the transport changed | Question for the review (§15.5); evidence in [REVISION-protocolo-2026-09-14.md](REVISION-protocolo-2026-09-14.md) §8 |
-| **W-9** | `PN` is transmitted and not used; the previous epoch's keys come from the retired chain, bounded by `MAX_SKIP` | — | Question for the review |
+| **W-9** | `PN` is transmitted and not used. It would not be enough either: when taking turns, each side writes in every other epoch, so `PN`, which counts the previous one, is always 0. Keys for what arrives late come from the retired chain, bounded by `MAX_SKIP`, `MAX_PAST_CHAINS` and `LATE_TTL_MS`; past that, the envelope is lost | — | E-8 of AUDITORIA-2026-12-18; `RatchetTest`, `RatchetPropertyTest` |
 | **W-10** | Mailbox and rendezvous labels are **derivable from `S` forever**: whoever obtains an identity can tell which labels belonged to that pair in any past dump | A4 | DISENO-ratchet §7.2 |
 | **W-11** | The `.krbk` is protected only by its passphrase (PBKDF2, 310,000 iterations): whoever obtains it can try passphrases without limit, and success is A4 | A4 | security-model §7 |
 | **W-12** | The same Ed25519 seed is used for signing (libp2p's Noise) and, converted, for X25519 | — | Question for the review |
@@ -747,8 +752,8 @@ Test names are mostly in Spanish, as is most of the code's commentary.
    transport, checked by tests. Is a per-frame counter with separate keys per direction worth adding,
    so as not to depend on it? Is the `invite` rule of §8 sufficient (once per `callId` in RAM, 10 min
    into the future, 45 s into the past, idempotent missed-call row)?
-6. **Unused `PN`** (W-9) and a global `MAX_SKIPPED_KEYS = 2000` that discards the oldest: is there a
-   loss or abuse that has not been seen?
+6. **Unused `PN`** (W-9), 256 retired chains kept for 8 days and 2,000 skipped keys of each kind, with
+   the oldest discarded first: is there a loss or abuse that has not been seen?
 7. **Capability negotiation** (§7): can a downgrade be forced by any path other than the `V`
    announcement?
 8. **Reuse of the Ed25519 seed** for signing and for X25519 (W-12).

@@ -87,7 +87,7 @@ del §6.
 | E-5 | Secretos sin borrar de memoria; caché de `S` sin desalojo | Baja | Bajo | Sin verificar | Oleada 3 |
 | E-6 | Endurecimientos: arranque del nodo sin cerrojo, tipo Ed25519, tope de HKDF | Inform. | Informativo | Sin verificar | Oleada 3 |
 | E-7 | R2 reinicia la sesión con una cabecera sin autenticar y destruye `nextPriv` | Media | Medio | ✅ Pérdida reproducida y arreglada (23 dic 2026) | 7 |
-| E-8 | `past`/`skipped`: desalojo prematuro, contaminación desde la época 0, `SkippedKey` sin `bound` | Media | Medio (prov.) | Dos de los tres confirmados y arreglados con la tarea 7; queda el retraso con `PN` sin usar | 7 y 8 |
+| E-8 | `past`/`skipped`: desalojo prematuro, contaminación desde la época 0, `SkippedKey` sin `bound` | Media | Medio | Los tres confirmados y arreglados (tareas 7 y 8). `PN` no era el arreglo | 7 y 8 |
 | E-9 | `openDetachedZero` inalcanzable; P7/W-2 desfasadas; alcance de Tamarin | Inform. | Informativo | P7/W-2 confirmada (vía E-12); el resto sin verificar | 5 |
 | E-10 | Atomicidad: efectos dentro de la transacción, `sincePrune`, borrado de contacto, `PENDING` | Media | Medio | Parcial (ver §4) | 8 |
 | E-11 | `DiskFileStore`: `fileId` = `sent`/`staging`, colisiones entre chats, 32 MiB en memoria | Media | Medio | Confirmado (lectura) | Oleada 3 |
@@ -227,6 +227,19 @@ La severidad queda pendiente del test de propiedades.
 1253): las claves saltadas dicen ahora de qué propuesta son. Del segundo, las **cadenas** de la época 0
 tienen su propio cupo; las **claves saltadas** siguen compartiendo las 2000. El tercero, sin empezar.
 
+**Hecho el 23 dic 2026 (tarea 8).** Lo que faltaba, reproducido antes de arreglar:
+
+- **El sobre retrasado se perdía**, a las dos idas y vueltas, y se confirmaba en el buzón. La severidad
+  se queda en media: hace falta que un sobre espere mientras la pareja habla por otro camino, pero
+  entonces la pérdida es segura y nadie la ve.
+- **`PN` no lo arregla**, y el plan lo daba por hecho: hablando por turnos vale siempre 0. Se guardan 256
+  cadenas retiradas durante 8 días en vez de 3 sin plazo. El porqué y el coste, en
+  [DISENO-ratchet.md](DISENO-ratchet.md) §1.15.
+- **Las claves saltadas** de la época 0 ya no comparten cupo con las demás.
+
+Nada cambia en el cable ni en la versión de la base; el estado del ratchet pasa al formato 4. La prueba de
+las cabeceras falsas (E-7) corre ahora con 40 sobres atascados por sentido; antes el límite era 6.
+
 ### E-9 (Informativo) — Especificación y modelos
 
 **Confirmado:** P7 y W-2 dicen que fuera de la ventana de 8 días ∪ 500 la época 0 se puede
@@ -237,8 +250,9 @@ y se corrige con E-12, en los dos idiomas (hecho el 23 dic 2026).
 **Descartado el 23 dic 2026:** que `openDetachedZero` fuera inalcanzable, y por tanto que §5.10 («sin
 tocar el estado») no se cumpliera. La alcanza `RatchetPropertyTest`, por ejemplo con la semilla 897.
 
-**Sin verificar:** las abstracciones de los modelos Tamarin (M2b no modela el disparo de R2
-por linaje igual). Se revisan con E-8.
+**Confirmado el 23 dic 2026:** M2b solo modela relevos hacia un linaje estrictamente mayor. No cubre el
+mismo linaje, ni bajar cuando nadie contesta, ni las sesiones aparcadas. Está dicho en
+[formal/README.md](formal/README.md); el modelo no se ha ampliado.
 
 ### E-10 (Medio, parcial) — Atomicidad
 
@@ -551,8 +565,8 @@ Cada punto se corrige en la tarea de su hallazgo, en el mismo commit que el cód
 | ✅ Especificación (ES y EN), P7 y W-2 | La época 0 se reproduce fuera de la ventana | Las huellas fijadas, y sus dos excepciones (borrar el contacto, `.krbk`) | E-12 |
 | ✅ Especificación (ES y EN), P9 | La supresión del `V` dura lo que dura el ataque | Lo que pasa tras arreglar E-13 | E-13 |
 | ✅ Especificación (ES y EN), W-6 | Arreglada en v4 por R2 | El reloj adelantado y la misma época, confirmados y arreglados | E-7, E-12 |
-| Especificación (ES y EN), §5.10 | Las hermanas de la época 0 se abren sin tocar el estado | Lo que haga el código tras E-8/E-9 | E-8, E-9 |
-| `formal/README.md` | — | Que M2b solo modela linajes estrictamente crecientes | E-9 |
+| ✅ Especificación (ES y EN), §5.10 | Las hermanas de la época 0 se abren sin tocar el estado | Nada: es lo que hace el código en el linaje vigente (E-9) | E-8, E-9 |
+| ✅ `formal/README.md` | — | Que M2b solo modela linajes estrictamente crecientes | E-9 |
 
 ---
 

@@ -170,14 +170,14 @@ doble ratchet de Signal está en [DISENO-ratchet.md](DISENO-ratchet.md) §2.
 | `myCurPub` | Mi pública de la época actual (32 ceros en la época 0) |
 | `nextPriv`, `nextPub` | Mi propuesta para la época `e+1` |
 | `peerNextPub` | La propuesta del otro para `e+1`, si ha llegado |
-| `past` | Cadenas de recepción retiradas: `(L, e, clave de cadena, n)`. Hasta 3 de época ≥ 1 y, aparte, hasta 3 de la época 0 |
-| `skipped` | Hasta 2000 claves de mensajes saltados: `(L, e, N, mk)`. En la época 0 v4 llevan también la propuesta a la que va atada su cadena |
+| `past` | Cadenas de recepción retiradas: `(L, e, clave de cadena, n, cuándo)`. Hasta 256 de época ≥ 1, que caducan a los 8 días, y, aparte, hasta 3 de la época 0 |
+| `skipped` | Claves de mensajes saltados: `(L, e, N, mk)`. Hasta 2000 de época ≥ 1 y, aparte, hasta 2000 de la época 0. En la época 0 v4 llevan también la propuesta a la que va atada su cadena |
 | `suspended` | Hasta 8 sesiones **aparcadas** al cambiar de linaje: `(L, e, RK(e), nextPriv, nextPub, nextV4, sendN, cuándo)`. Caducan a los 8 días (§5.7) |
 | `established` | La conversación salió alguna vez de la época 0, en este linaje o en otro (para R3) |
 | `nextV4`, `epochV4`, `peerNextV4` | v4 (§5.10): mi propuesta es v4; la época actual usa derivaciones v4; la propuesta del otro es v4 |
 | `recvBound` | v4, época 0: la propuesta del otro a la que está atada `recvChain` (null = sin atar). Cada cadena de `past` lleva también la suya |
 
-Se serializa (`RatchetState.encode`, formato 3 desde el 23 dic 2026; el 1 y el 2 se siguen leyendo) y se guarda como blob opaco en la base cifrada.
+Se serializa (`RatchetState.encode`, formato 4 desde el 23 dic 2026; del 1 al 3 se siguen leyendo) y se guarda como blob opaco en la base cifrada.
 Dentro van `nextPriv` y las de las sesiones aparcadas; lo que **no** va es `S`, que se deriva cuando hace falta.
 
 ### 5.2 Derivaciones
@@ -337,9 +337,14 @@ Lo que cambia con la v4 está en §5.10.
 
 ### 5.8 Límites
 
-`MAX_SKIP = 1000` claves por hueco; `MAX_SKIPPED_KEYS = 2000` en total (se descartan las más
-antiguas); `MAX_PAST_CHAINS = 3`, para las de época ≥ 1 y para las de la época 0 por separado;
-`MAX_SUSPENDED = 8`; `SUSPENDED_TTL_MS` = 8 días; `UNANSWERED_MS` = 5 min.
+`MAX_SKIP = 1000` claves por hueco; `MAX_SKIPPED_KEYS = 2000`, para las de época ≥ 1 y para las de la
+época 0 por separado (se descartan las más antiguas); `MAX_PAST_CHAINS = 256` de época ≥ 1 y
+`MAX_PAST_ZERO = 3` de la época 0; `MAX_SUSPENDED = 8`; `LATE_TTL_MS` = 8 días, para las cadenas
+retiradas de época ≥ 1 y las sesiones aparcadas; `UNANSWERED_MS` = 5 min.
+
+La época avanza con cada mensaje recibido, así que `MAX_PAST_CHAINS` es cuánto puede retrasarse un sobre
+mientras la pareja sigue hablando: unas 128 idas y vueltas. Hasta el 23 dic 2026 eran 3 cadenas, y se
+perdía a las dos (E-8 de [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md)).
 
 ### 5.9 Persistencia, exclusión y deduplicación (`RatchetSessions`)
 
@@ -651,7 +656,7 @@ este protocolo tiene todavía análisis formal ni revisión externa** (ver
 | **P1** | Confidencialidad del contenido | A1, A2 | Probada | `RatchetTest`, `AesGcmMessageCipherTest`, `RatchetPropertyTest` («nada se abre como otro mensaje») |
 | **P2** | Integridad del sobre y de la cabecera frente a quien no tiene `S` | A1, A2 | Probada | `RatchetTest` (cabecera forjada), `RatchetPaddingTest` (bit de relleno), `ParserFuzzTest` |
 | **P3** | Ninguna terna `(L, e, N)` se repite en un mismo emisor, y por tanto ninguna clave ni nonce | — | Probada, **condicionada**: a que ningún linaje se repita con un contacto v3 (W-16; en v4 la época 0 va atada a una propuesta nueva) y a que el estado no retroceda a una copia anterior (exige root). Si falla, es reutilización de nonce de AES-GCM | `RatchetPropertyTest` (secuencial), `RatchetSessionsTest` (concurrente, desde el 14 sep 2026); el contraejemplo, en `RatchetCompromisoTest` |
-| **P4** | Secreto hacia adelante para mensajes de época ≥ 1: comprometer identidad y estado en *t* no abre lo entregado antes de *t* | A5 | Afirmada, **con excepciones**: la época 0 (W-1), **la época vigente del dispositivo comprometido con un contacto que aún va por v3** (W-15; cerrada en v4) y las claves saltadas, cadenas retiradas y sesiones aparcadas que sigan guardadas en *t* (una aparcada abre la época siguiente de un linaje abandonado, hasta 8 días; §5.7). «No se guarda» quiere decir que no está en el estado lógico; el borrado físico (memoria, páginas libres de la base) no se garantiza | `RatchetCompromisoTest` fija W-15 en v3 y comprueba que v4 la cierra; el compromiso en *t* en general es la primera cosa que debe cubrir el modelo formal |
+| **P4** | Secreto hacia adelante para mensajes de época ≥ 1: comprometer identidad y estado en *t* no abre lo entregado antes de *t* | A5 | Afirmada, **con excepciones**: la época 0 (W-1), **la época vigente del dispositivo comprometido con un contacto que aún va por v3** (W-15; cerrada en v4) y las claves saltadas, cadenas retiradas y sesiones aparcadas que sigan guardadas en *t* (una cadena retirada abre lo que **no llegó** a recibirse de su época, hasta 8 días; una aparcada abre la época siguiente de un linaje abandonado, hasta 8 días; §5.7). «No se guarda» quiere decir que no está en el estado lógico; el borrado físico (memoria, páginas libres de la base) no se garantiza | `RatchetCompromisoTest` fija W-15 en v3 y comprueba que v4 la cierra; el compromiso en *t* en general es la primera cosa que debe cubrir el modelo formal |
 | **P5** | Recuperación tras un compromiso frente a un atacante **pasivo**: tras una ronda de DH que no ha visto, vuelve a no leer | A5 pasivo | Afirmada, no probada. Exige privadas efímeras nuevas, que el atacante no conozca, **en los dos lados** | Ídem |
 | **P6** | Recuperación tras un compromiso frente a un atacante **activo** | A4, A5 activos | **No se cumple** | W-3, W-4 (`RatchetTest`: «un linaje forjado secuestra la sesión») |
 | **P7** | Un sobre genuino **del ratchet** se entrega como mucho una vez, también después de borrar y volver a añadir al contacto: en las épocas ≥ 1 porque su clave se gasta, y en la época 0 porque su huella no se borra. Excepciones, en W-2 | A1 | Probada | `RatchetSessionsTest` (60 semillas con borrados por medio), `RatchetSeenPruneSqlTest`, `RoomRatchetStoreForgetTest`, `ChatServiceTest` |
@@ -679,7 +684,7 @@ este protocolo tiene todavía análisis formal ni revisión externa** (ver
 | **W-6** | La monotonía del linaje la da el reloj. **El efecto real es de disponibilidad**: quien pierde el estado con el reloj por detrás del linaje vigente (restaurar con la fecha mal puesta, o un linaje vigente creado por un móvil con el reloj adelantado) crea un linaje menor; lo que escribe llega pero sin salir de la época 0, lo que le escriben **se pierde**, y corregir el reloj no lo arregla (§5.7). Repetir claves exigiría crear un linaje en el mismo milisegundo que uno anterior (eso es W-16) | — | **Arreglado con contactos v4 el 11 oct 2026** por el relevo (R2): se pierde el mensaje que lo dispara, no los siguientes (`ChatServiceTest`, `RatchetPropertyTest`). El caso contrario, el reloj **adelantado** más de 10 min, seguía abierto (el otro no adopta por R1 y su linaje es menor, así que no había relevo) y se cerró el 23 dic 2026: se pierde lo que llegue en los primeros 5 min. **Queda**: mientras el linaje de una sesión nueva pase del tope del otro y nadie escriba en una época ≥ 1, los dos se leen pero sin salir de la época 0. Con contactos v3 sigue igual; fijado en `RatchetTest` |
 | **W-7** | Sin post-cuántico: todo es X25519, y el PeerID *es* la clave pública | A6 | [DISENO-postcuantico.md](DISENO-postcuantico.md) |
 | **W-8** | Los **frames de una llamada** no llevan contador ni ventana, y la clave es la misma en los dos sentidos: **la capa de aplicación** no distingue un frame repetido, reordenado o devuelto al emisor. **Impacto limitado mientras la seguridad de transporte de libp2p (TLS 1.3 o Noise) mantenga autenticidad, orden y anti-replay de extremo a extremo**, y eso está comprobado (15 sep 2026): un intermediario que duplica, reordena o refleja bytes corta la conexión sin entregar nada repetido, y un relay no ve ni el frame ni lo negociado dentro del circuito. En los tests se negoció TLS 1.3. Sin comprobar: la vía QUIC directa tras DCUtR (por inspección, go-libp2p no usa 0-RTT). No da frescura frente a un extremo comprometido ni frente a código que reinyecte frames después del transporte, y no sustituye a un contador si cambia el transporte. Y la app no puede verificarlo en ejecución: go-libp2p deja vacío `ConnState().Security` en las conexiones relayed | A1, si cambiara el transporte | Pregunta para la revisión (§15.5); evidencia en [REVISION-protocolo-2026-09-14.md](REVISION-protocolo-2026-09-14.md) §8 |
-| **W-9** | `PN` se transmite y no se usa; las claves de la época anterior salen de la cadena retirada, acotadas por `MAX_SKIP` | — | Pregunta para la revisión |
+| **W-9** | `PN` se transmite y no se usa. Tampoco bastaría: hablando por turnos cada lado escribe una época sí y otra no, así que `PN`, que cuenta la anterior, vale siempre 0. Las claves de lo que llega tarde salen de la cadena retirada, acotadas por `MAX_SKIP`, `MAX_PAST_CHAINS` y `LATE_TTL_MS`; pasado eso, el sobre se pierde | — | E-8 de AUDITORIA-2026-12-18; `RatchetTest`, `RatchetPropertyTest` |
 | **W-10** | Etiquetas del buzón y rendezvous **derivables de `S` para siempre**: quien obtenga una identidad puede decir qué etiquetas eran de esa pareja en cualquier volcado pasado | A4 | DISENO-ratchet §7.2 |
 | **W-11** | El `.krbk` solo lo protege la frase (PBKDF2, 310 000 iteraciones): quien lo obtenga puede probar frases sin límite, y acertar es A4 | A4 | security-model §7 |
 | **W-12** | La misma semilla Ed25519 sirve para firmar (Noise de libp2p) y, convertida, para X25519 | — | Pregunta para la revisión |
@@ -734,8 +739,8 @@ este protocolo tiene todavía análisis formal ni revisión externa** (ver
    de libp2p, comprobado con tests. ¿Conviene un contador por frame y claves separadas por sentido
    para no depender de él? ¿Es suficiente la regla del `invite` de §8 (una vez por `callId` en RAM,
    10 min hacia el futuro, 45 s hacia el pasado, fila de perdida idempotente)?
-6. **`PN` sin usar** (W-9) y `MAX_SKIPPED_KEYS = 2000` global con descarte de las más antiguas:
-   ¿hay pérdida o abuso que no se haya visto?
+6. **`PN` sin usar** (W-9), 256 cadenas retiradas durante 8 días y 2000 claves saltadas de cada clase,
+   con descarte de las más antiguas: ¿hay pérdida o abuso que no se haya visto?
 7. **Negociación de capacidades** (§7): ¿se puede forzar una degradación por alguna vía que no sea
    el anuncio `V`?
 8. **Reutilización de la semilla** Ed25519 para firmar y para X25519 (W-12).
