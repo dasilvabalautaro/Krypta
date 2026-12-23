@@ -376,6 +376,7 @@ VPS puede ver el tráfico de red de la máquina, esto solo evita que el nodo lo 
 | Adjuntos, notas de voz, GIF | `filesDir/krypta_files/` | **Cifrados** (AES-256-GCM, clave envuelta por el Keystore) desde el 9 sep 2026. Los que ya estaban en el móvil siguen en claro: se leen igual, pero no se convierten. Abrir uno con otra app le entrega una copia en claro (queda en la caché hasta el siguiente arranque) |
 | Estado del ratchet por conversación | `krypta.db` (v7) | Dentro de la base cifrada. Es material que abre lo que está **por llegar**: borrarlo no rompe la conversación (se reengancha sola en la época 0) |
 | **Secreto compartido por contacto** | **En ningún sitio** (memoria durante la ejecución) | Se **deriva** por ECDH de la identidad y del PeerID cada vez que se lee el contacto (DB v6, 8 sep 2026). Antes se guardaba en claro y bastaba el fichero para descifrar todo el historial |
+| Registro de gasto de batería | `krypta_battery` (prefs) | **En claro.** Horas, nivel de batería y consumo de Krypta, unos ocho días; ni contactos ni mensajes. No se envía ni va en la copia. A quien extraiga el fichero le dice a qué horas estuvo el móvil sin enchufar |
 | Copia de seguridad `.krbk` | Donde el usuario elija | AES-256-GCM con clave PBKDF2-HMAC-SHA256 (310k iteraciones) de la frase-clave del usuario |
 
 Notas:

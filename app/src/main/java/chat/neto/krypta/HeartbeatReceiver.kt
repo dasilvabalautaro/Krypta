@@ -28,6 +28,7 @@ class HeartbeatReceiver : BroadcastReceiver() {
     lateinit var chat: ChatService
 
     override fun onReceive(context: Context, intent: Intent) {
+        beats++
         // goAsync + wakelock: mantiene CPU y ventana de red mientras se retira el buzón.
         val pending = goAsync()
         val wakeLock = context.getSystemService(PowerManager::class.java)
@@ -57,6 +58,11 @@ class HeartbeatReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        /** Latidos de este proceso, para [BatteryLog]. Solo escribe el hilo principal. */
+        @Volatile
+        var beats = 0L
+            private set
+
         private const val INTERVAL_MS = 2 * 60 * 1000L
         // Margen para que el sistema termine de desmontar el proceso antes de relanzarlo.
         private const val RESTART_DELAY_MS = 3_000L

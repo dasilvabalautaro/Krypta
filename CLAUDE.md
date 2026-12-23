@@ -241,7 +241,8 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
                 KryptaForegroundService, IncomingNotifier (owns every user-facing alert; attached
                 from the Application), KryptaNotifications, SettingsStore (theme,
                 wallpaper, notification content; pure rules in NotificationPrivacy & co.),
-                HeartbeatReceiver, DeliveryGuard (HiOS anti-freeze chain; rules in GuardPolicy), BootReceiver, AppLock, DiskFileStore +
+                HeartbeatReceiver, DeliveryGuard (HiOS anti-freeze chain; rules in GuardPolicy),
+                BatteryLog (hourly own-battery log, Ajustes → Gasto de batería; maths in BatteryReport), BootReceiver, AppLock, DiskFileStore +
                 FileVault, MediaCodec audio/video engines.
 :core           Pure domain: interfaces (ISignalingService, MessageRepository, ContactRepository,
                 MessageCipher, KeyExchange, FileStore, RatchetStore, TransactionRunner, Curve25519,

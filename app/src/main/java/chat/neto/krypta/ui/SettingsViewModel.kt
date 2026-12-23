@@ -15,6 +15,7 @@ import chat.neto.krypta.p2p.BackupClient
 import chat.neto.krypta.p2p.BootstrapResult
 import chat.neto.krypta.p2p.ChatClient
 import chat.neto.krypta.p2p.IdentityBackup
+import chat.neto.krypta.BatteryLog
 import chat.neto.krypta.SettingsStore
 
 /**
@@ -32,6 +33,7 @@ class SettingsViewModel internal constructor(
     private val documents: BackupDocuments,
     /** Preferencias locales de la UI (tema, fondo, avisos); la pantalla las lee y cambia aquí. */
     val settings: SettingsStore,
+    battery: BatteryLog,
     /** Donde va el trabajo que bloquea; los tests pasan uno que corre en el sitio. */
     private val io: CoroutineDispatcher,
 ) : ViewModel() {
@@ -42,7 +44,8 @@ class SettingsViewModel internal constructor(
         backup: BackupClient,
         documents: BackupDocuments,
         settings: SettingsStore,
-    ) : this(chat, backup, documents, settings, Dispatchers.IO)
+        battery: BatteryLog,
+    ) : this(chat, backup, documents, settings, battery, Dispatchers.IO)
 
     private val _myPeerId = MutableStateFlow("")
 
@@ -65,6 +68,9 @@ class SettingsViewModel internal constructor(
     val bootstrapError: StateFlow<String?> = _bootstrapError.asStateFlow()
 
     val diagnostics: StateFlow<List<String>> = chat.log
+
+    /** Gasto de batería por horas (ver [BatteryLog]). */
+    val batteryLines: StateFlow<List<String>> = battery.lines
 
     /** Activa o desactiva el mDNS. Surte efecto en el momento, en los dos sentidos. */
     fun setLanDiscovery(enabled: Boolean) {

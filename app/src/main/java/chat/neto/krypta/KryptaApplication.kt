@@ -3,6 +3,10 @@ package chat.neto.krypta
 import android.app.Application
 import chat.neto.krypta.p2p.ChatService
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
@@ -20,6 +24,11 @@ class KryptaApplication : Application() {
     @Inject
     lateinit var chatService: ChatService
 
+    @Inject
+    lateinit var batteryLog: BatteryLog
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate() // Hilt inyecta los campos aquí
         notifier.attach()
@@ -28,6 +37,8 @@ class KryptaApplication : Application() {
         // el aviso: un proceso revivido solo por una alarma también pasa por la Application.
         chatService.setWanCycleHook {
             DeliveryGuard.restartIfStalled(this)
+            // Aparte: juntar las cifras puede tardar y el ciclo WAN no tiene que esperarlo.
+            scope.launch { runCatching { batteryLog.tick() } }
             HeartbeatReceiver.reseedIfOverdue(this)
         }
         // Contra el congelado de HiOS (§13): también aquí, para que cubra cualquier arranque.

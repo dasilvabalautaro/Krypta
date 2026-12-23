@@ -80,6 +80,7 @@ fun SettingsScreen(
     bootstrapError: String?,
     wanStatus: WanStatus,
     diagnostics: List<String>,
+    batteryLines: List<String>,
     backupMessage: String?,
     restoredPeerId: String?,
     onBack: () -> Unit,
@@ -482,6 +483,9 @@ fun SettingsScreen(
                 }
             }
 
+            // Antes del Diagnóstico, que puede llevar 150 líneas debajo.
+            SettingsCard("Gasto de batería") { BatteryPanel(batteryLines) }
+
             SettingsCard("Diagnóstico") {
                 SettingsActionButton(
                     "Sonda de latencia de llamadas", KryptaPhoneIcon,
@@ -638,6 +642,37 @@ private fun SettingsCard(
         }
     }
 }
+
+/**
+ * Gasto de batería por horas ([chat.neto.krypta.BatteryLog]), el más reciente arriba. Al revés que
+ * el Diagnóstico, cada línea se ve entera, y el registro se puede copiar para mandarlo a revisar.
+ */
+@Composable
+private fun BatteryPanel(lines: List<String>) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    Text(
+        "Una línea por cada hora sin enchufar, con Krypta conectada. Se queda en este teléfono: solo " +
+            "sale si lo copias tú. No lleva contactos ni mensajes.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (lines.isEmpty()) return
+    SettingsActionButton(
+        "Copiar el registro de batería", KryptaCopyIcon,
+        modifier = Modifier.fillMaxWidth(),
+        onClick = {
+            clipboard.setText(AnnotatedString(lines.joinToString("\n")))
+            Toast.makeText(context, "Registro copiado", Toast.LENGTH_SHORT).show()
+        },
+    )
+    lines.takeLast(BATTERY_VISIBLE_LINES).asReversed().forEach { line ->
+        Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+    }
+}
+
+/** Líneas de batería que se ven; al copiar van todas. */
+private const val BATTERY_VISIBLE_LINES = 6
 
 /**
  * Botón de acción único para toda la pantalla de Ajustes (icono + texto, `FilledTonalButton`):

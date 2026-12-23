@@ -35,6 +35,7 @@ class DeliveryGuard : BroadcastReceiver() {
             log("guardia: ${(now - lastTurnAt) / 1000}s sin turno, el sistema detuvo la app")
         }
         lastTurnAt = now
+        turns++
         val app = context.applicationContext
         val pending = goAsync()
         main.postDelayed({
@@ -55,6 +56,11 @@ class DeliveryGuard : BroadcastReceiver() {
         /** `uptimeMillis` del último turno abierto. */
         @Volatile
         private var lastTurnAt = 0L
+
+        /** Turnos abiertos en este proceso, para [BatteryLog]. Solo escribe el hilo principal. */
+        @Volatile
+        var turns = 0L
+            private set
 
         @Volatile
         private var log: (String) -> Unit = {}

@@ -166,6 +166,13 @@ desacoplados y testeables.
     receptor nuestro puede esperar hasta 20 s. Por eso contestar y rechazar una llamada son
     `PendingIntent.getForegroundService` y no un receptor. El latido sí espera.
 
+  **Registro de batería (`BatteryLog`, 23 dic 2026)**, para saber lo que cuesta la guardia en
+  móviles con la versión de Play. Lo llama cada ciclo WAN, así que no despierta nada. Una vez por
+  hora, o al enchufar, lee `SystemHealthManager.takeMyUidSnapshot()` (las cifras propias, sin
+  permisos) y apunta la diferencia con la lectura anterior. Solo mide tramos a batería. Las cuentas
+  son `BatteryReport`, lógica pura; se guarda en las prefs `krypta_battery` (200 líneas) y se ve y se
+  copia en Ajustes → Gasto de batería.
+
   **Cuándo se calla**: solo si tienes **esa misma** conversación delante
   (`IncomingNotifier.setVisibleConversation`, que fija `ChatScreen` con un `DisposableEffect`).
   Antes bastaba con tener la app abierta en cualquier pantalla (`if (uiVisible) return`), así

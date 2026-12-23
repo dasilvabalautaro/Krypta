@@ -1,6 +1,7 @@
 package chat.neto.krypta.ui
 
 import android.net.Uri
+import chat.neto.krypta.BatteryLog
 import chat.neto.krypta.SettingsStore
 import chat.neto.krypta.data.crypto.KeyPrefs
 import chat.neto.krypta.p2p.BackupClient
@@ -52,6 +53,7 @@ class SettingsViewModelTest {
         backup = backup,
         documents = NoDocuments,
         settings = SettingsStore(MapPrefs(), appLockEnabled = { false }),
+        battery = BatteryLog(MapPrefs(), { false }, { 0L }, { error("no usado") }),
         io = UnconfinedTestDispatcher(),
     )
 

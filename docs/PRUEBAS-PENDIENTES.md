@@ -800,9 +800,19 @@ seguidas ni otras marcas. Y es una regla de HiOS 2.0.6: el fabricante puede camb
   - **El latido también espera**: 10,6 s en las dos entregas miradas, por 0,4 s de trabajo. Mientras,
     Android mantiene despierta la CPU por la alarma: 41,6 s en unos 16 min, con 4 latidos. Hay que mirarlo al
     medir la batería. La guardia en sí no toma ningún wake lock.
-- [ ] **Repetir la condición (a) con esa build**: mensajes y una llamada desde otro móvil, con la app
-  cerrada, contestando y rechazando desde la notificación. Y horas seguidas, no minutos.
-- [ ] Medir batería, desenchufado, con y sin guardia, incluida la espera del latido.
+- [ ] **Repetir la condición (a) con la versión de Play que lleve la guardia** (versionCode 11): mensajes
+  y una llamada desde otro móvil, con la app cerrada, contestando y rechazando desde la notificación.
+  Y horas seguidas, no minutos. Decisión del autor (23 dic): no se instala una build de depuración en
+  otro móvil, porque todos usan ya la de Play. La guardia se publica, por tanto, sin esta prueba.
+- [ ] **Medir la batería con el registro de la propia app** (`BatteryLog`), en móviles con la versión de
+  Play. Está en Ajustes → Gasto de batería, con botón de copiar. Pasos: dejar el móvil una noche sin
+  enchufar, con Krypta abierta antes de apagar la pantalla, y copiar el registro por la mañana.
+  - Lo que decide es **CPU despierta** con la pantalla apagada al 100 %, y el **wake lock** de Krypta,
+    que incluye lo que el latido espera a la guardia.
+  - Un móvil que no sea Transsion da la referencia sin guardia (`guardia 0`), aunque es otro móvil.
+  - Comprobado el 23 dic en el TECNO, 6 min con `dumpsys battery unplug`: coincide con `dumpsys
+    batterystats` en wake lock (831 ms) y pantalla apagada (330 s). HiOS no rellena los mAh por app, así
+    que esa cifra no sale. Por USB, la CPU siempre aparece despierta al 100 %: ahí no vale.
 - [ ] Pedir a Transsion la inclusión en su lista blanca, como tiene Signal.
 
 ### DECISIÓN (2 sep 2026): se deja como está, a la espera de más móviles

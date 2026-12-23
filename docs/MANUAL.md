@@ -293,6 +293,9 @@ añadiste.
   forzar modo solo-LAN.
 - **Estado WAN / Diagnóstico:** panel con el estado de conexión DHT/relay/wake y un log
   técnico, útil para reportar problemas.
+- **Gasto de batería:** una línea por cada hora sin enchufar, con lo que bajó la
+  batería del móvil y lo que Android le atribuye a Krypta. Se guarda solo en el teléfono, unos ocho
+  días; el botón de copiar es la única forma de sacarlo.
 - **📞 Latencia:** mide el *ping* real sobre la red P2P (útil antes de una llamada).
 
 ### 2.13 Preguntas frecuentes

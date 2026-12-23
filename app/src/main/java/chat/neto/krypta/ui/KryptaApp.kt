@@ -74,6 +74,7 @@ fun KryptaApp(
     val bootstrapError by settingsViewModel.bootstrapError.collectAsState()
     val wanStatus by viewModel.wanStatus.collectAsState()
     val diagnostics by settingsViewModel.diagnostics.collectAsState()
+    val batteryLines by settingsViewModel.batteryLines.collectAsState()
     val wallpaper by settingsViewModel.settings.wallpaper.collectAsState()
 
     // Una llamada en curso (cualquier fase ≠ IDLE) toma toda la pantalla.
@@ -166,6 +167,7 @@ fun KryptaApp(
                 bootstrapError = bootstrapError,
                 wanStatus = wanStatus,
                 diagnostics = diagnostics,
+                batteryLines = batteryLines,
                 backupMessage = backupMessage,
                 restoredPeerId = restoredPeerId,
                 onBack = { showSettings = false },
