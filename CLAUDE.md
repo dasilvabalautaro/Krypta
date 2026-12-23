@@ -77,8 +77,8 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   `V` announcement; DB v11) **done 23 Dec**, also for versionCode 11, as is 6b (messages stuck in
   `PENDING` for good, found on the way), task 7 (E-7 and two of the three E-8 defects) and task 8 (the
   rest of E-8, and E-10; ratchet state format 4), task 9 (E-11, the file store) and task 10 (E-14, sizes and
-  v1 replay) and task 11 (E-4, identity stored in the clear); next, the rest of wave 3 of its §6 (E-2/E-3,
-  E-18, E-5/E-21, docs of E-6/E-9). Never call it independent or external.
+  v1 replay), task 11 (E-4, identity stored in the clear) and task 12 (E-2/E-3, keys on disk before use);
+  next, the rest of wave 3 of its §6 (E-18, E-5/E-21, docs of E-6/E-9). Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
@@ -194,6 +194,9 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
 - **"Fail visibly" needs a screen that survives the failure** (E-4, 23 Dec 2026): an unreadable identity threw
   from the `init` of `SettingsViewModel`, created at launch, so the app that asked for a `.krbk` could not be
   opened to import it. Moving a secret between two keys in prefs is **one** edit (`IdentityPrefs.replace`).
+- **A key is on disk before anything is encrypted with it** (E-3, 23 Dec 2026): keys go through
+  `DurableKeyPrefs` / `DurableIdentityPrefs`, never `apply()`. A failed `commit()` still leaves the new value
+  **in memory**, so it must be undone there or the retry takes it as saved.
 - Every schema change = a `Migration` + version bump (DB is v11). A PRAGMA that returns a row goes
   through `query`, not `execSQL`. SQLCipher is only obtained through `SqlCipher.openHelperFactory`
   (it loads the native lib; forgetting it crashed every launch after the first).

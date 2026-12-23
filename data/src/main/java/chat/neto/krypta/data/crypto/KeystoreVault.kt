@@ -34,9 +34,10 @@ class KeystoreVault(private val alias: String = DEFAULT_ALIAS) : KeyVault {
         return cipher.doFinal(wrapped.copyOfRange(IV_BYTES, wrapped.size))
     }
 
-    private fun key(): SecretKey {
+    /** Con cerrojo de proceso: crear dos veces el mismo alias machaca la primera clave (E-2). */
+    private fun key(): SecretKey = synchronized(LOCK) {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (ks.getKey(alias, null) as? SecretKey)?.let { return it }
+        (ks.getKey(alias, null) as? SecretKey)?.let { return@synchronized it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(
             KeyGenParameterSpec.Builder(
@@ -48,10 +49,11 @@ class KeystoreVault(private val alias: String = DEFAULT_ALIAS) : KeyVault {
                 .setKeySize(256)
                 .build(),
         )
-        return generator.generateKey()
+        generator.generateKey()
     }
 
     private companion object {
+        val LOCK = Any()
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val DEFAULT_ALIAS = "krypta_db_key_v1"
         const val TRANSFORMATION = "AES/GCM/NoPadding"

@@ -13,7 +13,10 @@ interface KeyWrapper {
     fun unwrap(wrapped: ByteArray): ByteArray
 }
 
-/** Acceso mínimo a preferencias, para poder probar [IdentityStore] sin Android. */
+/**
+ * Acceso mínimo a preferencias, para poder probar [IdentityStore] sin Android. Las escrituras
+ * vuelven con el cambio **en disco**, o lanzan sin haber cambiado nada (E-3).
+ */
 interface IdentityPrefs {
     fun get(key: String): String?
 
@@ -48,6 +51,8 @@ interface IdentityPrefs {
  *
  * Quedarse en claro es una decisión, pero **no puede ser muda** (E-4): [storage] lo dice, y de ahí
  * sale al Diagnóstico y a Ajustes. Cada arranque vuelve a intentar envolverla.
+ *
+ * Lo público va con cerrojo: importar un `.krbk` mientras se migra la anterior la perdería.
  */
 class IdentityStore(
     private val prefs: IdentityPrefs,
@@ -64,12 +69,14 @@ class IdentityStore(
      * Cómo está guardada ahora mismo. Con cualquier copia en claro la respuesta es que no está
      * envuelta, aunque también haya una que sí: basta con una para llevársela.
      */
+    @Synchronized
     fun storage(): IdentityStorage {
         val wrapped = prefs.get(KEY_WRAPPED) != null && prefs.get(KEY_PLAIN) == null
         return IdentityStorage(wrapped, failure.takeUnless { wrapped })
     }
 
     /** Identidad del dispositivo: la existente (migrándola si hace falta) o una nueva. */
+    @Synchronized
     fun load(): ByteArray {
         wrapped()?.let { identity ->
             dropLeftover(identity)
@@ -93,7 +100,11 @@ class IdentityStore(
         return fresh
     }
 
-    /** Sustituye la identidad guardada (importación de un respaldo `.krbk`). */
+    /**
+     * Sustituye la identidad guardada (importación de un respaldo `.krbk`). Lanza si no llega al
+     * disco, y entonces sigue la anterior: a continuación la app se cierra.
+     */
+    @Synchronized
     fun save(identity: ByteArray) = persist(identity)
 
     private fun wrapped(): ByteArray? {
@@ -115,8 +126,13 @@ class IdentityStore(
     private fun dropLeftover(identity: ByteArray) {
         val plain = legacy() ?: return
         if (plain.contentEquals(identity)) {
-            prefs.remove(KEY_PLAIN)
-            log("retirada una copia en claro que sobraba")
+            // Si no se puede borrar, la identidad está abierta igual y [storage] sigue avisando.
+            runCatching { prefs.remove(KEY_PLAIN) }
+                .onSuccess { log("retirada una copia en claro que sobraba") }
+                .onFailure {
+                    failure = it.javaClass.simpleName
+                    log("no se pudo borrar una copia en claro que sobra ($failure)")
+                }
         } else {
             log("hay otra identidad guardada en claro; no se borra")
         }
@@ -126,7 +142,11 @@ class IdentityStore(
     private fun migrate(plain: ByteArray) {
         val blob = wrapVerified(plain)
         if (blob != null) {
-            prefs.replace(KEY_WRAPPED, blob, drop = KEY_PLAIN)
+            // Un disco lleno no puede dejar sin identidad a quien ya la tiene.
+            runCatching { prefs.replace(KEY_WRAPPED, blob, drop = KEY_PLAIN) }
+                .onFailure { failure = it.javaClass.simpleName }
+        }
+        if (failure == null) {
             log("identidad migrada al almacén de claves del sistema")
         } else {
             log("no se pudo envolver la identidad ($failure); se mantiene como estaba")

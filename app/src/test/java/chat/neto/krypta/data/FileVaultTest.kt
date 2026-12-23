@@ -75,4 +75,29 @@ class FileVaultTest {
         enDisco[enDisco.size - 1] = (enDisco[enDisco.size - 1] + 1).toByte()
         assertThrows(javax.crypto.AEADBadTagException::class.java) { vault.open(enDisco) }
     }
+
+    /**
+     * Hoy no puede pasar, porque todo entra por el cerrojo de `DiskFileStore`; el almacén no debe
+     * depender de eso (E-2 de docs/AUDITORIA-2026-12-18.md).
+     */
+    @Test
+    fun `dos hilos que estrenan la clave a la vez usan la misma`() {
+        val bothLooked = java.util.concurrent.CountDownLatch(2)
+        val prefs = object : KeyPrefs {
+            val map = java.util.concurrent.ConcurrentHashMap<String, String>()
+            override fun get(key: String): String? = map[key].also {
+                if (it != null) return@also
+                bothLooked.countDown()
+                bothLooked.await(500, java.util.concurrent.TimeUnit.MILLISECONDS) // con cerrojo vence
+            }
+            override fun put(key: String, value: String) { map[key] = value }
+        }
+        val vault = FileVault(prefs, FakeVault())
+        val sealed = java.util.concurrent.ConcurrentHashMap<Int, ByteArray>()
+
+        List(2) { n -> kotlin.concurrent.thread { sealed[n] = vault.seal("foto $n".toByteArray()) } }
+            .forEach { it.join(5_000) }
+
+        repeat(2) { n -> assertArrayEquals("foto $n".toByteArray(), vault.open(sealed.getValue(n))) }
+    }
 }

@@ -41,7 +41,7 @@ class Libp2pNode @Inject constructor(
      */
     private val identityStore: IdentityStore by lazy {
         IdentityStore(
-            prefs = SharedIdentityPrefs(
+            prefs = DurableIdentityPrefs(
                 context.getSharedPreferences("krypta_identity", Context.MODE_PRIVATE),
             ),
             // Si el Keystore no está disponible en este móvil, IdentityStore sigue con el
@@ -485,16 +485,6 @@ class Libp2pNode @Inject constructor(
                 "/dns4/krypta-sp.neto.chat/tcp/443/wss/p2p/12D3KooWBwcbXveKDSf4LrH9DYnwMDAyagkzh2uPYZyWkeoVMuk5\n" +
                 "/dns4/krypta-dal.neto.chat/tcp/443/wss/p2p/12D3KooWQf7ZM3kXxc76XEN3Aj8gxhYorSKViPEGF4zepQuMQVCM"
     }
-}
-
-/** Adaptador de `SharedPreferences` al puerto que usa [IdentityStore]. */
-private class SharedIdentityPrefs(
-    private val prefs: android.content.SharedPreferences,
-) : IdentityPrefs {
-    override fun get(key: String): String? = prefs.getString(key, null)
-    override fun replace(key: String, value: String, drop: String) =
-        prefs.edit().putString(key, value).remove(drop).apply()
-    override fun remove(key: String) = prefs.edit().remove(key).apply()
 }
 
 sealed interface NodeEvent {

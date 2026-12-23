@@ -410,6 +410,8 @@ Notas:
   vuelve a intentar envolverla (E-4 de [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md)). La base y los
   adjuntos no tienen esa salida: sin Keystore no se crea su clave, y nada se guarda en claro. Si la identidad
   estaba envuelta y ya no se puede abrir, no se genera otra: Krypta abre, lo dice y deja importar el `.krbk`.
+- **Ninguna clave se usa antes de estar en disco** (E-3): si no se puede guardar, la operación falla en vez
+  de cifrar con una clave que se perdería al cerrarse la app.
 - **El bloqueo de app (`AppLock`) no cifra nada**: es una puerta de la interfaz, con
   `BiometricPrompt`. Útil contra quien coge el móvil un momento; inútil contra quien extrae los
   datos.

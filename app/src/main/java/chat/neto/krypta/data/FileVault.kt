@@ -71,6 +71,8 @@ class FileVault(
 
     private fun keySpec() = SecretKeySpec(key(), "AES")
 
+    /** Con cerrojo: dos hilos que la estrenaran a la vez se quedarían con una clave cada uno (E-2). */
+    @Synchronized
     private fun key(): ByteArray {
         prefs.get(KEY_WRAPPED)?.let { stored ->
             val wrapped = runCatching { java.util.Base64.getDecoder().decode(stored) }.getOrNull()

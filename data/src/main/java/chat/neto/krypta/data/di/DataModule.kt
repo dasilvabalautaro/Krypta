@@ -21,7 +21,7 @@ import chat.neto.krypta.data.MIGRATION_9_10
 import chat.neto.krypta.data.crypto.DatabaseEncryption
 import chat.neto.krypta.data.crypto.DatabaseKey
 import chat.neto.krypta.data.crypto.DeferredOpenHelperFactory
-import chat.neto.krypta.data.crypto.KeyPrefs
+import chat.neto.krypta.data.crypto.DurableKeyPrefs
 import chat.neto.krypta.data.crypto.KeystoreVault
 import chat.neto.krypta.data.crypto.SqlCipher
 import chat.neto.krypta.data.dao.ContactDao
@@ -51,7 +51,7 @@ object DatabaseModule {
         // tiempo, quien habla con quien-; el contenido ya dependia de la identidad desde que
         // el secreto compartido salio de la base.
         val key = DatabaseKey(
-            prefs = SharedKeyPrefs(context.getSharedPreferences("krypta_db", Context.MODE_PRIVATE)),
+            prefs = DurableKeyPrefs(context.getSharedPreferences("krypta_db", Context.MODE_PRIVATE)),
             vault = KeystoreVault(),
         )
         // Todo lo caro (Keystore, conversion, carga de SQLCipher) se aplaza a la primera
@@ -90,14 +90,6 @@ object DatabaseModule {
         override fun onOpen(db: SupportSQLiteDatabase) {
             runCatching { db.query("PRAGMA secure_delete = ON").use { it.moveToFirst() } }
         }
-    }
-
-    /** Adaptador de `SharedPreferences` al puerto que usa [DatabaseKey]. */
-    private class SharedKeyPrefs(
-        private val prefs: android.content.SharedPreferences,
-    ) : KeyPrefs {
-        override fun get(key: String): String? = prefs.getString(key, null)
-        override fun put(key: String, value: String) = prefs.edit().putString(key, value).apply()
     }
 
     @Provides

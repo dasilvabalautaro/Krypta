@@ -792,7 +792,9 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   newNodeWithIdentity,generateIdentity,peerIDForIdentity,sharedSecretFor}` y
   `Node.{peerID,listenAddrs,startDHT,advertise,findPeers,sendMessage,setMessageHandler,close}`.
 - **Identidad persistente / acuerdo de claves**: `generateIdentity()` (Ed25519) se persiste
-  en `SharedPreferences` (`Libp2pNode`), dando un PeerID estable. `sharedSecretFor(identity,
+  en `SharedPreferences`, envuelta por el Keystore (`IdentityStore` sobre `DurableIdentityPrefs`, que
+  escribe con `commit` y lanza si falla; `DurableKeyPrefs` hace lo mismo en `:data` con las claves de la
+  base y de los adjuntos, E-3), dando un PeerID estable. `sharedSecretFor(identity,
   peerID)` calcula el secreto por **ECDH X25519** (convierte la Ed25519 propia a X25519 y usa
   la pública embebida en el PeerID del contacto) — base del alta solo-con-PeerID.
 - `Libp2pNode` — clase `@Singleton` inyectable (con `@ApplicationContext`). `start()` crea un

@@ -2112,3 +2112,10 @@ wrapped and can no longer be opened: Krypta refuses to invent a new one and tell
 could have reached the button the message was pointing at. It showed up by reading who calls `myPeerId()`, and
 then in an emulator by damaging the stored key. The third defect was two writes where one was needed: a
 process killed between them left the unencrypted copy behind for good, next to the wrapped one.
+
+**23 Dec 2026 — the key that was only in memory (E-3).** The passphrase of the database, the key of the
+attachments and the identity were saved with `apply()`, which returns before the disk has anything. A process
+killed in that gap left a database encrypted with a key nobody had. The review's fix was `commit()` and
+checking the result, and a test for the failing case showed that is only half of it: when `commit()` fails,
+Android keeps the new value in memory, so the next call finds a key, believes it is saved and encrypts with
+it. A failed write is now undone in memory too. How often the old code lost the race was never measured.

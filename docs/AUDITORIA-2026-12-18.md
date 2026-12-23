@@ -81,8 +81,8 @@ del §6.
 | E-n | Tema | Informe | Revisada | Estado al 23 dic | Tarea |
 |---|---|---|---|---|---|
 | E-1 | `VideoStream.ReadFrame` lee la longitud con un `int` con signo: panic en 32 bits | Alta | **Medio** | Reproducido y arreglado | 1 ✅ |
-| E-2 | Carrera al crear la clave de adjuntos (`FileVault`/`KeystoreVault`) | Media | **Informativo** | No alcanzable hoy | Oleada 3 |
-| E-3 | Claves raíz guardadas con `.apply()`; `exitProcess(0)` tras importar `.krbk` | Media | **Bajo-Medio** | En el código; probabilidad sin medir | Oleada 3 |
+| E-2 | Carrera al crear la clave de adjuntos (`FileVault`/`KeystoreVault`) | Media | **Informativo** | No alcanzable; cerrojo puesto | 12 ✅ |
+| E-3 | Claves raíz guardadas con `.apply()`; `exitProcess(0)` tras importar `.krbk` | Media | **Bajo-Medio** | Arreglado; la probabilidad no se midió | 12 ✅ |
 | E-4 | La identidad cae a claro si falla el Keystore, sin avisar | Baja | Bajo | Confirmado y arreglado, con dos defectos más que salieron al reproducirlo | 11 |
 | E-5 | Secretos sin borrar de memoria; caché de `S` sin desalojo | Baja | Bajo | Sin verificar | Oleada 3 |
 | E-6 | Endurecimientos: arranque del nodo sin cerrojo, tipo Ed25519, tope de HKDF | Inform. | Informativo | Sin verificar | Oleada 3 |
@@ -139,6 +139,12 @@ y todas pasan por su `Mutex`. La clave de la base va serializada aparte, y los d
 distintos. Con el código actual no hay dos hilos que lleguen a la vez. Queda como endurecimiento
 barato (un `synchronized` en `key()`) por si un día hay otro llamador.
 
+**Hecho el 23 dic 2026 (tarea 12, con E-3).** Cerrojo en `FileVault.key()`, `DatabaseKey.passphrase()`,
+las dos clases que crean alias en el Keystore y lo público de `IdentityStore`. En esta última había una
+carrera propia: importar un `.krbk` mientras se migraba la identidad anterior perdía la importada. Tampoco
+es verosímil en uso normal, porque la migración ocurre al arrancar. Las dos carreras se reproducen en tests
+(`FileVaultTest`, `DurableIdentityPrefsTest`).
+
 ### E-3 (Bajo-Medio, sin medir) — `.apply()` en las claves raíz
 
 Los tres adaptadores de `SharedPreferences` que guardan la frase de SQLCipher, la clave de
@@ -147,6 +153,22 @@ el botón «Cerrar Krypta» llama a `exitProcess(0)`, que no espera a esas escri
 el daño es grande (la base o la identidad), pero hace falta que el proceso muera en el
 instante justo. **Arreglo:** `.commit()` comprobando el resultado; los tres se llaman fuera del
 hilo principal.
+
+**Hecho el 23 dic 2026 (tarea 12).** `DurableKeyPrefs` (`:data`) y `DurableIdentityPrefs`
+(`:native-bridge`): cada escritura vuelve con el valor en disco, o lanza. El informe no recogía que con
+`commit()` a secas no basta: si falla, el valor nuevo **se queda en memoria**, así que el siguiente intento
+encontraría la clave y cifraría la base con algo que no está guardado. Por eso el fallo se deshace también
+en memoria. Qué pasa entonces con cada una:
+
+- **Base y adjuntos:** no se crea nada con esa clave, y se reintenta en el siguiente uso.
+- **Importar un `.krbk`:** falla con un mensaje, no se tocan los contactos y sigue la identidad anterior.
+- **Identidad en claro que no se puede envolver o borrar:** se usa igual y se sigue avisando (E-4).
+
+Comprobado con `SharedPreferences` y Keystore de verdad en el TECNO, con la app de prueba: cuatro
+instalaciones limpias, matando el proceso (`kill -9`) en cuanto aparecía `krypta.db`; las claves ya estaban en
+disco y la app volvió a abrir con las mismas. No se repitió con el código anterior, así que no mide con
+qué frecuencia fallaba. El disco lleno y la importación solo están probados en la JVM. Los ajustes (tema,
+nodo, bloqueo) siguen con `apply`.
 
 ### E-4 (Bajo) — La identidad cae a claro si falla el Keystore
 
@@ -685,7 +707,7 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
   7. **E-7:** R2 como sesión candidata que no destruye nada hasta abrir un sobre autenticado.
      Es condición previa al trabajo post-cuántico.
   8. **E-8 y E-10:** `past`/`PN`/`bound` en `SkippedKey`; `sincePrune`; efectos después del commit.
-- **Oleada 3:** E-2/E-3, E-11, E-14, E-18, E-4, E-5/E-21, y la documentación de E-6/E-9.
+- **Oleada 3:** E-2/E-3 (tarea 12), E-11, E-14, E-18, E-4, E-5/E-21, y la documentación de E-6/E-9.
 - **Cierre:** versionCode 11 con todo lo que toque el AAR; actualizar `PLAY-STORE.md` y
   `PRUEBAS-PENDIENTES.md`.
 
@@ -709,4 +731,5 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 9 | Nombres del almacén de archivos, E-11 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Falta en móvil: PRUEBAS-PENDIENTES §28. Llega a los usuarios con el versionCode 11 |
 | 10 | Tamaños, validación y reproducción por v1, E-14 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Falta en móvil: PRUEBAS-PENDIENTES §29. Llega a los usuarios con el versionCode 11 |
 | 11 | La identidad en claro se avisa, y una ilegible no cierra la app, E-4 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Comprobado en un emulador, salvo el aviso de «sin cifrar». Llega a los usuarios con el versionCode 11 |
-| — | Resto de la oleada 3 (E-2/E-3, E-18, E-5/E-21, documentación de E-6/E-9) y cierre | Pendiente |
+| 12 | Claves en disco antes de usarse, E-3, y cerrojos, E-2 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Comprobado en el TECNO con la app de prueba, salvo disco lleno e importación. Llega a los usuarios con el versionCode 11 |
+| — | Resto de la oleada 3 (E-18, E-5/E-21, documentación de E-6/E-9) y cierre | Pendiente |

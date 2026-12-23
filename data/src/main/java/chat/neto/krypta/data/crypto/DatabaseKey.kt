@@ -9,7 +9,10 @@ interface KeyVault {
     fun unwrap(wrapped: ByteArray): ByteArray
 }
 
-/** Acceso mínimo a preferencias, para poder probar [DatabaseKey] sin Android. */
+/**
+ * Acceso mínimo a preferencias, para poder probar [DatabaseKey] sin Android. Quien guarde una
+ * **clave** tiene que usar [DurableKeyPrefs].
+ */
 interface KeyPrefs {
     fun get(key: String): String?
     fun put(key: String, value: String)
@@ -47,6 +50,7 @@ class DatabaseKey(
      * traer comillas o ceros); en hexadecimal es siempre segura y no se pierde entropía: 32
      * bytes de azar siguen siendo 32 bytes de azar.
      */
+    @Synchronized
     fun passphrase(): ByteArray {
         prefs.get(KEY_WRAPPED)?.let { stored ->
             val wrapped = runCatching { decode(stored) }.getOrNull()

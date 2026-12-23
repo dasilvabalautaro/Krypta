@@ -333,10 +333,7 @@ object FileVaultModule {
     fun provideFileVault(@ApplicationContext context: Context): FileVault {
         val prefs = context.getSharedPreferences("krypta_files", Context.MODE_PRIVATE)
         return FileVault(
-            prefs = object : chat.neto.krypta.data.crypto.KeyPrefs {
-                override fun get(key: String): String? = prefs.getString(key, null)
-                override fun put(key: String, value: String) = prefs.edit().putString(key, value).apply()
-            },
+            prefs = chat.neto.krypta.data.crypto.DurableKeyPrefs(prefs),
             vault = chat.neto.krypta.data.crypto.KeystoreVault(alias = "krypta_files_key"),
         )
     }
