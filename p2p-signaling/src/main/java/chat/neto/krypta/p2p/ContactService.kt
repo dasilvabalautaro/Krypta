@@ -169,6 +169,8 @@ internal class ContactService(
         }
         hooks.refreshAllowedPeers()
         hooks.forgetPresence(contact.peerId)
+        // Con el borrado ya confirmado: antes, una lectura de la lista lo volvía a derivar.
+        keyExchange.forget(contact.peerId)
         logLine("🗑 contacto eliminado: ${short(contact.peerId)}")
     }
 }

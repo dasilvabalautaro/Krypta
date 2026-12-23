@@ -57,8 +57,9 @@ desacoplados y testeables.
   mDNS. Expone `events: Flow<SignalingEvent>` + `start/stop/announce/send`.
 - `IDiscoveryService` — descubrimiento; mDNS queda como opción LAN.
 - `MessageRepository`, `ContactRepository` — persistencia del dominio.
-- `MessageCipher` — cifrado autenticado E2EE de los payloads (impl en :p2p-signaling).
-- `KeyExchange` — acuerdo de claves: `localPeerId()` + `sharedSecretWith(peerId)` (ECDH).
+- `MessageCipher` — cifrado autenticado E2EE de los payloads (impl en :p2p-signaling). `session(secret)`
+  da una `CipherSession` para cifrar muchas veces con una clave que desaparece al cerrarla (las llamadas).
+- `KeyExchange` — acuerdo de claves: `localPeerId()` + `sharedSecretWith(peerId)` (ECDH) + `forget(peerId)`.
 - `MessageRepository` / `ContactRepository` — persistencia (impl Room en :data);
   `ContactRepository.findByPeerId` resuelve mensajes entrantes.
 - Modelos: `Message` (contenido siempre como `ByteArray` cifrado), `Contact`
@@ -380,10 +381,11 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
 - `RendezvousService` — **implementación real** de `HKDF-SHA256` (RFC 5869):
   `rendezvous = HKDF(shared_secret, info="krypta-rdv:"+fecha)` → 32 bytes. Rotativo por
   día y no enumerable sin el secreto. Cubierto por `RendezvousServiceTest`.
-- `Libp2pKeyExchange` — implementa `KeyExchange` delegando en `Libp2pNode` (identidad + ECDH).
+- `Libp2pKeyExchange` — implementa `KeyExchange` delegando en `Libp2pNode` (identidad + ECDH). Guarda en
+  memoria el secreto de cada contacto hasta que se le borra (E-5).
 - `AesGcmMessageCipher` — **E2EE real**: AES-256-GCM con clave de sesión
   `HKDF(sharedSecret, "krypta-msg-key-v1")`; nonce aleatorio de 12 B antepuesto
-  (`nonce || ct+tag`). Es el camino v1, **sin secreto hacia adelante**, y sigue siendo el que
+  (`nonce || ct+tag`). No guarda claves entre llamadas (E-21). Es el camino v1, **sin secreto hacia adelante**, y sigue siendo el que
   usa la app.
 - `Ratchet` / `RatchetState` — **secreto hacia adelante (fases 1-2, 9 sep 2026, aún sin
   cablear)**: doble ratchet **por épocas**, donde una época es el *par* de públicas efímeras
@@ -625,7 +627,8 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   `/krypta/call/1.0.0` (Go `CallStream`, framing uint16, admite conexiones relayed). Máquina
   de estados IDLE→CALLING/RINGING→CONNECTING→ACTIVE→ENDED con timeouts; **clave por llamada**
   negociada con quien anuncia ≥ 2 (`HKDF(k_llamante ‖ k_contestador, salt = sharedSecret)`; con el
-  resto, `HKDF(sharedSecret, callId)`) y cada frame cifrado con `MessageCipher`; el que llama abre el
+  resto, `HKDF(sharedSecret, callId)`) y cada frame cifrado con una `CipherSession` que se
+  cierra al colgar (E-21); el que llama abre el
   stream tras el accept y manda un hello cifrado que el receptor valida. Un `invite` se atiende
   **una vez por `(contacto, callId)`** (memoria en RAM de 45 s + 10 min), no timbra si viene fechado
   más de 10 min por delante, y la fila de llamada perdida tiene un id derivado de `(contacto, callId)`,

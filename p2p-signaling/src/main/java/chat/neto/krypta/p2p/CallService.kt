@@ -2,6 +2,7 @@ package chat.neto.krypta.p2p
 
 import chat.neto.krypta.core.AudioEngine
 import chat.neto.krypta.core.CallStream
+import chat.neto.krypta.core.CipherSession
 import chat.neto.krypta.core.ISignalingService
 import chat.neto.krypta.core.MessageCipher
 import chat.neto.krypta.core.VideoFrame
@@ -85,7 +86,9 @@ class CallService @Inject constructor(
     override val state: StateFlow<CallState> = _state.asStateFlow()
 
     private val mutex = Mutex()
-    private var callKey: ByteArray? = null
+
+    /** Cifrado de los medios de la llamada en curso. Se cambia y se cierra con [useKeyLocked]. */
+    private var callKey: CipherSession? = null
 
     /** Mitad de clave propia de la llamada en curso (la que se manda en el invite/accept). */
     private var localHalf: ByteArray? = null
@@ -152,7 +155,7 @@ class CallService @Inject constructor(
             if (!idle()) return
             // Clave de respaldo por si el otro extremo no negocia (contacto antiguo). Si
             // negocia, el accept la sustituye antes de que se abra el stream.
-            callKey = deriveCallKey(secret, callId)
+            useKeyLocked(deriveCallKey(secret, callId))
             val mine = ByteArray(HALF_BYTES).also(random::nextBytes)
             localHalf = mine
             remoteHalf = null
@@ -243,7 +246,7 @@ class CallService @Inject constructor(
                                 // Mandamos la nuestra y no vuelve la suya: no se cae a la clave
                                 // estática en silencio (auditoría interna del 11 oct 2026, A-09).
                                 // Un contestador honrado que la recibe siempre devuelve la suya.
-                                if (negociada == null) sinMitad = true else callKey = negociada
+                                if (negociada == null) sinMitad = true else useKeyLocked(negociada)
                             }
                             // Si no mandamos mitad, la clave es la estática aunque llegue una.
                             if (it && !sinMitad) {
@@ -336,11 +339,13 @@ class CallService @Inject constructor(
                 localHalf = ByteArray(HALF_BYTES).also(random::nextBytes)
                 // Si el otro negoció, la clave sale ya de las dos mitades: quien contesta las
                 // tiene ambas desde este momento (la suya la acaba de sortear).
-                callKey = if (sig.key != null) {
-                    negotiatedKey(secret, sig.callId, caller = sig.key, callee = localHalf)
-                } else {
-                    deriveCallKey(secret, sig.callId)
-                }
+                useKeyLocked(
+                    if (sig.key != null) {
+                        negotiatedKey(secret, sig.callId, caller = sig.key, callee = localHalf)
+                    } else {
+                        deriveCallKey(secret, sig.callId)
+                    },
+                )
                 _state.value = CallState(CallPhase.RINGING, contact, sig.callId, outgoing = false)
                 armTimeout(RING_TIMEOUT_MS) { onRingingTimeout(sig.callId) }
                 chat.diagnose("📞 llamada entrante de ${contact.displayName}")
@@ -353,7 +358,7 @@ class CallService @Inject constructor(
     // --- Medios ---------------------------------------------------------------------------
 
     /** Lado que llama: tras el accept, abre el stream y manda el hello cifrado. */
-    private suspend fun connectAsCaller(contact: Contact, callId: String, key: ByteArray) {
+    private suspend fun connectAsCaller(contact: Contact, callId: String, key: CipherSession) {
         runCatching {
             openWithHello(key, helloPayload(callId)) { signaling.openCallStream(contact, OPEN_STREAM_MS) }
         }.onSuccess { startMedia(it, callId) }
@@ -361,10 +366,10 @@ class CallService @Inject constructor(
     }
 
     /** Abre un stream de medios y manda el hello; si el hello no sale, no deja el stream abierto. */
-    private suspend fun openWithHello(key: ByteArray, hello: ByteArray, open: suspend () -> CallStream): CallStream {
+    private suspend fun openWithHello(key: CipherSession, hello: ByteArray, open: suspend () -> CallStream): CallStream {
         val s = open()
         try {
-            s.sendFrame(cipher.encrypt(key, hello))
+            s.sendFrame(key.encrypt(hello))
         } catch (e: Throwable) {
             runCatching { s.close() }
             throw e
@@ -373,9 +378,9 @@ class CallService @Inject constructor(
     }
 
     /** Espera el hello con plazo (lo cumple el puente) y dice si es el de esta llamada. */
-    private suspend fun helloIsValid(s: CallStream, key: ByteArray, expected: ByteArray): Boolean {
+    private suspend fun helloIsValid(s: CallStream, key: CipherSession, expected: ByteArray): Boolean {
         val hello = s.receiveFrame(HELLO_TIMEOUT_MS) ?: return false
-        return runCatching { cipher.decrypt(key, hello).contentEquals(expected) }.getOrDefault(false)
+        return runCatching { key.decrypt(hello).contentEquals(expected) }.getOrDefault(false)
     }
 
     /** Lado que recibe: valida que el stream entrante trae el hello de la llamada aceptada. */
@@ -410,14 +415,14 @@ class CallService @Inject constructor(
             mediaJobs = listOf(
                 scope.launch {
                     for (frame in tx) {
-                        val sent = runCatching { s.sendFrame(cipher.encrypt(key, frame)) }
+                        val sent = runCatching { s.sendFrame(key.encrypt(frame)) }
                         if (sent.isFailure) break
                     }
                 },
                 scope.launch {
                     while (true) {
                         val frame = s.receiveFrame() ?: break
-                        runCatching { audio.onRemoteFrame(cipher.decrypt(key, frame)) }
+                        runCatching { audio.onRemoteFrame(key.decrypt(frame)) }
                     }
                     // El otro lado cerró, o se cortó el nuestro al no poder escribir.
                     endCall("finalizada", sendHangup = false) { it.callId == callId }
@@ -470,7 +475,7 @@ class CallService @Inject constructor(
             videoTx = tx
             videoJobs = videoJobs + scope.launch {
                 for (frame in tx.frames) {
-                    val sent = runCatching { opened.sendFrame(cipher.encrypt(key, frame)) }
+                    val sent = runCatching { opened.sendFrame(key.encrypt(frame)) }
                     tx.inFlight.decrementAndGet()
                     if (sent.isFailure) break
                 }
@@ -564,7 +569,7 @@ class CallService @Inject constructor(
             videoJobs = videoJobs + scope.launch {
                 while (true) {
                     val frame = s.receiveFrame() ?: break
-                    runCatching { _remoteVideo.tryEmit(cipher.decrypt(key, frame)) }
+                    runCatching { _remoteVideo.tryEmit(key.decrypt(frame)) }
                 }
                 mutex.withLock {
                     if (videoIn === s) {
@@ -620,10 +625,21 @@ class CallService @Inject constructor(
         videoIn?.let { s -> scope.launch { runCatching { s.close() } } }
         videoIn = null
         runCatching { audio.stop() }
-        callKey = null
+        useKeyLocked(null)
         localHalf = null
         remoteHalf = null
         sentHalf = false
+    }
+
+    /**
+     * Cambia la clave de la llamada por [raw], o la suelta con null. La anterior se cierra: lo que aún
+     * estuviera cifrando con ella falla. [raw] se borra porque es recién derivada y no la tiene nadie
+     * más; las mitades no, que pueden estar saliendo en una señal. Llamar con [mutex] tomado.
+     */
+    private fun useKeyLocked(raw: ByteArray?) {
+        callKey?.close()
+        callKey = raw?.let(cipher::session)
+        raw?.fill(0)
     }
 
     /** ¿Ese contacto entiende la negociación de clave? Misma regla que `sendCallSignal`. */

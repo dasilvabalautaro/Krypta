@@ -84,7 +84,7 @@ del §6.
 | E-2 | Carrera al crear la clave de adjuntos (`FileVault`/`KeystoreVault`) | Media | **Informativo** | No alcanzable; cerrojo puesto | 12 ✅ |
 | E-3 | Claves raíz guardadas con `.apply()`; `exitProcess(0)` tras importar `.krbk` | Media | **Bajo-Medio** | Arreglado; la probabilidad no se midió | 12 ✅ |
 | E-4 | La identidad cae a claro si falla el Keystore, sin avisar | Baja | Bajo | Confirmado y arreglado, con dos defectos más que salieron al reproducirlo | 11 |
-| E-5 | Secretos sin borrar de memoria; caché de `S` sin desalojo | Baja | Bajo | Sin verificar | Oleada 3 |
+| E-5 | Secretos sin borrar de memoria; caché de `S` sin desalojo | Baja | Bajo | Caché confirmada y arreglada; poner a cero el resto se descarta, con motivo | 14 ✅ |
 | E-6 | Endurecimientos: arranque del nodo sin cerrojo, tipo Ed25519, tope de HKDF | Inform. | Informativo | Sin verificar | Oleada 3 |
 | E-7 | R2 reinicia la sesión con una cabecera sin autenticar y destruye `nextPriv` | Media | Medio | ✅ Pérdida reproducida y arreglada (23 dic 2026) | 7 |
 | E-8 | `past`/`skipped`: desalojo prematuro, contaminación desde la época 0, `SkippedKey` sin `bound` | Media | Medio | Los tres confirmados y arreglados (tareas 7 y 8). `PN` no era el arreglo | 7 y 8 |
@@ -100,7 +100,7 @@ del §6.
 | E-18 | `StartDHT` sin cerrojo; colector de eventos bloqueado; más de 1024 etiquetas | Baja | Bajo | **Confirmado** | ✅ Tarea 13 |
 | E-19 | `seenInvites` se rellena antes de mirar la ventana; REJECT/BUSY/HANGUP sin contacto | Media | **Bajo** | Confirmado | 4 |
 | E-20 | `connectAsCaller` bloquea el colector de señales; streams de llamada sin plazos | Media | Medio | Parcial (ver §4) | 4 |
-| E-21 | Claves de llamada retenidas en la caché de `AesGcmMessageCipher` | Baja | Bajo | En el código; impacto sin medir | Oleada 3 |
+| E-21 | Claves de llamada retenidas en la caché de `AesGcmMessageCipher` | Baja | Bajo | Reproducido en un volcado de memoria y arreglado | 14 ✅ |
 
 ---
 
@@ -203,15 +203,41 @@ emulador se comprobó también, con el Keystore de verdad, que una identidad en 
 y que la copia sobrante desaparece. **Sin comprobar en un dispositivo:** el aviso de «sin cifrar», porque no
 hay manera de hacer fallar el Keystore de un móvil sano.
 
-### E-5 y E-21 (Bajo) — Secretos en memoria
+### E-5 y E-21 (Bajo, confirmados) — Secretos en memoria
 
-No se borran los buffers intermedios en Go ni en la JVM. La passphrase del `.krbk` viaja como
-`String`. `Libp2pKeyExchange.secrets` guarda el `S` de cada contacto y no lo desaloja al
-borrarlo. La caché `sessionKeys` de `AesGcmMessageCipher` retiene la clave de cada llamada (y la
-de medios derivada) después de colgar, hasta 64 entradas. En la JVM, `fill(0)` no garantiza nada
-frente a las copias que hace el recolector, y un volcado de memoria viva ya está en el límite del
-modelo (`security-model.md` §9). Aun así, E-21 alarga sin necesidad la vida de una clave que
-debería morir al colgar. **Arreglo:** no cachear claves de llamada y borrar al desmontar.
+El informe juntaba dos cosas: claves que alguien **sigue guardando** cuando ya no hacen falta, y restos que
+nadie guarda pero que tampoco se ponen a cero.
+
+**Arreglado: lo que se guardaba (tarea 14, 23 dic 2026).**
+
+- **La clave de cada llamada (E-21).** La caché del cifrador la conservaba después de colgar, con la de los
+  medios, hasta 64 llamadas. Reproducido con un volcado de la memoria viva: tras colgar aparecían las dos.
+  Lo que se perdía era parte de P12: una llamada grabada podía abrirse con la memoria del móvil horas
+  después. La caché era de cuando el historial se descifraba al pintarlo (hasta la base v8), así que se ha
+  quitado entera. La llamada abre una sesión de cifrado propia (`MessageCipher.session`), que se cierra al
+  colgar; cerrada, falla en vez de cifrar. El formato del cable no cambia.
+- **El secreto de un contacto borrado (E-5).** `Libp2pKeyExchange` lo tenía hasta cerrar la app, junto con su
+  PeerID. Ahora `deleteContact` lo saca (`KeyExchange.forget`). Vale sobre todo por el PeerID: el secreto se
+  puede volver a derivar con la identidad, que está en memoria mientras la app vive.
+
+**No se hace, a propósito: poner a cero lo demás.**
+
+- **En Go** no serviría. Lo que devuelve el puente pasa por una copia de gomobile en memoria nativa, que se
+  libera sin borrar, y por el propio array devuelto. Limpiar nuestras variables dejaría esas dos copias.
+- **La frase del `.krbk`** llega de un campo de texto de Compose, que trabaja con `String`: borrar el
+  `CharArray` posterior no quita el original. No se guarda en ningún sitio después de usarla.
+- **Un secreto compartido no se puede poner a cero al soltarlo**: es el mismo array que llevan los `Contact`
+  que alguien tenga en uso, y un envío a medias saldría cifrado con una clave de ceros, que conoce cualquiera.
+
+En la JVM el recolector puede además haber copiado antes lo que se borra. Un volcado de la memoria viva sigue
+fuera de lo que Krypta protege (`security-model.md` §9, punto 3).
+
+**Visto de paso, sin tocar:** `ChatViewModel.decodedCache` guarda mensajes ya descifrados y no se vacía al
+borrar un chat, así que su texto puede seguir en memoria hasta que lo desalojen otros o se cierre la app.
+
+Tests: dos en `CallServiceTest`, que buscan las claves en un volcado (`HeapProbe`) y fallan si se vuelve a
+guardar una; tres en `AesGcmMessageCipherTest` y uno en `ChatServiceTest`. **Sin comprobar en un móvil:** una
+llamada real (PRUEBAS-PENDIENTES §23).
 
 ### E-6 (Informativo) — Endurecimientos
 
@@ -758,7 +784,7 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
   7. **E-7:** R2 como sesión candidata que no destruye nada hasta abrir un sobre autenticado.
      Es condición previa al trabajo post-cuántico.
   8. **E-8 y E-10:** `past`/`PN`/`bound` en `SkippedKey`; `sincePrune`; efectos después del commit.
-- **Oleada 3:** E-2/E-3 (tarea 12), E-11, E-14, E-18 (tarea 13), E-4, E-5/E-21, y la documentación de E-6/E-9.
+- **Oleada 3:** E-2/E-3 (tarea 12), E-11, E-14, E-18 (tarea 13), E-4, E-5/E-21 (tarea 14), y la documentación de E-6/E-9.
 - **Cierre:** versionCode 11 con todo lo que toque el AAR; actualizar `PLAY-STORE.md` y
   `PRUEBAS-PENDIENTES.md`.
 
@@ -785,4 +811,5 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 12 | Claves en disco antes de usarse, E-3, y cerrojos, E-2 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Comprobado en el TECNO con la app de prueba, salvo disco lleno e importación. Llega a los usuarios con el versionCode 11 |
 | 13 | Concurrencia en el puente y en el bucle WAN, E-18 | ✅ 23 dic 2026 (código y tests; AAR regenerado desde `4d721ca`; la base no cambia). Sonda en vivo contra los dos nodos y arranque en el TECNO, bien. Falta con dos móviles: PRUEBAS-PENDIENTES §30. Llega a los usuarios con el versionCode 11 |
 | 13b | Sin host, «conectado» y «enviado» (hallado en la 13) | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Comprobado en el TECNO con un fallo inyectado. Llega a los usuarios con el versionCode 11 |
-| — | Resto de la oleada 3 (E-5/E-21, documentación de E-6/E-9) y cierre | Pendiente |
+| 14 | Claves que se quedaban en memoria, E-5/E-21 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Arranque comprobado en el TECNO. Falta una llamada entre dos móviles: PRUEBAS-PENDIENTES §23. Llega a los usuarios con el versionCode 11 |
+| — | Resto de la oleada 3 (documentación de E-6/E-9) y cierre | Pendiente |

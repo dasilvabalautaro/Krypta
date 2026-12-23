@@ -16,7 +16,10 @@ import javax.inject.Singleton
  * menudo, de modo que se cachea en memoria: es determinista mientras no cambie la identidad,
  * y un cambio de identidad exige reiniciar el proceso, con lo que la caché muere con él.
  *
- * La caché vive solo en memoria a propósito: es justo el valor que se ha sacado del disco.
+ * La caché vive solo en memoria a propósito: es justo el valor que se ha sacado del disco. Y un
+ * contacto borrado sale de ella ([forget]): si no, su PeerID y su secreto seguían aquí hasta cerrar
+ * la app. El secreto **no se pone a cero** al salir: es el mismo array que llevan los `Contact` que
+ * alguien tenga en la mano, y cifrar con ceros es cifrar con una clave que conoce cualquiera.
  */
 @Singleton
 class Libp2pKeyExchange @Inject constructor(
@@ -29,6 +32,10 @@ class Libp2pKeyExchange @Inject constructor(
 
     override fun sharedSecretWith(peerId: String): ByteArray =
         secrets.getOrPut(peerId) { node.sharedSecretWith(peerId) }
+
+    override fun forget(peerId: String) {
+        secrets.remove(peerId)
+    }
 
     override fun identityStorage(): IdentityStorage = node.identityStorage()
 }

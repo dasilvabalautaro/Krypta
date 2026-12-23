@@ -44,4 +44,31 @@ class AesGcmMessageCipherTest {
         ct[ct.size - 1] = (ct[ct.size - 1].toInt() xor 0x01).toByte()
         assertThrows(Exception::class.java) { cipher.decrypt(secret, ct) }
     }
+
+    /** El formato del cable no cambia: una llamada con una versión anterior tiene que abrirse. */
+    @Test
+    fun `una sesion y el cifrado suelto se entienden`() {
+        val session = cipher.session(secret)
+        assertArrayEquals(message, cipher.decrypt(secret, session.encrypt(message)))
+        assertArrayEquals(message, session.decrypt(cipher.encrypt(secret, message)))
+    }
+
+    /** `CallService` borra el secreto nada más abrir la sesión: no puede depender de él. */
+    @Test
+    fun `la sesion no depende de que se conserve el secreto`() {
+        val mine = secret.copyOf()
+        val session = cipher.session(mine)
+        mine.fill(0)
+        assertArrayEquals(message, cipher.decrypt(secret, session.encrypt(message)))
+    }
+
+    /** Cerrada, falla: seguir cifrando con otra cosa sería peor que cortar. */
+    @Test
+    fun `una sesion cerrada no cifra ni descifra`() {
+        val session = cipher.session(secret)
+        val ct = session.encrypt(message)
+        session.close()
+        assertThrows(IllegalStateException::class.java) { session.encrypt(message) }
+        assertThrows(IllegalStateException::class.java) { session.decrypt(ct) }
+    }
 }

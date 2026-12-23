@@ -13,6 +13,12 @@ interface KeyExchange {
     fun sharedSecretWith(peerId: String): ByteArray
 
     /**
+     * Olvida lo que se tuviera en memoria de [peerId], porque el usuario lo ha borrado (E-5). Si se
+     * vuelve a pedir su secreto, se deriva otra vez y es el mismo.
+     */
+    fun forget(peerId: String)
+
+    /**
      * Cómo está guardada nuestra identidad. Lanza si está guardada y no se puede abrir.
      *
      * Sin cuerpo por defecto a propósito: una implementación que lo olvidara diría que todo va

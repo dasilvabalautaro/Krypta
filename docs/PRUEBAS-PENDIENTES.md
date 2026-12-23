@@ -1355,7 +1355,10 @@ el build nuevo salvo en el paso 6.
 5. - [ ] **Vídeo tras un atasco.** Con vídeo en marcha, llevar un móvil a una zona de mala cobertura uno o
      dos minutos y volver. La imagen recupera la fluidez, no se queda a un fotograma cada pocos segundos.
 6. - [ ] **Con la 1.8 de Play en un lado.** Repetir el paso 1. Al colgar desde el build nuevo, la 1.8 debe
-     acabar la llamada igual (ahora el stream se corta con *reset*).
+     acabar la llamada igual (ahora el stream se corta con *reset*). Este paso y el 1 comprueban también
+     el cambio de cifrado de los medios (E-21): el formato es el mismo, así que se tiene que oír y ver.
+7. - [ ] **Dos llamadas seguidas** (E-21), sin cerrar la app entre una y otra, y la segunda en el otro
+     sentido. Se oyen las dos: la clave de la primera se tira al colgar y la segunda estrena la suya.
 
 ## 24. El anuncio de versión se repite hasta confirmarse (E-13) — **PENDIENTE**
 

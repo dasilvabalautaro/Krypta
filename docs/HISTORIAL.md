@@ -2139,3 +2139,13 @@ there since the first commit. With a host made to fail on purpose, the old build
 "conectado" and "enviado"; the new one said "sin conexión" and "No enviado", and sent the message by itself
 once the host came up. Whether it ever happened to a real user is unknown, and nothing in the app could have
 told us.
+
+**23 Dec 2026 — the cache that outlived its reason (E-5, E-21).** The cipher kept 64 derived keys because, back
+when history was decrypted on screen, every repaint cost one HKDF per message. Since database v8 the history
+is stored open and nothing needed the cache, but calls used the same cipher, so the key of every call stayed
+in memory long after hanging up. A heap dump inside a unit test showed it, and that test stayed: it takes a
+third of a second. The review also asked for buffers to be zeroed everywhere. We looked at what that would buy
+and mostly declined: gomobile leaves its own unwiped copy of whatever crosses the bridge, and the backup
+passphrase starts life as a Compose `String`. One case would have been harmful: the shared secret in the
+cache is the same array every `Contact` in use carries, so zeroing it on delete could send a message
+encrypted under a key of zeros.

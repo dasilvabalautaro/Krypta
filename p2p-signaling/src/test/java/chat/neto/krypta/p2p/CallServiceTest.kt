@@ -223,6 +223,7 @@ class CallServiceTest {
     private class FakeKeyExchange(val peerId: String) : KeyExchange {
         override fun localPeerId() = peerId
         override fun sharedSecretWith(peerId: String) = ByteArray(32) { 7 }
+        override fun forget(peerId: String) = Unit
         override fun identityStorage() = chat.neto.krypta.core.IdentityStorage(wrapped = true)
     }
 
@@ -370,6 +371,69 @@ class CallServiceTest {
             "con la clave derivada de la identidad ya no debe abrirse",
             runCatching { cipher.decrypt(claveVieja, enElCable) }.getOrNull(),
         )
+    }
+
+    /**
+     * E-21: al colgar, la clave de la llamada tiene que desaparecer. Se busca en el montón vivo, que es
+     * lo que se llevaría un volcado de memoria: la caché del cifrador la guardaba hasta 64 llamadas.
+     */
+    @Test
+    fun `al colgar no queda en memoria la clave de la llamada`() = runTest {
+        val (a, b) = buildPair(backgroundScope)
+        runCurrent()
+        a.calls.startCall(a.contact)
+        runCurrent()
+        b.calls.accept()
+        runCurrent()
+        a.audio.capture!!.invoke("paquete-opus".toByteArray())
+        runCurrent()
+        assertEquals(1, b.audio.played.size)
+
+        val (llamada, medios) = clavesEnmascaradas(a.calls.state.value.callId)
+        assertTrue("la sonda tiene que ver la clave en plena llamada", HeapProbe.count(medios).single() > 0)
+
+        a.calls.hangup()
+        runCurrent()
+        assertEquals(CallPhase.ENDED, b.calls.state.value.phase)
+        assertEquals("clave de llamada y de medios", listOf(0, 0), HeapProbe.count(llamada, medios))
+    }
+
+    /** Lo mismo cuando la clave se negocia, que es el caso en el que perderla importa (P12). */
+    @Test
+    fun `al colgar no quedan en memoria la clave negociada ni sus mitades`() = runTest {
+        val (a, b) = buildPair(backgroundScope, protocolo = ChatService.PROTOCOL_VERSION)
+        runCurrent()
+        a.calls.startCall(a.contact)
+        runCurrent()
+        b.calls.accept()
+        runCurrent()
+        a.audio.capture!!.invoke("paquete-opus".toByteArray())
+        runCurrent()
+        assertEquals(1, b.audio.played.size)
+
+        val claves = negociadasEnmascaradas(a.calls.state.value.callId, a.mitad(), b.mitad())
+        assertTrue("la sonda tiene que ver la clave en plena llamada", HeapProbe.count(claves.last()).single() > 0)
+
+        a.calls.hangup()
+        runCurrent()
+        assertEquals(CallPhase.ENDED, b.calls.state.value.phase)
+        assertEquals("mitades, clave de llamada y de medios", listOf(0, 0, 0, 0), HeapProbe.count(*claves))
+    }
+
+    private fun Party.mitad(): ByteArray = CallService::class.java.getDeclaredField("localHalf")
+        .apply { isAccessible = true }.get(calls) as ByteArray
+
+    private fun negociadasEnmascaradas(callId: String, llamante: ByteArray, contestador: ByteArray): Array<ByteArray> {
+        val llamada = Hkdf.derive(llamante + contestador, secret, "krypta-call-key-v2:$callId".toByteArray(), 32)
+        val medios = Hkdf.derive(llamada, ByteArray(0), "krypta-msg-key-v1".toByteArray(), 32)
+        return arrayOf(llamante, contestador, llamada, medios).map(HeapProbe::masked).toTypedArray()
+    }
+
+    /** Las dos claves de una llamada sin negociar, que el test puede calcular; ver [HeapProbe]. */
+    private fun clavesEnmascaradas(callId: String): Pair<ByteArray, ByteArray> {
+        val llamada = Hkdf.derive(secret, CallService.CALL_KEY_SALT, callId.toByteArray(), 32)
+        val medios = Hkdf.derive(llamada, ByteArray(0), "krypta-msg-key-v1".toByteArray(), 32)
+        return HeapProbe.masked(llamada) to HeapProbe.masked(medios)
     }
 
     /** Dos llamadas seguidas entre los mismos dos no comparten clave. */

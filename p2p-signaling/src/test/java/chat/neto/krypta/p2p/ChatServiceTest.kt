@@ -322,6 +322,8 @@ class ChatServiceTest {
         override fun localPeerId() = me
         override fun sharedSecretWith(peerId: String) = ByteArray(32) { 7 }
         var storage: () -> chat.neto.krypta.core.IdentityStorage = { chat.neto.krypta.core.IdentityStorage(wrapped = true) }
+        var onForget: (String) -> Unit = {}
+        override fun forget(peerId: String) = onForget(peerId)
         override fun identityStorage() = storage()
     }
 
@@ -1463,6 +1465,19 @@ class ChatServiceTest {
 
         assertTrue(messages.saved.isEmpty())
         assertTrue(contacts.store.isEmpty()) // announceAndFind ya no lo verá (relee de Room)
+    }
+
+    /** E-5: borrar un contacto lo saca también de la memoria, y con la fila ya borrada. */
+    @Test
+    fun `borrar un contacto olvida su secreto cuando ya no esta en la base`() = runTest {
+        val contacts = FakeContacts(listOf(contact))
+        val olvidados = mutableListOf<Pair<String, Boolean>>()
+        val keys = FakeKeyExchange().apply { onForget = { olvidados += it to contacts.store.isEmpty() } }
+        val chat = ChatService(FakeSignaling(), cipher, FakeMessages(), contacts, keys, RendezvousService(), FakeFileStore(), backgroundScope, testSessions(keys))
+
+        chat.deleteContact(contact)
+
+        assertEquals(listOf(contact.peerId to true), olvidados)
     }
 
     // --- Reengache de sesiones desincronizadas (DISENO-ratchet §1.9) ------------------------

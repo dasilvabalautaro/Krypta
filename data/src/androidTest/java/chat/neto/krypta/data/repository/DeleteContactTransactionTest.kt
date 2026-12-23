@@ -45,6 +45,7 @@ class DeleteContactTransactionTest {
             object : KeyExchange {
                 override fun localPeerId() = "yo"
                 override fun sharedSecretWith(peerId: String) = ByteArray(32)
+                override fun forget(peerId: String) = Unit
                 override fun identityStorage() = chat.neto.krypta.core.IdentityStorage(wrapped = true)
             },
         )
