@@ -223,17 +223,19 @@ func TestMailboxV2AvisaPorEtiqueta(t *testing.T) {
 func TestSweepRespetaElTopeGlobal(t *testing.T) {
 	dir := t.TempDir()
 	m := newMailbox(dir)
-	m.maxTotal = 4096 // pequeño para la prueba
 
 	// Diez etiquetas distintas con un sobre cada una, envejecidas de más a menos.
 	for i := 0; i < 10; i++ {
 		label := fmt.Sprintf("%064x", i)
-		if err := m.storeBlind(label, mbxEnvelope{ID: newMbxID(), Ts: 1, Blob: strings.Repeat("A", 1000)}, "remitente"); err != nil {
+		if err := m.storeBlind(label, mbxEnvelope{ID: newMbxID(), Ts: 1, Blob: strings.Repeat("A", 1000)}, "remitente", "red"); err != nil {
 			t.Fatalf("sobre %d: %v", i, err)
 		}
 		envejecer(t, filepath.Join(dir, label), time.Now().Add(-time.Duration(10-i)*time.Hour))
 	}
 
+	// Desde E-17 el tope se cumple en cada depósito, así que el barrido solo desaloja si el
+	// operador lo baja con el almacén ya lleno: cabe la mitad de lo guardado.
+	m.maxTotal = m.total / 2
 	m.sweep()
 
 	total := int64(0)
@@ -242,7 +244,7 @@ func TestSweepRespetaElTopeGlobal(t *testing.T) {
 		files, _ := os.ReadDir(filepath.Join(dir, b.Name()))
 		for _, f := range files {
 			if info, err := f.Info(); err == nil {
-				total += info.Size()
+				total += diskCost(info.Size())
 			}
 		}
 	}

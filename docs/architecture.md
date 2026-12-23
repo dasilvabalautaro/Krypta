@@ -853,7 +853,11 @@ separado — como el buzón vive aquí, el nodo ya sabe el instante del depósit
 mantiene un stream `/krypta/wake/1.0.0` y el nodo le escribe `{"wake":true}` cuando le
 llega correo (`mailbox.notify`), más `{"ping":true}` cada 50 s como keepalive (el corte por
 idle de Cloudflare es ~100 s). El registro es el PeerID del stream (nadie se suscribe al
-wake de otro) y el aviso no lleva payload ni remitente. Test: `TestWakeOnDeposit`.
+wake de otro) y el aviso no lleva payload ni remitente. Test: `TestWakeOnDeposit`. En v2 la clave
+es la etiqueta, que conocen los dos miembros de la pareja: desde el 23 dic 2026 (E-16) cada peer
+tiene **su** suscripción, varias conviven en una etiqueta y solo la sustituye otra del mismo peer.
+Los avisos pendientes se funden en uno y avisar nunca bloquea al que deposita
+(`wake_isolation_test.go`).
 
 **Buzón** (`mailbox.go`): protocolo JSON por líneas sobre streams libp2p —
 `/krypta/mbx/put/1.0.0` (depósito `{v,to,blob}` → `{ok}`/`{err}`) y `/krypta/mbx/get/1.0.0`
@@ -861,7 +865,7 @@ wake de otro) y el aviso no lleva payload ni remitente. Test: `TestWakeOnDeposit
 borra; sin ack → reentrega, dedup en cliente por `id`). La identidad del stream autentica:
 el GET solo entrega los sobres del PeerID remoto y el `from` lo fija el nodo (no
 suplantable). Archivos JSON en `-mailboxdir` (default `<dir del key>/mailbox`), blob ≤ 64
-KiB, ≤ 200 msgs / 5 MiB por destinatario, TTL 7 días (barrido horario). Tests:
+KiB, ≤ 200 msgs / 5 MiB por destinatario, TTL 7 días (barrido horario), y 2 GiB en total. Tests:
 `mailbox_test.go` (in-process, v0.38). **Plazos en los streams (14 dic 2026, D-7 de
 [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md))**: 30 s para leer la petición y contestar,
 60 s para escribir la lista y 120 s para el ack (deja sitio al procesado del cliente, que desde
@@ -878,7 +882,15 @@ troceado grande a un contacto desconectado—; (2) en cuanto hay correo de otro,
 la mitad; (3) si el buzón se llena, se desaloja lo más antiguo de quien se pasó de su reparto.
 Tests: `mailbox_fairshare_test.go`.
 
-**Otros topes del nodo** (mismo día): el **relay** pasó de `WithInfiniteLimits()` —ancho de
+**Topes agregados por origen** (23 dic 2026, E-17 de
+[AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md); `origin.go`): el tope de 2 GiB se comprueba en
+cada depósito y, lleno, rechaza el que llega (el emisor prueba el otro nodo y reintenta) en vez de
+desalojar correo aceptado. El ritmo de retiradas y los bytes depositados se reparten por IP, porque
+las identidades son gratis y un tope global a secas lo agotaba una sola máquina para todos. Lo que
+entra por `wss/443` llega desde loopback y comparte un cubo de como mucho la mitad. Tests:
+`mailbox_total_test.go`.
+
+**Otros topes del nodo** (8 sep 2026): el **relay** pasó de `WithInfiniteLimits()` —ancho de
 banda gratis para cualquier peer de internet— a límites **finitos y holgados** (8 GiB / 6 h por
 conexión relayada, muy por encima de una llamada de vídeo, que consume ~112 MB/h), y se
 subieron los cupos de plazas, que seguían en los de fábrica y eran **demasiado bajos para

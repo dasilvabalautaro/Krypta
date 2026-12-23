@@ -153,7 +153,7 @@ func TestRetiradaOlvidaPeersInactivos(t *testing.T) {
 	clock := &fakeClock{t: time.Unix(1_700_000_000, 0)}
 	m.now = clock.now
 	for i := 0; i < 50; i++ {
-		m.allowGet(fmt.Sprintf("peer-%d", i))
+		m.allowGet(fmt.Sprintf("peer-%d", i), "red")
 	}
 	if len(m.getBuckets) != 50 {
 		t.Fatalf("esperaba 50 cubos, hay %d", len(m.getBuckets))

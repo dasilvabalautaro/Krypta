@@ -95,8 +95,8 @@ del §6.
 | E-13 | Un `V` suprimido congela la versión; `announcedProtocol` sin `MAX` | Media | Medio | Confirmado | 6 |
 | E-14 | `V` estático sin relleno (33 B); bordes del relleno; validación de sobres | Baja | Bajo | Sin verificar | Oleada 3 |
 | E-15 | `FindPeers` conecta sin pasar por el filtro; bloquear no cierra conexiones | Media | Medio | Confirmado | 3 |
-| E-16 | Avisos del nodo: una etiqueta tumba la suscripción de otro; bloqueados en `inboxLabels` | Media | Medio | Confirmado | 2 y 3 |
-| E-17 | Buzón del nodo: tope de disco solo cada hora; cubo global de retiradas | Media | Medio | Confirmado | 2 |
+| E-16 | Avisos del nodo: una etiqueta tumba la suscripción de otro; bloqueados en `inboxLabels` | Media | Medio | Confirmado; nodo hecho, falta el cliente | 2 ✅ y 3 |
+| E-17 | Buzón del nodo: tope de disco solo cada hora; cubo global de retiradas | Media | Medio | Confirmado; nodo hecho | 2 ✅ |
 | E-18 | `StartDHT` sin cerrojo; colector de eventos bloqueado; más de 1024 etiquetas | Baja | Bajo | Sin verificar | Oleada 3 |
 | E-19 | `seenInvites` se rellena antes de mirar la ventana; REJECT/BUSY/HANGUP sin contacto | Media | **Bajo** | Confirmado | 4 |
 | E-20 | `connectAsCaller` bloquea el colector de señales; streams de llamada sin plazos | Media | Medio | Parcial (ver §4) | 4 |
@@ -298,6 +298,15 @@ sí con el stream muerto. **Arreglo:** en el nodo, suscripciones por (peer, etiq
 la de otro peer, `SetReadDeadline` y tope por peer (tarea 2). En el cliente, sacar a los
 bloqueados de `inboxLabels` y poner plazos al stream (tarea 3).
 
+**Hecho el 23 dic 2026 (tarea 2, solo el nodo; sin desplegar todavía).** Reproducido antes con
+dos tests que fallaban. Varios peers conviven en una clave y ninguno afecta a los demás; solo una
+suscripción del **mismo** peer sustituye a la anterior, así que cada peer ocupa como mucho una
+plaza. Leer la petición tiene 30 s de plazo y escribir un aviso otros 30. Avisar ya no bloquea a
+quien deposita: antes un suscriptor que no leyera podía retrasar a los demás. Lo que entra por
+`wss/443` no puede ocupar más de la mitad de las 2000 plazas. Sigue abierta la parte del cliente
+(tarea 3): **un bloqueado aún puede ver desaparecer un sobre suyo**. Tests:
+`wake_isolation_test.go`.
+
 ### E-17 (Medio, confirmado) — Buzón del nodo
 
 `enforceTotal` (tope de 2 GiB) solo corre dentro de `sweep()`, que `main.go` lanza una vez por
@@ -311,6 +320,32 @@ Sin verificar: el `json.Unmarshal` antes del límite de tasa, el mutex global mi
 hasta 1024 etiquetas, que el cliente acumule los sobres sin tope y que `MailboxPut` no mire
 `resp.OK`. **Arreglo (tarea 2):** contar los bytes en cada depósito, límites que no apaguen el
 buzón a todos en silencio y tope por peer. El lado del cliente va en la oleada 3.
+
+**Hecho el 23 dic 2026 (tarea 2; sin desplegar todavía).**
+
+- **Disco.** El tope de 2 GiB se comprueba en cada depósito y, si está lleno, **se rechaza el que
+  llega** en vez de borrar lo aceptado. El emisor recibe el error, prueba el otro nodo y si no
+  reintenta. Se cuenta lo que ocupa de verdad (bloques de 4 KiB y el directorio): contando solo el
+  contenido, un sobre de 100 bytes en una etiqueta inventada ocupaba 80 veces lo contado.
+- **Reparto por origen** (`origin.go`). Un tope por peer no basta, porque las identidades son
+  gratis, y rechazar con el disco lleno permitiría a una sola máquina cerrar el nodo. Así que las
+  retiradas y los bytes se reparten por IP (/56 en IPv6): 200 retiradas de ráfaga y 20/s; 64 MiB de
+  depósitos y otros 64 al día, como mucho la cuarta parte del almacén. Todo lo de `wss/443` llega
+  desde `127.0.0.1` y comparte un cubo, limitado a la mitad de cada recurso. La IP solo está en
+  memoria, como hash con una sal de cada arranque, y se olvida en el barrido.
+- **Sin silencio.** La retirada limitada contesta `{"done":true,"limited":true}` (los clientes de
+  hoy ignoran el campo) y el log apunta cada hora **cuántos** rechazos hubo, sin decir de quién.
+- **Lo que queda.** Quien tenga una decena de IPs todavía puede agotar el ritmo global de
+  retiradas, y con unas pocas, el disco. Quien abuse por el 443 deja sin buzón a los que entran por ahí, no a los
+  directos.
+- **Comprobado al hacerlo.** `MailboxPut` no mira `ok`, pero sí `err`, que es lo que manda el nodo:
+  un rechazo no se toma por éxito. El mutex global se toma por etiqueta, no durante las 1024.
+- **Visto de paso, sin tocar.** libp2p trae un tope de fábrica de **8 conexiones por IP** (salvo
+  loopback) y el nodo no lo cambia. Tras el CGNAT de una operadora, el noveno móvil no entra
+  directo y depende del `wss/443`. Hay que decidirlo aparte: subirlo ayuda a esos usuarios y también
+  a quien ataca.
+
+Tests: `mailbox_total_test.go`.
 
 ### E-18 (Bajo) — Concurrencia en el puente
 
@@ -403,7 +438,7 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 |---|---|---|
 | 0 | Este documento | ✅ 23 dic 2026 |
 | 1 | E-1 | Pendiente |
-| 2 | Nodo, E-16/E-17 (código y tests) | Pendiente |
+| 2 | Nodo, E-16/E-17 (código y tests) | ✅ 23 dic 2026 (la parte del nodo) |
 | 2b | Despliegue en los dos VPS | Pendiente |
 | 3 | Cliente, E-15/E-16 | Pendiente |
 | 4 | Llamadas, E-19/E-20 | Pendiente |

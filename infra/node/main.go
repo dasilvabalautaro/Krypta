@@ -130,6 +130,10 @@ func main() {
 	go func() {
 		for {
 			mbx.sweep()
+			// Solo números: saber que el nodo está saturado no exige saber por quién.
+			if puts, gets := mbx.takeRejected(); puts+gets > 0 {
+				log.Printf("buzón saturado en la última hora: %d depósitos y %d retiradas rechazados por topes agregados", puts, gets)
+			}
 			time.Sleep(time.Hour)
 		}
 	}()

@@ -12,7 +12,7 @@ import (
 // put deposita un sobre de `from` para `to` como lo haría handlePut (que es quien fija el
 // remitente desde la identidad del stream).
 func put(m *mailbox, from, to, blob string) error {
-	return m.store(to, mbxEnvelope{ID: newMbxID(), From: from, Ts: 1, Blob: blob})
+	return m.store(to, mbxEnvelope{ID: newMbxID(), From: from, Ts: 1, Blob: blob}, "red")
 }
 
 func countFor(t *testing.T, m *mailbox, to string) int {

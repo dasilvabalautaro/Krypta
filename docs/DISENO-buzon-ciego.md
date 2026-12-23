@@ -251,8 +251,9 @@ Es lo más delicado, porque hay móviles instalados y tres nodos que no se actua
    con 20 contactos. El corte no cae en lunes sino en una rejilla fija de 7 días desde la
    época: da igual dónde caiga mientras los dos extremos hagan la misma cuenta.
 2. ~~**TTL.**~~ **Decidido: sigue en 7 días.** La rotación semanal encaja con él sin forzar nada.
-3. ~~**Tope global de disco por nodo.**~~ **Decidido: 2 GiB**, desalojando lo más antiguo desde
-   el barrido horario. El VPS tiene 15 GB libres y el buzón ocupaba 5 MiB, así que sobra
+3. ~~**Tope global de disco por nodo.**~~ **Decidido: 2 GiB.** Al principio desalojaba lo
+   más antiguo desde el barrido horario; desde el 23 dic 2026 (E-17) se comprueba en cada depósito
+   y rechaza lo que llega, con reparto por IP. El VPS tiene 15 GB libres y el buzón ocupaba 5 MiB, así que sobra
    holgura; y en v2 hace falta un techo agregado porque la cuota por destinatario desaparece.
 4. ~~**¿Se cifra la etiqueta en reposo?**~~ **Decidido: no.** Quien se lleve el disco puede
    contar relaciones y ver su ritmo, pero no atribuirlas; cifrarlas con una clave que vive en

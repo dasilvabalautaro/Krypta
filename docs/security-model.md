@@ -447,7 +447,8 @@ El nodo es infraestructura pública: cualquiera de internet puede hablarle. Lo q
 | Retirada del buzón | Solo entrega los sobres cuyo `to` es el PeerID autenticado del stream |
 | Depósito en buzón, **por ritmo** | Cubo de fichas por remitente: ráfaga de 256 depósitos y una ficha por segundo. La ráfaga cubre de sobra un archivo troceado (~110 trozos); el régimen sostenido corta la avalancha |
 | Retirada del buzón, **por ritmo** (12 sep 2026) | Cubo por PeerID del stream, aparte del de depósitos: ráfaga de 60 y una ficha cada 5 s (v1 y v2 comparten cubo; un cliente abre las dos en cada retirada). Más un cubo **global** de 2000 con 200/s, porque las identidades libp2p son gratis y un cubo por peer no frena a quien las rota. Pasado el límite se contesta una retirada **vacía siguiendo el protocolo** (fin de lista + lectura del ack): el correo se queda en el nodo y sale en la siguiente, sin tocar disco |
-| Wake | Una suscripción por peer; máximo 2000 simultáneas |
+| Topes agregados del buzón, **por origen** (23 dic 2026, E-17; pendiente de desplegar) | Almacén de 2 GiB comprobado en cada depósito: lleno, se **rechaza** lo que llega y no se borra lo aceptado. Por IP (/56 en IPv6): 200 retiradas de ráfaga y 20/s, y 64 MiB depositados más 64 al día. Todo lo de `wss/443` comparte un cubo, como mucho la mitad de cada recurso. La IP solo vive en memoria, como hash con sal de cada arranque |
+| Wake | Una suscripción por peer; máximo 2000 simultáneas, y la mitad como mucho por `wss/443`. Varios peers pueden compartir etiqueta sin afectarse (23 dic 2026, E-16; pendiente de desplegar): antes, un contacto podía tumbar el aviso del otro y saber cuándo reconectaba |
 | Relay | 8 GiB y 6 h por conexión relayada; 4096 reservas, 256 por IP, 2048 por ASN |
 | Lecturas de línea (buzón/wake en el móvil) | Búfer fijo (128 KiB / 4 KiB): un nodo que no cierre línea no puede hacer crecer la memoria |
 
@@ -474,9 +475,12 @@ existe desde el 12 sep 2026 (tabla de arriba); su coste es que, durante una ráf
 wake (un archivo troceado), algunas retiradas vuelven vacías y lo depositado llega unos segundos
 más tarde, sin perderse. El chequeo corre cada 15 min desde la Mac de
 desarrollo con aviso al cambiar el estado (12 sep 2026). Solo vigila mientras la Mac está
-despierta; se decidió dejarla sin suspensión en vez de montar un canal de alerta externo. Un atacante decidido puede seguir generando carga; lo que ya no puede es **dejar
-a un usuario sin entrega**, usar el relay como proxy ilimitado ni machacar el nodo a
-escrituras.
+despierta; se decidió dejarla sin suspensión en vez de montar un canal de alerta externo. Un atacante decidido puede seguir generando carga. Lo que ya no puede es
+usar el relay como proxy ilimitado ni, desde una sola IP, machacar el nodo a escrituras o apagar
+el buzón de los que entran directos. **Con varias IPs sí puede** agotar los topes agregados (una
+decena para el ritmo de retiradas, unas pocas para el disco), y entonces la entrega por ese nodo
+se retrasa para todos: los depósitos se rechazan y el emisor reintenta. Quien abuse por el 443
+deja sin buzón a los demás que entren por ahí.
 
 ---
 

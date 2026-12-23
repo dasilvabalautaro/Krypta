@@ -1924,3 +1924,15 @@ cancellation, so the WAN step already logged a timeout correctly. What `runCatch
 was the inner code: a timeout logged as a mailbox error, and loops that kept going. Both corrections
 are in the audit's §9. The node side (D-7, mailbox stream deadlines) went to Dallas first and,
 once `check-nodes.sh` was green there, to São Paulo; both kept their PeerIDs.
+
+**23 Dec 2026 — the node limits that were themselves the attack (E-16, E-17).** Three failing tests
+came first: a contact subscribing to a shared wake label cut the other side's subscription, a silent
+v2 wake stream held a goroutine forever, and 100 deposits went past a 64 KiB store cap. The cap was
+the interesting one. Enforcing it on every deposit is easy, but the old hourly sweep evicted the
+oldest mail, which is exactly the mail of whoever has been offline longest; and rejecting instead
+would let one machine with free identities close the node for everyone until the 7-day TTL. So both
+aggregate resources (fetches and disk) are now split by origin IP, with everything behind Caddy
+sharing one bucket capped at half. Bytes are counted as disk blocks: a 100-byte envelope under an
+invented label really occupies 8 KiB. Found on the way and left alone: libp2p's default of 8
+connections per IP is in force on the nodes, so the ninth phone behind a carrier's CGNAT only gets in
+through `wss/443`.

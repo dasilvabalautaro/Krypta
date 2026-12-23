@@ -36,6 +36,13 @@
 // salen gratis. Es un cubo de fichas por remitente, deliberadamente generoso en ráfaga —un
 // archivo troceado son ~110 depósitos seguidos y tiene que pasar sin despeinarse— y estrecho
 // en régimen sostenido.
+//
+// Topes agregados (E-17 de docs/AUDITORIA-2026-12-18.md). El tope de disco se comprueba en
+// **cada depósito** y, si está lleno, se RECHAZA el que llega: el emisor ve el error, prueba el
+// otro nodo y si no reintenta, así que no se pierde nada. Antes solo lo aplicaba el barrido de
+// cada hora, desalojando lo más antiguo, o sea el correo ya aceptado de quien lleva más tiempo
+// desconectado. Y como rechazar permitiría a una sola máquina llenar el nodo y cerrarlo para
+// todos, los bytes depositados y las retiradas se reparten además por origen (ver origin.go).
 package main
 
 import (
@@ -104,6 +111,7 @@ type mailbox struct {
 	maxMsgs  int   // mensajes pendientes por destinatario
 	maxBytes int64 // bytes pendientes por destinatario (o por etiqueta, en v2)
 	maxTotal int64 // tope de disco del buzón entero, para todos los destinatarios juntos
+	total    int64 // disco ocupado ahora (ver diskCost); se recuenta al arrancar y en cada barrido
 	// Reparto justo: fracción máxima de la cuota que puede ocupar UN remitente cuando hay
 	// correo de otro (ver la cabecera del fichero). 2 = la mitad.
 	shareDiv int
@@ -127,12 +135,44 @@ type mailbox struct {
 	getGlobalRefill time.Duration
 	getGlobal       *bucket
 
+	// Reparto por origen de los dos recursos agregados: retiradas y bytes de disco. Los cubos
+	// se consultan con [originLimit], que distingue una IP del proxy local (origin.go).
+	getOrigin        originLimits
+	getOriginBuckets map[string]*bucket
+	putOrigin        originLimits // en bytes de disco
+	putOriginBuckets map[string]*bucket
+
+	// Contadores de lo rechazado por topes agregados desde el último barrido. Van al log como
+	// números sueltos: sin PeerIDs, IPs ni etiquetas.
+	rejectedPuts, rejectedGets int
+
 	mu sync.Mutex
 
 	// notify (opcional) se invoca tras cada depósito con el PeerID del destinatario —
 	// el wake integrado (wake.go) le avisa al instante si está suscrito.
 	notify func(to string)
 }
+
+// originLimits es un cubo de fichas por origen: el de una IP y el de todo el proxy local junto.
+// Los dos tardan lo mismo en llenarse (ráfaga × reposición), y la limpieza cuenta con ello.
+type originLimits struct {
+	direct, loopback rate
+}
+
+type rate struct {
+	burst  int
+	refill time.Duration // cada cuánto se repone una ficha
+}
+
+func (l originLimits) of(origin string) rate {
+	if origin == originLoopback {
+		return l.loopback
+	}
+	return l.direct
+}
+
+// perDay es una ráfaga de n que se repone entera en un día.
+func perDay(n int) rate { return rate{burst: n, refill: 24 * time.Hour / time.Duration(n)} }
 
 type mbxPutReq struct {
 	V    int    `json:"v"`
@@ -184,7 +224,7 @@ type mbxEnvelopeV2 struct {
 }
 
 func newMailbox(dir string) *mailbox {
-	return &mailbox{
+	m := &mailbox{
 		dir:      dir,
 		ttl:      7 * 24 * time.Hour,
 		maxBlob:  64 << 10,
@@ -215,7 +255,23 @@ func newMailbox(dir string) *mailbox {
 		getGlobalBurst:  2000,
 		getGlobalRefill: 5 * time.Millisecond,
 		getGlobal:       &bucket{},
+		// Por IP, la décima parte del ritmo global: varios móviles tras el mismo router u
+		// operador caben de sobra. El proxy local se queda en la mitad del global.
+		getOrigin: originLimits{
+			direct:   rate{burst: 200, refill: 50 * time.Millisecond},
+			loopback: rate{burst: 1000, refill: 10 * time.Millisecond},
+		},
+		getOriginBuckets: map[string]*bucket{},
+		// Con un TTL de 7 días, 64 MiB de ráfaga más 64 MiB al día son como mucho 512 MiB a la
+		// vez: una IP sola no pasa de la cuarta parte del almacén, ni el proxy local de la mitad.
+		putOrigin: originLimits{
+			direct:   perDay(64 << 20),
+			loopback: perDay(128 << 20),
+		},
+		putOriginBuckets: map[string]*bucket{},
 	}
+	m.total = m.measure()
+	return m
 }
 
 // attach registra los handlers del buzón en el host.
@@ -270,7 +326,7 @@ func (m *mailbox) handlePut(s network.Stream) {
 		Ts:   time.Now().UnixMilli(),
 		Blob: req.Blob,
 	}
-	if err := m.store(to.String(), env); err != nil {
+	if err := m.store(to.String(), env, originOf(s.Conn())); err != nil {
 		reply(err.Error())
 		return
 	}
@@ -284,7 +340,7 @@ func (m *mailbox) handleGet(s network.Stream) {
 	defer s.Close()
 	// Solo se entrega el buzón del peer autenticado en el stream.
 	to := s.Conn().RemotePeer().String()
-	if !m.allowGet(to) {
+	if !m.allowGet(to, originOf(s.Conn())) {
 		replyEmptyFetch(s)
 		return
 	}
@@ -339,19 +395,32 @@ func (m *mailbox) allow(from string) bool {
 	return true
 }
 
-// allowGet es lo mismo para la retirada: cubo del peer y cubo global. Solo se descuenta si
-// hay ficha en los dos, para que el global agotado no le coma fichas a un peer que no ha
-// retirado nada.
-func (m *mailbox) allowGet(peerID string) bool {
+// allowGet es lo mismo para la retirada: cubo del origen, del peer y global. Solo se descuenta
+// si hay ficha en los tres, para que uno agotado no le coma fichas a los demás. El del origen se
+// mira primero: agotado, ni siquiera se crea el cubo del peer, y así rotar identidades desde una
+// misma IP tampoco hace crecer el mapa.
+func (m *mailbox) allowGet(peerID, origin string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
-	b := bucketFor(m.getBuckets, peerID, m.getBurst, m.getRefill, now)
-	topUp(b, m.getBurst, m.getRefill, now)
-	topUp(m.getGlobal, m.getGlobalBurst, m.getGlobalRefill, now)
-	if b.tokens < 1 || m.getGlobal.tokens < 1 {
+	lim := m.getOrigin.of(origin)
+	o := bucketFor(m.getOriginBuckets, origin, lim.burst, lim.refill, now)
+	topUp(o, lim.burst, lim.refill, now)
+	if o.tokens < 1 {
+		m.rejectedGets++
 		return false
 	}
+	b := bucketFor(m.getBuckets, peerID, m.getBurst, m.getRefill, now)
+	topUp(b, m.getBurst, m.getRefill, now)
+	if b.tokens < 1 {
+		return false // el tope propio de un cliente es rutina, no saturación del nodo
+	}
+	topUp(m.getGlobal, m.getGlobalBurst, m.getGlobalRefill, now)
+	if m.getGlobal.tokens < 1 {
+		m.rejectedGets++
+		return false
+	}
+	o.tokens--
 	b.tokens--
 	m.getGlobal.tokens--
 	return true
@@ -360,10 +429,11 @@ func (m *mailbox) allowGet(peerID string) bool {
 // replyEmptyFetch contesta una retirada limitada **siguiendo el protocolo**: fin de lista y
 // lectura del ack (que llegará vacío). Cerrar sin más haría que el cliente viera un error de
 // escritura al ack'ear y contara el nodo como caído; así solo ve un buzón sin novedades, y lo
-// pendiente sale en la siguiente retirada. No toca el disco.
+// pendiente sale en la siguiente retirada. No toca el disco. `limited` dice que "vacío" aquí
+// significa "ahora no": los clientes de hoy ignoran el campo, uno futuro puede mostrarlo.
 func replyEmptyFetch(s network.Stream) {
 	_ = s.SetWriteDeadline(time.Now().Add(mbxRequestTimeout))
-	if _, err := fmt.Fprintln(s, `{"done":true}`); err != nil {
+	if _, err := fmt.Fprintln(s, `{"done":true,"limited":true}`); err != nil {
 		return
 	}
 	_ = s.SetReadDeadline(time.Now().Add(mbxAckTimeout))
@@ -399,8 +469,14 @@ func topUp(b *bucket, burst int, refill time.Duration, now time.Time) {
 
 // pruneBuckets olvida a los remitentes cuyo cubo ya está lleno (o sea, llevan sin depositar el
 // tiempo suficiente): reconstruirlo cuesta nada y no cambia lo que se les permite.
+//
+// Corre también en cada barrido, no solo cuando el mapa se llena: el nodo no tiene por qué
+// recordar en memoria a quién vio ayer.
 func (m *mailbox) pruneBuckets(now time.Time) {
 	pruneMap(m.buckets, m.burst, m.refill, now)
+	pruneMap(m.getBuckets, m.getBurst, m.getRefill, now)
+	pruneMap(m.getOriginBuckets, m.getOrigin.direct.burst, m.getOrigin.direct.refill, now)
+	pruneMap(m.putOriginBuckets, m.putOrigin.direct.burst, m.putOrigin.direct.refill, now)
 }
 
 func pruneMap(buckets map[string]*bucket, burst int, refill time.Duration, now time.Time) {
@@ -517,7 +593,7 @@ func (m *mailbox) handlePutV2(s network.Stream) {
 	}
 
 	env := mbxEnvelope{ID: newMbxID(), Ts: time.Now().UnixMilli(), Blob: req.Blob}
-	if err := m.storeBlind(req.Label, env, s.Conn().RemotePeer().String()); err != nil {
+	if err := m.storeBlind(req.Label, env, s.Conn().RemotePeer().String(), originOf(s.Conn())); err != nil {
 		reply(err.Error())
 		return
 	}
@@ -546,7 +622,7 @@ func (m *mailbox) handleGetV2(s network.Stream) {
 	if len(req.Labels) > maxLabelsPerRequest {
 		req.Labels = req.Labels[:maxLabelsPerRequest]
 	}
-	if !m.allowGet(s.Conn().RemotePeer().String()) {
+	if !m.allowGet(s.Conn().RemotePeer().String(), originOf(s.Conn())) {
 		replyEmptyFetch(s)
 		return
 	}
@@ -600,7 +676,7 @@ func (m *mailbox) handleGetV2(s network.Stream) {
 // vez de por destinatario, y sin reparto entre remitentes — no hace falta, porque a una
 // etiqueta solo puede escribir quien conoce el secreto de esa pareja. Un desconocido ya no
 // puede llenarle el buzón a nadie: no sabe calcular su etiqueta.
-func (m *mailbox) storeBlind(label string, env mbxEnvelope, from string) error {
+func (m *mailbox) storeBlind(label string, env mbxEnvelope, from, origin string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -616,15 +692,80 @@ func (m *mailbox) storeBlind(label string, env mbxEnvelope, from string) error {
 	if count+1 > m.maxMsgs || size+int64(len(data)) > m.maxBytes {
 		return fmt.Errorf("buzón lleno para esa etiqueta (%d msgs, %d bytes)", count, size)
 	}
+	return m.write(dir, env.ID+".json", data, origin)
+}
+
+// diskCost es lo que ocupa de verdad un sobre: bloques de 4 KiB, más uno por el directorio de
+// su buzón. Contar solo los bytes del contenido dejaría llenar el disco (o agotar los inodos) con
+// sobres diminutos en etiquetas inventadas: uno de 100 bytes ocupa 8 KiB.
+func diskCost(size int64) int64 {
+	const block = 4 << 10
+	return (size+block-1)/block*block + block
+}
+
+// write guarda un sobre ya admitido por las cuotas de su buzón, si cabe en el nodo y en el
+// reparto de su origen. Se llama con el cerrojo tomado.
+func (m *mailbox) write(dir, name string, data []byte, origin string) error {
+	cost := diskCost(int64(len(data)))
+	if m.total+cost > m.maxTotal {
+		m.rejectedPuts++
+		return errors.New("el nodo no tiene sitio ahora; inténtalo más tarde")
+	}
+	now := m.now()
+	lim := m.putOrigin.of(origin)
+	b := bucketFor(m.putOriginBuckets, origin, lim.burst, lim.refill, now)
+	topUp(b, lim.burst, lim.refill, now)
+	if b.tokens < float64(cost) {
+		m.rejectedPuts++
+		return errors.New("demasiado correo desde esta red; inténtalo más tarde")
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, env.ID+".json"), data, 0o600)
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		_ = os.Remove(path) // con el disco lleno queda a medias: ilegible, y nadie lo borraría
+		return err
+	}
+	b.tokens -= float64(cost)
+	m.total += cost
+	return nil
+}
+
+// remove borra un sobre y descuenta lo que ocupaba. Se llama con el cerrojo tomado.
+func (m *mailbox) remove(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil {
+		return err
+	}
+	m.total -= diskCost(info.Size())
+	return nil
+}
+
+// measure recorre el almacén y devuelve lo que ocupa.
+func (m *mailbox) measure() int64 {
+	total := int64(0)
+	boxes, _ := os.ReadDir(m.dir)
+	for _, box := range boxes {
+		if !box.IsDir() {
+			continue
+		}
+		files, _ := os.ReadDir(filepath.Join(m.dir, box.Name()))
+		for _, f := range files {
+			if info, err := f.Info(); err == nil {
+				total += diskCost(info.Size())
+			}
+		}
+	}
+	return total
 }
 
 // store guarda el sobre en mailboxdir/<to>/<id>.<tag>.json aplicando la cuota global del
 // destinatario y el reparto justo entre remitentes (ver la cabecera del fichero).
-func (m *mailbox) store(to string, env mbxEnvelope) error {
+func (m *mailbox) store(to string, env mbxEnvelope, origin string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -668,17 +809,14 @@ func (m *mailbox) store(to string, env mbxEnvelope) error {
 			return fmt.Errorf("buzón del destinatario lleno (%d msgs, %d bytes)", count, size)
 		}
 		f := box[victim]
-		if err := os.Remove(filepath.Join(dir, f.name)); err != nil {
+		if err := m.remove(filepath.Join(dir, f.name)); err != nil {
 			return fmt.Errorf("buzón del destinatario lleno (%d msgs, %d bytes)", count, size)
 		}
 		box = append(box[:victim], box[victim+1:]...)
 		perTag, count, size = usage(box)
 	}
 
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(dir, env.ID+"."+tag+".json"), data, 0o600)
+	return m.write(dir, env.ID+"."+tag+".json", data, origin)
 }
 
 // evictionVictim elige qué sobre desalojar: el MÁS ANTIGUO del remitente que más se pasa de
@@ -758,21 +896,21 @@ func (m *mailbox) delete(to string, ids []string) {
 		if id == "" || id != filepath.Base(id) || strings.Contains(id, "..") {
 			continue
 		}
-		if err := os.Remove(filepath.Join(dir, id+".json")); err == nil {
+		if err := m.remove(filepath.Join(dir, id+".json")); err == nil {
 			continue
 		}
 		for _, f := range box {
 			if strings.HasPrefix(f.name, id+".") {
-				_ = os.Remove(filepath.Join(dir, f.name))
+				_ = m.remove(filepath.Join(dir, f.name))
 				break
 			}
 		}
 	}
 }
 
-// enforceTotal aplica el tope global de disco desalojando lo más antiguo. Se llama desde el
-// barrido y no en cada depósito: recorrer el almacén entero por cada mensaje sería caro, y el
-// disco no se llena de golpe.
+// enforceTotal desaloja lo más antiguo si el almacén pasa del tope. Es solo una red: como cada
+// depósito ya comprueba el tope (ver [mailbox.write]), aquí no se llega más que si el operador lo
+// baja con el almacén lleno.
 func (m *mailbox) enforceTotal() {
 	type item struct {
 		path string
@@ -799,8 +937,8 @@ func (m *mailbox) enforceTotal() {
 			if err != nil {
 				continue
 			}
-			all = append(all, item{filepath.Join(dir, f.Name()), info.ModTime(), info.Size()})
-			total += info.Size()
+			all = append(all, item{filepath.Join(dir, f.Name()), info.ModTime(), diskCost(info.Size())})
+			total += diskCost(info.Size())
 		}
 	}
 	if total <= m.maxTotal {
@@ -821,7 +959,10 @@ func (m *mailbox) enforceTotal() {
 func (m *mailbox) sweep() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.pruneBuckets(m.now())
 	m.enforceTotal()
+	// Al salir se recuenta desde el disco: corrige cualquier desvío de la cuenta en memoria.
+	defer func() { m.total = m.measure() }()
 	cutoff := time.Now().Add(-m.ttl)
 	boxes, err := os.ReadDir(m.dir)
 	if err != nil {
@@ -849,6 +990,16 @@ func (m *mailbox) sweep() {
 			_ = os.Remove(dir)
 		}
 	}
+}
+
+// takeRejected devuelve los rechazos por topes agregados desde la última consulta y los pone a
+// cero.
+func (m *mailbox) takeRejected() (puts, gets int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	puts, gets = m.rejectedPuts, m.rejectedGets
+	m.rejectedPuts, m.rejectedGets = 0, 0
+	return puts, gets
 }
 
 // newMbxID genera un id único ordenable cronológicamente: unix-nano con ceros + azar.

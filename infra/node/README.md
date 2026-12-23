@@ -31,6 +31,11 @@ nodo (`/krypta/mbx/put/1.0.0`) y el receptor lo **retira al conectarse**
   (barrido horario). Cada stream tiene plazo (14 dic 2026, D-7): 30 s para la petición y la
   respuesta, 60 s para la lista y 120 s para el ack, así que un peer que se calla no retiene
   una goroutine del nodo.
+- **Topes agregados** (23 dic 2026, E-17): 2 GiB en total, comprobados en cada depósito. Lleno, el
+  nodo **rechaza** lo que llega; no borra lo aceptado. Por IP: 200 retiradas de ráfaga y 20/s, y
+  64 MiB depositados más 64 al día. Todo lo que entra por `wss/443` comparte un cubo de como mucho
+  la mitad de cada recurso. Si se rechaza algo por estos topes, el log lo dice cada hora con una
+  línea `buzón saturado…` que solo lleva números: `journalctl -u krypta-node | grep saturado`.
 - **Almacenamiento**: archivos JSON en `-mailboxdir` (default: `<dir del node.key>/mailbox`,
   o sea `~/krypta/mailbox` con el plist estándar — no hay que tocar nada al desplegar).
 
@@ -42,6 +47,9 @@ buzón, el nodo le escribe `{"wake":true}` y el móvil retira al segundo. El nod
 el móvil reconecta solo cuando Cloudflare recicla la conexión (~10 min) y retira el buzón
 en cada reconexión, así ningún aviso se pierde. El aviso no lleva payload ni remitente, y
 nadie puede suscribirse al wake de otro (el registro es el PeerID autenticado del stream).
+En v2 (`/krypta/wake/2.0.0`) se suscribe por etiquetas, que conocen los dos de la pareja: cada peer
+tiene su propia suscripción y no afecta a las demás (23 dic 2026, E-16). Una por peer, 2000 en
+total, y como mucho 1000 por `wss/443`.
 No hay servidor de push separado: al vivir el buzón en este nodo, el aviso sale de aquí.
 
 ## Binario para macOS Catalina (10.15)

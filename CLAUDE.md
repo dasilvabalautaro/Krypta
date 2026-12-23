@@ -60,8 +60,8 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   all worked on 14 Dec (D-7 deployed to both VPS that day); see its §9.
   [docs/AUDITORIA-2026-12-18.md](docs/AUDITORIA-2026-12-18.md): an **internal AI-assisted review**
   of `52a36a2` (read-only, nothing executed), findings **E-1…E-21** with our spot checks, revised
-  severities and a numbered plan (§6). Agreed order: task 2 (node, E-16/E-17) and task 1 (E-1),
-  then back to D-1/D-2 and §13, then the rest. Never call it independent or external.
+  severities and a numbered plan (§6). Agreed order: task 2 (node, E-16/E-17; **code done 23 Dec,
+  not deployed yet** = task 2b) and task 1 (E-1), then back to D-1/D-2 and §13, then the rest. Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
@@ -173,6 +173,14 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   or what the node sees changes, check `docs/politica-privacidad.html`, `docs/MANUAL.md` and
   `ui/HelpContent.kt` too (`HelpContentTest` bounds each answer to 40..600 chars).
 - A node log line never carries PeerIDs, IPs or mailbox labels.
+
+**Node (`infra/node`)**
+- libp2p identities are free: a per-peer limit does not stop an attacker, and a **global** limit
+  that isn't split by origin (IP; loopback = everything behind Caddy) is itself the attack, because
+  one machine drains it for everyone (E-17, 23 Dec 2026). When a store is full, **reject the new
+  deposit, never evict accepted mail**: the sender sees the error and retries.
+- A mailbox label is known to **both** sides of a pair, so nothing keyed by label may let one
+  subscriber affect or observe another (E-16).
 
 ## Operations
 
