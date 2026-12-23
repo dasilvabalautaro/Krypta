@@ -52,7 +52,7 @@ and `1` otherwise.
 | Id | Who | What they have and can do |
 |---|---|---|
 | **A1** | The network and a node operator | Sees everything in transit: ciphertext, size, time, the PeerIDs of each connection and the mailbox labels. Can delay, drop, duplicate, reorder and replay. **Holds no keys** |
-| **A2** | A stranger who knows your PeerID | Can deposit in the mailbox, under your PeerID or under any label. Cannot open a connection to you: the `ConnectionGater` only admits contacts and nodes (security-model §5.1) |
+| **A2** | A stranger who knows your PeerID | Can deposit in the mailbox, under your PeerID or under any label. Cannot open a connection to you, nor does your phone open one to them: the `ConnectionGater` only admits contacts and nodes (security-model §5.1). They can tell whether you are online |
 | **A3** | A malicious contact | Shares `S` with you by being the other half of the pair. Whatever is claimed against A3 is what remains against someone who already talks to you |
 | **A4** | Whoever obtains **one identity** at time *t* | By extracting the key, or with a `.krbk` and its passphrase. Has `S` with every contact of that identity, **forever**, because there is no revocation |
 | **A5** | Whoever obtains **identity and state** at *t* | The whole device: identity, ratchet state and database |
@@ -454,7 +454,7 @@ On every WAN cycle, to every non-blocked contact with `announcedProtocol < PROTO
 
 ```
 onReceive(C, wire):
-    if C blocked: drop (and acknowledge to the mailbox)
+    if C blocked: drop (and acknowledge, except in the blind mailbox: §9)
     if it looks like v2: try RatchetSessions.receive; if it fails → try v1 (marking "looked like v2")
     else: try v1
     if nothing opens: drop with a diagnostics line; if "looked like v2" → rehook (§7.6)
@@ -549,8 +549,12 @@ label  = HKDF(S, ∅, "krypta-mbx:" ‖ week ‖ ":" ‖ dir(sender, recipient),
 - **Deposit**: whoever writes to a contact that announces ≥ 2 deposits under the current week's
   label. Everyone else gets deposits by PeerID, and there the node sets `from` from the stream's
   identity.
-- **Fetch**: each client fetches the labels of the current and the previous week, for all its
-  contacts. The node stores `label → envelope, time` and sees neither `from` nor `to`.
+- **Fetch**: each client fetches the labels of the current and the previous week, for its
+  **non-blocked** contacts. The node stores `label → envelope, time` and sees neither `from` nor `to`.
+- **Blocked contacts**: their labels are neither fetched nor listened to on the wake stream, and an
+  envelope of theirs that arrives anyway is not acknowledged. They know the label too, so they would
+  see the envelope disappear and learn when someone is at the other end. It expires with the TTL, or
+  arrives if they are unblocked before that.
 - **Attribution**: the receiver assigns the envelope to a contact **by its label**. Since the label
   derives from `S`, **sender authentication on this path is that of `S`**, not that of the libp2p
   identity (W-3).

@@ -19,8 +19,9 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
 `ESPECIFICACION-protocolo.en.md`).
 
 - **Transport**: go-libp2p compiled to `native-bridge/libs/krypta-p2p.aar` with gomobile (TCP +
-  QUIC, Circuit Relay v2 on the infra nodes, DCUtR hole punching). Inbound connections pass a
-  `ConnectionGater` only from contacts and nodes (closes the IP leak via relay dial). Dial ranker
+  QUIC, Circuit Relay v2 on the infra nodes, DCUtR hole punching). A `ConnectionGater` allows
+  connections, **both ways**, only with contacts and nodes (closes the IP leak via relay dial and, since
+  23 Dec, via our own dials), and closes those of whoever leaves the list. Dial ranker
   puts direct addrs before WebSocket; a pruner closes redundant wss conns unless they carry a call.
 - **Discovery**: per-pair daily rendezvous `HKDF(S, date)` on a Kademlia DHT, advertised in a single
   pass each WAN cycle, with a ±2 h overlap window at UTC midnight. mDNS is opt-in (off by default).
@@ -71,7 +72,8 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   of `52a36a2` (read-only, nothing executed), findings **E-1…E-21** with our spot checks, revised
   severities and a numbered plan (§6). Agreed order: task 2 (node, E-16/E-17; **done and deployed to
   both VPS 23 Dec**) and task 1 (E-1, **done 23 Dec**; ships with versionCode 11, so Play's 1.8 still
-  has the bug), then back to D-1/D-2 and §13 (**(a) measured 23 Dec, fails**), then the rest. Never call it independent or external.
+  has the bug), then back to D-1/D-2 and §13 (**(a) measured 23 Dec, fails**), then the rest: task 3
+  (client, E-15/E-16) **done 23 Dec**, also for versionCode 11; next, task 4 (calls, E-19/E-20). Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
@@ -202,7 +204,15 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   one machine drains it for everyone (E-17, 23 Dec 2026). When a store is full, **reject the new
   deposit, never evict accepted mail**: the sender sees the error and retries.
 - A mailbox label is known to **both** sides of a pair, so nothing keyed by label may let one
-  subscriber affect or observe another (E-16).
+  subscriber affect or observe another (E-16). The client counts too: fetching or acking a blocked
+  contact's envelope tells them you are online, so their labels are left alone.
+
+**Connections (`gater.go`)**
+- **Dialing someone gives them your IP as much as being dialed**, and a DHT lookup dials every server
+  it is introduced to: filter in the gater, never in the caller (E-15, 23 Dec 2026).
+- Leaving the allowed list **closes the connection**, so a list built from a failed or stale read hangs
+  up on people: read and push under `allowedPeersLock`, and keep the old list if the read fails.
+  Dial infra nodes through `connectInfra`, or changing the WAN node locks the app out.
 
 ## Operations
 

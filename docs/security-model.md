@@ -229,6 +229,16 @@ ciclo WAN (`ChatService.pushAllowedPeers`). Corta en `InterceptSecured`, o sea e
 handshake revela quién llama y **antes** de que exista conexión: así no hay identify ni hole
 punching. Los **bloqueados quedan fuera**, así que tampoco pueden sacar la IP.
 
+**Corrección (23 dic 2026, E-15): eso no era todo.** Marcar a alguien también le da tu IP, y las
+salidas no se filtraban. El móvil conectaba con cualquiera que se anunciara bajo la clave de
+rendezvous de una pareja y, peor, con cualquier **servidor de la DHT** que le presentara la propia
+consulta: a un extraño le bastaba con unirse a la DHT de los nodos para que los móviles le
+llamaran, y el handshake le daba además su PeerID. Y un bloqueado conservaba la conexión que ya
+tuviera abierta. Desde el versionCode 11 (todavía sin publicar) las salidas pasan por la misma
+lista, salvo hacia los nodos configurados, y quien sale de ella pierde la conexión en el acto. **La
+versión que está en Play (1.8) y las anteriores siguen expuestas.** Coste: a un contacto que solo
+fuera alcanzable por un relay que tú no tienes configurado ya no se le llega por ahí.
+
 Verificado en el móvil: el panel de Diagnóstico dice `filtro de conexiones: 4 permitido(s)` y la
 sonda `TestIPLeakViaRelayDial`, que antes entregaba la IP pública en 1,7 s, ahora responde
 *"el filtro cortó al extraño: la conexión no es usable"*. Sin regresión: `DHT: conectado`,
@@ -241,6 +251,13 @@ nodo la repartiría igual. Detalle útil: en datos móviles la sonda recibe `rou
 porque el `PublicQueryFilter` de kad-dht descarta del resultado a los peers cuyas direcciones
 son **todas** de relay — o sea que esa vía solo devuelve algo cuando hay algo público que
 devolver.
+
+**Presencia: saber si estás en línea sigue al alcance de cualquiera con tu PeerID**, sea un extraño
+o alguien a quien has bloqueado, si usa un programa propio en vez de la app. Puede preguntar al nodo
+por tus direcciones (lo de arriba) o pedirle al relay que le conecte contigo, que contesta distinto
+si no estás. También puede llenar tu buzón por PeerID, el de los contactos sin actualizar, y ver
+cuándo vuelve a haber sitio. Lo que cerró E-16 (23 dic 2026) es la vía propia de un contacto
+bloqueado: dejar un sobre bajo la etiqueta de la pareja y mirar cuándo desaparecía.
 
 **Lo que sigue pendiente**, y una trampa que conviene no repetir:
 
@@ -508,7 +525,7 @@ deja sin buzón a los demás que entren por ahí.
    diseño en cuanto hay conexión directa, y el operador del nodo siempre. Frente a
    **desconocidos**, la vía que la entregaba en segundos (marcar al móvil por el relay y dejar
    que libp2p iniciara el hole punching) está **cerrada desde el 10 sep 2026** con el
-   `ConnectionGater`. Lo que sigue abierto es que el nodo reparta tus direcciones por
+   `ConnectionGater`, y las salidas hacia desconocidos, desde el versionCode 11 (E-15). Lo que sigue abierto es que el nodo reparta tus direcciones por
    `FindPeer`: hoy solo son de relay, pero una pública confirmada se repartiría igual.
 8. **Quiénes son tus contactos, frente al operador del nodo** (§5): los dos lados de cada
    pareja anuncian la misma clave de rendezvous, así que los nodos tienen el grafo de parejas

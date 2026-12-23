@@ -76,18 +76,24 @@ func TestGaterSoloDejaEntrarALaLista(t *testing.T) {
 	}
 }
 
-// TestGaterNoEstorbaLasSalidas: hay que poder marcar a los nodos y a los contactos aunque no
-// estén en la lista (la lista es de ENTRADAS). Si esto fallara, la app se quedaría sin red.
-func TestGaterNoEstorbaLasSalidas(t *testing.T) {
-	nodo := plainHost(t)
-	g := newPeerGater()
-	g.set([]peer.ID{"12D3KooWOtroCualquiera"}) // el nodo NO está en la lista
-	yo := plainHost(t, libp2p.ConnectionGater(g))
-
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	if err := yo.Connect(ctx, peer.AddrInfo{ID: nodo.ID(), Addrs: nodo.Addrs()}); err != nil {
-		t.Fatalf("una salida no debe filtrarse: %v", err)
+// TestGaterNoEstorbaALosNodos: a un nodo que la app nos pasa por su dirección hay que poder
+// marcarlo aunque no esté en la lista. Es lo que ocurre al cambiar de nodo WAN: la lista se rehace
+// después de conectar, así que filtrarlo dejaría la app sin red para siempre.
+func TestGaterNoEstorbaALosNodos(t *testing.T) {
+	infra, yo := testNode(t), testNode(t)
+	if err := infra.StartDHT("", true, 0); err != nil {
+		t.Fatalf("infra: %v", err)
+	}
+	yo.SetAllowedPeers(testNode(t).PeerID()) // el nodo NO está en la lista
+	boot := loopbackBootstrap(t, infra)
+	if err := yo.StartDHT(boot, false, 0); err != nil {
+		t.Fatalf("no se pudo conectar con un nodo configurado: %v", err)
+	}
+	// Y rehacer la lista (cada ciclo WAN) no corta la conexión con él.
+	yo.SetAllowedPeers(testNode(t).PeerID())
+	id, _ := peer.Decode(infra.PeerID())
+	if yo.h.Network().Connectedness(id) != network.Connected {
+		t.Fatal("rehacer la lista cerró la conexión con el nodo")
 	}
 }
 

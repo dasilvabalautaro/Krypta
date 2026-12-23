@@ -259,7 +259,8 @@ class Libp2pNode @Inject constructor(
      * salto de línea). En el móvil [server] = false (modo client).
      */
     /**
-     * Quién puede **abrirnos** conexión (uno por línea): contactos + nodos. Vacío = abierto.
+     * Con quién puede haber conexión (uno por línea): contactos + nodos. Vacío = abierto. Vale
+     * también para las salidas, y a quien ya no esté se le cierra la que tuviera (E-15).
      * El filtro vive en Go (`gater.go`) y corta en `InterceptSecured`, o sea en cuanto el
      * handshake revela el PeerID y **antes** de que exista conexión: así un extraño no llega a
      * identify ni provoca el hole punching que le entregaría nuestra IP (security-model §5.1).

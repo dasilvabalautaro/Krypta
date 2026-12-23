@@ -1980,3 +1980,18 @@ incoming call. Answer and Decline now go to the foreground service, which does n
 runs the Play build, a debug build can now take another application id (`-PidPrueba`). With both side by
 side and the screen off for 14 min, HiOS kept Play's 1.8 frozen in all 720 samples and the guarded build
 in none.
+
+**23 Dec 2026 — the fix that would have looked finished (E-15, E-16 on the client).** The review said
+`FindPeers` connected to whoever the DHT returned, and the plan said to filter that call. The test for
+it was written with a second variant, a stranger who also runs a DHT server, and that one kept failing
+after the planned fix: the lookup itself dials every server it is introduced to, so joining the DHT was
+enough to be called by every phone, IP and PeerID included, without knowing any rendezvous key. The
+filter therefore moved to the gater and now covers outgoing dials, which its own comment had declared
+exempt since September because "nodes and contacts must be dialable". They still are: both are on the
+list. The trap was changing the WAN node, where the list is rebuilt only after connecting to the new
+one, so nodes the app passes by address are always dialable. Closing the connection of whoever leaves
+the list made two old habits dangerous: a WAN cycle could push a contact list it had read before a
+block, and a failed database read counted as "no contacts", which would now have hung up on everyone.
+For blocked contacts the mailbox rule was reversed. Fetching their mail to delete it was tidy, but they
+know the label too and could watch it vanish. Leaving it there has a visible effect: unblock someone
+within 7 days and what they wrote meanwhile arrives.

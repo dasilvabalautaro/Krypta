@@ -444,9 +444,11 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   **sin cambio de protocolo**, en cuatro puntos: (a) `announceAndFind` filtra a los
   bloqueados, así que se deja de anunciar el rendezvous compartido con ellos; (b)
   `onReceived` los descarta **antes de descifrar** — no persiste, no avisa y no llega a
-  `CallService` (ni timbre ni fila de "llamada perdida"); devolver `null` es además lo que
-  **ack'ea el sobre en el buzón**, así que el nodo lo borra en vez de reentregarlo cada ciclo
-  ocupando el cupo del destinatario; (c) `requireNotBlocked` corta **todos** los caminos de
+  `CallService` (ni timbre ni fila de "llamada perdida"); en el buzón por PeerID, devolver `null`
+  es además lo que **ack'ea el sobre**, así que el nodo lo borra en vez de reentregarlo cada ciclo
+  ocupando el cupo del destinatario. En el **buzón ciego** es al revés (23 dic 2026, E-16): sus
+  etiquetas ni se retiran ni se escuchan y nada suyo se confirma, porque él también las conoce y
+  vería desaparecer el sobre. Caduca a los 7 días, o llega si se le desbloquea antes; (c) `requireNotBlocked` corta **todos** los caminos de
   salida (`send`/`sendImage`/`sendFile`/`sendRaw`/`retry`, y con `sendRaw` las señales de
   llamada y los trozos de archivo); (d) `markConversationRead` limpia el badge local pero **no manda el
   acuse**: un ✓✓ le diría que sigues leyéndole. El bloqueado no recibe **ninguna** señal —
@@ -735,10 +737,15 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   del mismo peer), `TestPodaEsperaAQueLaWebsocketQuedeLibre` (una llamada en curso por la ws la
   mantiene abierta hasta colgar), `TestPodaNoTocaLoQueNoSobra`,
   `TestStartDHTUnaConexionPorNodoConDosVias`.
-  **Filtro de conexiones entrantes (10 sep 2026)**: el host instala un `ConnectionGater`
-  (`gater.go`). Las salidas no se filtran; las **entradas** solo pasan si el PeerID está en la
+  **Filtro de conexiones (10 sep 2026; también las salidas desde el 23 dic, E-15)**: el host instala
+  un `ConnectionGater` (`gater.go`). Solo hay conexión, en los dos sentidos, con los PeerID de la
   lista que fija la app (`SetAllowedPeers`, contactos no bloqueados + nodos), que se refresca en
-  `ChatService.pushAllowedPeers` al arrancar y en cada ciclo WAN. Con la lista vacía queda
+  `ChatService.refreshAllowedPeers` al arrancar, al cambiar un contacto y en cada ciclo WAN; quien
+  sale de ella pierde la conexión que tuviera. Las salidas se filtran porque la consulta de la DHT
+  marca por su cuenta a los servidores que le presentan. A los nodos que la app pasa por su dirección
+  (`connectInfra`) se les puede marcar siempre: al cambiar de nodo WAN, la lista se rehace después de
+  conectar. Leer los contactos y fijar la lista van bajo un cerrojo, y un fallo al leerlos conserva
+  la anterior. Con mDNS encendido tampoco se conecta con quien no sea contacto. Con la lista vacía queda
   **abierto** a propósito (una ventana corta al arrancar es mejor que perder entregas), y por eso
   el diagnóstico publica `permitidos=N`: con 0 hay que verlo, no deducirlo. Cierra la fuga de IP
   del §5.1 del modelo de seguridad: un extraño que marcaba por la dirección de relay provocaba
@@ -878,7 +885,8 @@ wake de otro) y el aviso no lleva payload ni remitente. Test: `TestWakeOnDeposit
 es la etiqueta, que conocen los dos miembros de la pareja: desde el 23 dic 2026 (E-16) cada peer
 tiene **su** suscripción, varias conviven en una etiqueta y solo la sustituye otra del mismo peer.
 Los avisos pendientes se funden en uno y avisar nunca bloquea al que deposita
-(`wake_isolation_test.go`).
+(`wake_isolation_test.go`). El móvil da el stream por muerto a los 130 s sin recibir nada, ni el
+keepalive, y lo reabre (`wakeSilence` en `bridge.go`).
 
 **Buzón** (`mailbox.go`): protocolo JSON por líneas sobre streams libp2p —
 `/krypta/mbx/put/1.0.0` (depósito `{v,to,blob}` → `{ok}`/`{err}`) y `/krypta/mbx/get/1.0.0`

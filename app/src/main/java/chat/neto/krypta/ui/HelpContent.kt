@@ -199,11 +199,12 @@ object HelpContent {
             category = "Privacidad y seguridad",
             question = "¿Puedo bloquear a alguien?",
             answer = "Sí. Mantén pulsada la conversación en la lista, o entra en el chat y usa " +
-                "⋮ → Bloquear. Desde ese momento no recibes sus mensajes ni sus llamadas: se " +
-                "descartan sin avisarte y sin guardarse en el móvil. La otra persona no sabe " +
-                "que la has bloqueado; sus envíos le siguen apareciendo como enviados, igual " +
-                "que si tuvieras el móvil apagado. El historial se conserva y puedes " +
-                "desbloquearla cuando quieras desde el mismo sitio.",
+                "⋮ → Bloquear. Desde ese momento no recibes sus mensajes ni sus llamadas, y " +
+                "nada te avisa de ellos. Krypta no le dice a la otra persona que la has " +
+                "bloqueado: sus envíos le siguen apareciendo como enviados, igual que si " +
+                "tuvieras el móvil apagado. El historial se conserva y puedes desbloquearla " +
+                "cuando quieras desde el mismo sitio; entonces puede llegarte lo que te haya " +
+                "escrito en los últimos 7 días.",
         ),
         HelpItem(
             category = "Problemas frecuentes",

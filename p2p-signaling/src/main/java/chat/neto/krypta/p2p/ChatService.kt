@@ -229,6 +229,10 @@ class ChatService @Inject constructor(
                 logLine("buzón: etiqueta ${label.take(8)}… sin contacto conocido (se deja para el próximo ciclo)")
                 return@setMailboxProcessor false
             }
+            // Bloqueado mientras la retirada estaba en marcha: tampoco se confirma, para que quien
+            // lo dejó no lo vea desaparecer (E-16; ver [inboxLabels]). Por PeerID sí se confirma, en
+            // [onReceived]: ahí nadie puede mirar qué hay, y ocuparía el cupo de los demás.
+            if (label.isNotBlank() && contact?.blocked == true) return@setMailboxProcessor false
             val result = runCatching { onReceived(peerId, ciphertext, envelopeId, ts, contact) }
             result.onSuccess { msg ->
                 if (msg != null) logLine("← mensaje de ${short(contact?.peerId ?: peerId)} (buzón)")
@@ -463,14 +467,16 @@ class ChatService @Inject constructor(
     /**
      * Etiquetas propias de recepción (una por línea), y de paso refresca [labelIndex].
      *
-     * Incluye a los **bloqueados** a propósito: su correo hay que retirarlo para que se borre
-     * del nodo —`onReceived` lo descarta sin persistir— en vez de dejarlo ocupando sitio hasta
-     * que caduque.
+     * Los **bloqueados** quedan fuera (E-16 de docs/AUDITORIA-2026-12-18.md). Su etiqueta también
+     * la conocen ellos, así que podían dejar un sobre y preguntar al nodo si seguía ahí: al
+     * retirarlo, su desaparición les decía cuándo estabas en línea. Ahora se queda en el nodo hasta
+     * que caduque (7 días), que es lo que pasaría con el móvil apagado; si se les desbloquea antes,
+     * llega. No quita sitio a nadie: en v2 el cupo va por etiqueta.
      */
     private suspend fun inboxLabels(): String {
         val me = runCatching { keyExchange.localPeerId() }.getOrNull() ?: return ""
         val all = runCatching { contacts.observeAll().first() }.getOrDefault(emptyList())
-            .filter { it.sharedSecret != null }
+            .filter { it.sharedSecret != null && !it.blocked }
         val index = HashMap<String, String>(all.size * 2)
         for (c in all) {
             for (label in MailboxLabel.inbox(c.sharedSecret!!, me, c.peerId)) {
@@ -498,10 +504,10 @@ class ChatService @Inject constructor(
             // El bloqueado se cae del rendezvous: se deja de anunciar el punto de cita
             // compartido con él, así que ni siquiera puede localizar a este dispositivo.
             .filter { it.sharedSecret != null && !it.blocked }
-        // Los mismos contactos que entran en el rendezvous son los que pueden abrirnos
-        // conexión. Refrescarlo aquí (cada ciclo WAN) recoge altas, bajas y bloqueos sin
-        // depender de que nadie más se acuerde de llamar.
-        pushAllowedPeers(targets.map { it.peerId })
+        // Antes de buscar, y en cada ciclo WAN: así recoge altas, bajas y bloqueos sin depender de
+        // que nadie más se acuerde de llamar. Relee los contactos en vez de usar [targets], que
+        // puede haberse quedado viejo si el usuario ha bloqueado a alguien mientras tanto.
+        refreshAllowedPeers()
         if (targets.isNotEmpty()) logLine("rendezvous: anunciando a ${targets.size} contacto(s)")
         for (contact in targets) {
             // Ventana de solape al cambiar de día (ver RendezvousService.rendezvousWindow):
@@ -539,7 +545,8 @@ class ChatService @Inject constructor(
             .toList()
 
     /**
-     * Fija en el transporte quién puede **abrirnos** conexión: estos contactos y los nodos.
+     * Fija en el transporte con quién puede haber conexión: estos contactos y los nodos. Quien
+     * salga de la lista pierde la que tuviera abierta (E-15).
      *
      * Los **bloqueados quedan fuera** a propósito: además de no recibir nada, dejan de poder
      * sacar nuestra IP. Y los nodos entran siempre, porque el relay y AutoNAT necesitan poder
@@ -579,13 +586,22 @@ class ChatService @Inject constructor(
     }
 
     /** Recalcula la lista leyendo los contactos (para cuando cambian fuera del ciclo WAN). */
-    internal suspend fun refreshAllowedPeers() {
-        val ids = runCatching { contacts.observeAll().first() }
-            .getOrDefault(emptyList())
-            .filter { !it.blocked }
-            .map { it.peerId }
-        pushAllowedPeers(ids)
+    internal suspend fun refreshAllowedPeers() = allowedPeersLock.withLock {
+        val all = runSuspendCatching { contacts.observeAll().first() }.getOrElse {
+            // Un fallo al leer no es «no hay contactos»: esa lista cerraría las conexiones de todos.
+            // Se queda la anterior, y solo si aún no hay ninguna (filtro abierto) se fija la de nodos.
+            logLine("filtro de conexiones: contactos sin leer (${(it.message ?: "$it").take(60)})")
+            if (lastAllowedCount >= 0) return@withLock
+            emptyList()
+        }
+        pushAllowedPeers(all.filter { !it.blocked }.map { it.peerId })
     }
+
+    /**
+     * Leer los contactos y fijar la lista van juntos: sin esto, un ciclo WAN que hubiera leído antes
+     * de un bloqueo podía fijar su lista después, y el bloqueado volvía a poder conectarse.
+     */
+    private val allowedPeersLock = Mutex()
 
     // Concurrente: lo escribe el bucle WAN y lo limpian bloquear y borrar desde la UI (O-10).
     private val lastFound = java.util.concurrent.ConcurrentHashMap<String, Boolean>()

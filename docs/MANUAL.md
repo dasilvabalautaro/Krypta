@@ -259,15 +259,16 @@ Si alguien te molesta y prefieres no borrar el historial, puedes **bloquearlo**:
 pulsada la conversación en la lista, o abre el menú **⋮** dentro del chat, y elige
 **"Bloquear"**.
 
-- **Deja de llegarte todo lo suyo**: mensajes, fotos, archivos, notas de voz y llamadas se
-  descartan en tu móvil sin guardarse y sin avisarte (ni notificación, ni timbre, ni fila de
-  llamada perdida).
+- **Deja de llegarte todo lo suyo**: mensajes, fotos, archivos, notas de voz y llamadas, sin
+  avisarte (ni notificación, ni timbre, ni fila de llamada perdida).
 - **Tampoco le llega nada tuyo**: no puedes escribirle ni llamarle mientras esté bloqueado,
   y Krypta deja incluso de mandarle el ✓✓ de leído.
 - **Él no se entera.** No recibe ningún aviso de que lo has bloqueado: sus mensajes le
   aparecen como enviados, igual que si tuvieras el móvil apagado o sin cobertura.
-- **Tu móvil deja de anunciarse a él** en la red: ya ni siquiera puede localizar tu
-  dispositivo mientras dure el bloqueo.
+- **Si lo desbloqueas, puede llegarte lo que te escribió mientras tanto**: sus mensajes esperan
+  cifrados en el nodo hasta 7 días y luego se borran.
+- **Tu móvil deja de anunciarse a él** en la red y corta la conexión que tuvieran abierta. Aun así,
+  alguien con conocimientos técnicos y tu PeerID puede llegar a saber si estás en línea.
 - **No borra nada.** El chat y el historial siguen ahí; para borrarlos están "Vaciar
   conversación" y "Eliminar contacto" (§2.10). Por eso bloquear **no pide confirmación**:
   se deshace en el mismo sitio con **"Desbloquear"**.

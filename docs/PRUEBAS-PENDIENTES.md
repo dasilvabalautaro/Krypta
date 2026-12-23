@@ -938,23 +938,26 @@ Usar un contacto desechable, no uno real.
 2. - [ ] **B no se entera.** En el móvil B, esos envíos quedan con el estado normal de
      "enviado" (✓), **nunca** con error, y B no recibe el ✓✓ aunque A abra el chat. Es la
      diferencia con eliminar el contacto, y es lo que hace que el bloqueo sea silencioso.
-3. - [ ] **El sobre no se queda dando vueltas en el buzón.** Con A bloqueando y B enviando
-     3–4 mensajes, dejar pasar dos ciclos de WAN y mirar el panel de Diagnóstico de A: debe
-     aparecer la retirada del buzón (`buzón: N mensaje(s) recogido(s)`) **una sola vez** por
-     ráfaga; si los mismos sobres reaparecen ciclo tras ciclo es que no se están ack'eando y
-     acabarían llenando el cupo de 5 MiB del destinatario.
+3. - [ ] **El sobre se queda en el nodo, y A no lo toca** (cambió el 23 dic 2026 con E-16, desde el
+     versionCode 11; antes se retiraba y se borraba). Con A bloqueando y B enviando 3–4 mensajes,
+     dejar pasar dos ciclos de WAN y mirar el Diagnóstico de A: **no** debe aparecer
+     `buzón: N mensaje(s) recogido(s)` por ellos, ni la línea `etiqueta … sin contacto conocido`.
+     Los mensajes de otro contacto tienen que seguir llegando.
 4. - [ ] **Llamada bloqueada.** B llama a A. **Esperado en A**: no timbra, no sale
      notificación de llamada y **no** aparece la fila "📞 Llamada perdida". En B, la llamada
      se queda sonando hasta que expira, igual que si A estuviera sin cobertura.
 5. - [ ] **A no puede escribir ni llamar.** En el chat de B (bloqueado), A no tiene barra de
      escribir —sale el aviso con "Desbloquear"— y el botón de llamar está deshabilitado.
-6. - [ ] **Desbloquear restaura la entrega.** A desbloquea a B. **Esperado**: los mensajes
-     **nuevos** de B llegan con normalidad. Los enviados **durante** el bloqueo no vuelven
-     (se descartaron y se borraron del buzón): confirmarlo explícitamente, es el
-     comportamiento pretendido, no un fallo.
+6. - [ ] **Desbloquear restaura la entrega.** A desbloquea a B. **Esperado**: en pocos segundos
+     llegan los mensajes que B envió **durante** el bloqueo (los de los últimos 7 días, con una
+     llamada como «Llamada perdida»), en orden y sin «mensaje ilegible», y los nuevos llegan con
+     normalidad. Hasta el 23 dic 2026 los del bloqueo se perdían.
 7. - [ ] **El bloqueo sobrevive al respaldo.** En A: bloquear a B, exportar un `.krbk`,
      importarlo en un móvil de repuesto (o tras reinstalar) y comprobar que B sigue
      **bloqueado**, no desbloqueado.
+8. - [ ] **Bloquear corta la conexión** (E-15, 23 dic 2026). Con A y B conectados en directo (misma
+     WiFi) y una llamada en curso, A bloquea a B. **Esperado**: la llamada se cae en los dos, y B no
+     puede volver a conectar. Al desbloquear, la siguiente llamada va bien.
 
 ---
 
@@ -1065,8 +1068,8 @@ Usar contactos desechables si se puede.
      `ls` del directorio del buzón debe mostrar los sobres bajo un directorio de **etiqueta**
      (hex) y **no** bajo el PeerID de B; al abrir B, llegan todos (retira por las dos vías) y
      el Diagnóstico de A no muestra caída a v1. Repetir con un archivo troceado (varios sobres
-     bajo la misma etiqueta) y con el contacto **bloqueado** en B (los sobres deben confirmarse
-     igual, sin quedarse en el nodo). Si B tiene un build anterior al 10 sep, A debe seguir
+     bajo la misma etiqueta) y con el contacto **bloqueado** en B (desde el versionCode 11, los
+     sobres deben **quedarse** en el nodo: E-16). Si B tiene un build anterior al 10 sep, A debe seguir
      depositando por PeerID: eso lo cubre el punto 8.
 
 11. - [ ] **Borrar y volver a añadir un contacto** (revisión del protocolo del 14 sep 2026, H-1).

@@ -40,7 +40,12 @@ class ChatServiceTest {
     private class FakeSignaling : ISignalingService {
         override val events = MutableSharedFlow<SignalingEvent>()
         val allowedPeers = mutableListOf<String>()
-        override suspend fun setAllowedPeers(peers: String) { allowedPeers.add(peers) }
+        /** Si está puesta, el **siguiente** `setAllowedPeers` espera a que se complete. */
+        var allowedGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        override suspend fun setAllowedPeers(peers: String) {
+            allowedGate?.also { allowedGate = null }?.await()
+            allowedPeers.add(peers)
+        }
         var sentCiphertext: ByteArray? = null
         /** Simula que el arranque del host/mDNS revienta (p. ej. datos móviles sin multicast). */
         var failOnStart = false
@@ -222,7 +227,9 @@ class ChatServiceTest {
 
     private class FakeContacts(all: List<Contact>) : ContactRepository {
         val store = all.associateBy { it.id }.toMutableMap()
-        override fun observeAll() = flowOf(store.values.toList())
+        /** Simula que la base no se deja leer. */
+        var failOnObserve = false
+        override fun observeAll() = if (failOnObserve) error("Room: no se pudo leer") else flowOf(store.values.toList())
         // El contrato de `ContactRepository.upsert` (y del SQL de Room): peerProtocol nunca baja.
         override suspend fun upsert(contact: Contact) {
             val previa = store[contact.id]?.peerProtocol ?: 0
@@ -1503,6 +1510,50 @@ class ChatServiceTest {
         assertTrue("el nodo sí debería estar: $ultima", ultima.contains("12D3KooWNodo"))
     }
 
+    /**
+     * Bloquear mientras el ciclo WAN está fijando la lista: la última que llega al transporte tiene
+     * que ser la nueva. Si el ciclo acabara después con la que leyó antes, el bloqueado volvería a
+     * poder conectarse hasta el ciclo siguiente (E-15).
+     */
+    @Test
+    fun `blocking during a WAN cycle is not undone by the list that cycle had read`() = runTest {
+        val signaling = FakeSignaling()
+        signaling.bootstrapAddr = "/ip4/1.2.3.4/tcp/4001/p2p/12D3KooWNodo"
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        signaling.allowedGate = gate
+        val chat = ChatService(signaling, cipher, FakeMessages(), FakeContacts(listOf(contact)), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+
+        val ciclo = launch { chat.announceAndFind() }
+        testScheduler.runCurrent()
+        val bloqueo = launch { chat.setBlocked(contact, true) }
+        testScheduler.runCurrent()
+        gate.complete(Unit)
+        ciclo.join()
+        bloqueo.join()
+
+        val ultima = signaling.allowedPeers.last().lines()
+        assertFalse("el bloqueado vuelve a estar: $ultima", contact.peerId in ultima)
+    }
+
+    /**
+     * Desde E-15, salir de la lista **cierra la conexión**. Un fallo al leer los contactos no puede
+     * pasar por «no hay contactos»: cortaría las conexiones de todos, llamada en curso incluida.
+     */
+    @Test
+    fun `a failed contact read keeps the previous allowed-peer list`() = runTest {
+        val signaling = FakeSignaling()
+        signaling.bootstrapAddr = "/ip4/1.2.3.4/tcp/4001/p2p/12D3KooWNodo"
+        val contacts = FakeContacts(listOf(contact))
+        val chat = ChatService(signaling, cipher, FakeMessages(), contacts, FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+        chat.refreshAllowedPeers()
+
+        contacts.failOnObserve = true
+        chat.refreshAllowedPeers()
+        chat.announceAndFind()
+
+        assertTrue(contact.peerId in signaling.allowedPeers.last().lines())
+    }
+
     /** El PeerID sale del multiaddr, también con `/p2p-circuit` detrás (direcciones de relay). */
     @Test
     fun `bootstrapPeerIds extracts one id per node, circuit form included`() = runTest {
@@ -2346,6 +2397,56 @@ class ChatServiceTest {
         assertTrue(procesar(bobContacto.peerId, comoBob("kci-nodo", "soy Bob, dice el nodo"), "env-3", 3L, ""))
         assertEquals(2, messages.saved.size)
         assertEquals("con un nodo que miente, también entra", bobContacto.id, messages.saved.last().senderId)
+    }
+
+    /**
+     * E-16 de docs/AUDITORIA-2026-12-18.md. La etiqueta la conocen los dos miembros de la pareja, así
+     * que un bloqueado puede dejar un sobre bajo la suya y preguntar al nodo si sigue ahí. Si se
+     * retirara, su desaparición le diría cuándo estás en línea. Ni se pide ni se escucha.
+     */
+    @Test
+    fun `las etiquetas de un bloqueado ni se piden ni se escuchan`() = runTest {
+        val signaling = FakeSignaling()
+        signaling.bootstrapAddr = "/ip4/1.2.3.4/tcp/4001/p2p/12D3KooWNodo"
+        val otra = contact.copy(id = "c2", peerId = "12D3KooWCarla", sharedSecret = ByteArray(32) { 9 })
+        val chat = ChatService(signaling, cipher, FakeMessages(), FakeContacts(listOf(blockedContact, otra)), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+
+        chat.pollOnce()
+        testScheduler.runCurrent()
+
+        for (labels in listOf(signaling.fetchedLabels, signaling.wakeLabels)) {
+            val pedidas = labels.lines().filter { it.isNotBlank() }
+            assertFalse("la del bloqueado no", etiquetaDe(blockedContact, chat) in pedidas)
+            assertTrue("la de los demás sí", etiquetaDe(otra, chat) in pedidas)
+        }
+    }
+
+    /**
+     * El mismo caso con una retirada ya en marcha al bloquear: el nodo entrega un sobre cuya etiqueta
+     * se pidió antes. No se guarda, y **no se confirma**: confirmarlo lo borraría del nodo.
+     */
+    @Test
+    fun `un sobre ciego de un recien bloqueado se queda en el nodo y llega al desbloquear`() = runTest {
+        val signaling = FakeSignaling()
+        val messages = FakeMessages()
+        signaling.bootstrapAddr = "/ip4/1.2.3.4/tcp/4001/p2p/12D3KooWNodo"
+        val chat = ChatService(signaling, cipher, messages, FakeContacts(listOf(contact)), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+        chat.pollOnce()
+        val sobre = cipher.encrypt(secret, MessageEnvelope.encodeText("mid-b", "¿estás?".toByteArray()))
+        val etiqueta = etiquetaDe(contact, chat)
+
+        chat.setBlocked(contact, true)
+        assertFalse("no se confirma", signaling.registeredMailboxProcessor!!("", sobre, "env-b", 1L, etiqueta))
+        assertTrue("ni se guarda", messages.saved.isEmpty())
+
+        // Al desbloquear, el ciclo WAN se adelanta y vuelve a pedir su etiqueta.
+        testScheduler.runCurrent()
+        signaling.fetchedLabels = ""
+        chat.setBlocked(contact.copy(blocked = true), false)
+        testScheduler.runCurrent()
+        assertTrue("se vuelve a pedir sin esperar al ciclo", etiqueta in signaling.fetchedLabels.lines())
+        assertTrue(signaling.registeredMailboxProcessor!!("", sobre, "env-b", 1L, etiqueta))
+        assertEquals("mid-b", messages.saved.single().id)
     }
 
     @Test

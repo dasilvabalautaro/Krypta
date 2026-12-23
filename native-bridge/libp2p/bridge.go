@@ -129,6 +129,13 @@ const mbxMaxLine = 128 << 10
 // (`{"wake":true}` y los keepalive). Al pasarse, la sesión muere y el bucle reconecta.
 const wakeMaxLine = 4 << 10
 
+// wakeSilence es cuánto puede callar el stream de wake antes de darlo por muerto. El nodo manda un
+// keepalive cada 50 s, así que esto son dos perdidos y algo de margen. Sin plazo (E-16 de
+// docs/AUDITORIA-2026-12-18.md), un stream del que el nodo se hubiera olvidado seguía contando
+// como abierto y el bucle WAN se quedaba espaciado esperando avisos que no iban a llegar. Es
+// variable solo para los tests.
+var wakeSilence = 130 * time.Second
+
 // maxIncomingMessage acota lo que se acepta por un stream entrante de mensajes. Es un tope de
 // seguridad, no un límite de producto: 1 MiB queda muy por encima de todo lo que viaja por
 // aquí —el buzón no admite blobs de más de 64 KiB, un trozo de archivo son 48 KiB y una foto
@@ -277,7 +284,7 @@ type Node struct {
 	cancel      context.CancelFunc
 	peerHandler PeerHandler
 
-	// Filtro de quién puede ABRIRNOS conexión (ver gater.go). Se rellena desde la app con los
+	// Filtro de con quién puede haber conexión (ver gater.go). Se rellena desde la app con los
 	// contactos y los nodos; vacío = abierto.
 	gater *peerGater
 
@@ -644,7 +651,7 @@ func (n *Node) StartDHT(bootstrap string, server bool, timeoutMs int) error {
 		go func(ai *peer.AddrInfo) {
 			ctx, cancel := context.WithDeadline(n.ctx, earliest(time.Now().Add(BootstrapDialTimeout), dl))
 			defer cancel()
-			if err := n.h.Connect(ctx, *ai); err != nil {
+			if err := n.connectInfra(ctx, *ai); err != nil {
 				results <- fmt.Errorf("connect bootstrap %s: %w", ai.ID, err)
 				return
 			}
@@ -704,7 +711,7 @@ func (n *Node) reserveOne(ai peer.AddrInfo) string {
 	ctx, cancel := context.WithTimeout(n.ctx, 30*time.Second)
 	defer cancel()
 	if n.h.Network().Connectedness(ai.ID) != network.Connected {
-		if err := n.h.Connect(ctx, ai); err != nil {
+		if err := n.connectInfra(ctx, ai); err != nil {
 			return fmt.Sprintf("connect relay: %v", err)
 		}
 	}
@@ -757,7 +764,7 @@ func (n *Node) PingProbe(addrs string, count int, intervalMs int) (string, error
 	ctx, cancel := context.WithTimeout(n.ctx, budget)
 	defer cancel()
 	if n.h.Network().Connectedness(ai.ID) != network.Connected {
-		if err := n.h.Connect(ctx, ai); err != nil {
+		if err := n.connectInfra(ctx, ai); err != nil {
 			return "", fmt.Errorf("connect: %w", err)
 		}
 	}
@@ -1031,7 +1038,7 @@ func (n *Node) SetMailboxHandler(h MailboxHandler) { n.mailboxHandler = h }
 // connectNode conecta (si hace falta) con un nodo concreto.
 func (n *Node) connectNode(ctx context.Context, ai peer.AddrInfo) error {
 	if n.h.Network().Connectedness(ai.ID) != network.Connected {
-		if err := n.h.Connect(ctx, ai); err != nil {
+		if err := n.connectInfra(ctx, ai); err != nil {
 			return fmt.Errorf("connect buzón: %w", err)
 		}
 	}
@@ -1536,6 +1543,7 @@ func (n *Node) wakeSession(ctx context.Context, ai peer.AddrInfo, labels []strin
 	// 5 s en vez de quedarse acumulando memoria.
 	r := bufio.NewReaderSize(s, wakeMaxLine)
 	for {
+		_ = s.SetReadDeadline(time.Now().Add(wakeSilence))
 		line, err := r.ReadSlice('\n')
 		if err != nil {
 			return err
@@ -1556,6 +1564,9 @@ func (n *Node) openWakeStream(ctx context.Context, ai peer.AddrInfo, labels []st
 		if err == nil {
 			req, mErr := json.Marshal(map[string]any{"v": 2, "labels": labels})
 			if mErr == nil {
+				if dl, ok := ctx.Deadline(); ok {
+					_ = s.SetWriteDeadline(dl)
+				}
 				if _, wErr := fmt.Fprintf(s, "%s\n", req); wErr == nil {
 					return s, nil
 				}
@@ -1596,7 +1607,8 @@ func (n *Node) Advertise(rendezvous string) {
 
 // FindPeers looks up peers advertising under rendezvous (waiting up to timeoutSec),
 // connects to each (best effort, so SendMessage can reuse the connection), and returns
-// their peer IDs (one per line), excluding self.
+// their peer IDs (one per line), excluding self. Anyone can advertise under a key it has seen, so
+// both this Connect and the dials of the DHT query itself go through the gater (E-15).
 func (n *Node) FindPeers(rendezvous string, timeoutSec int) (string, error) {
 	ctx, cancel := context.WithTimeout(n.ctx, time.Duration(timeoutSec)*time.Second)
 	defer cancel()

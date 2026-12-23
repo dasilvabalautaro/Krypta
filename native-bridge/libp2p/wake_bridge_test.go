@@ -93,3 +93,41 @@ func TestWakeSubscribe(t *testing.T) {
 	}
 	close(wakeNow)
 }
+
+// TestWakeMudoSeDaPorMuerto: un stream abierto por el que no llega nada, ni el keepalive del nodo,
+// deja de contar como activo y se reabre (E-16). Con keepalives a tiempo, sigue siendo el mismo.
+func TestWakeMudoSeDaPorMuerto(t *testing.T) {
+	old := wakeSilence
+	wakeSilence = 600 * time.Millisecond
+	t.Cleanup(func() { wakeSilence = old })
+
+	for _, mudo := range []bool{true, false} {
+		srv := plainHost(t)
+		srv.SetStreamHandler(wakeProtocol, func(s network.Stream) {
+			defer s.Close()
+			if mudo {
+				_, _ = s.Read(make([]byte, 1)) // vuelve cuando el cliente corta
+				return
+			}
+			for {
+				time.Sleep(150 * time.Millisecond)
+				if _, err := fmt.Fprintln(s, `{"ping":true}`); err != nil {
+					return
+				}
+			}
+		})
+		n := testNode(t)
+		recv := newWakeRecv()
+		n.StartWake(srv.Addrs()[0].String()+"/p2p/"+srv.ID().String(), "", recv)
+		select {
+		case <-recv.fired:
+		case <-time.After(10 * time.Second):
+			t.Fatal("el wake no llegó a abrirse")
+		}
+		time.Sleep(1500 * time.Millisecond)
+		if n.WakeOnline() == mudo {
+			t.Fatalf("mudo=%v: WakeOnline=%v", mudo, n.WakeOnline())
+		}
+		n.StopWake()
+	}
+}

@@ -49,7 +49,7 @@ en orden lexicográfico de la cadena, y `1` si no.
 | Id | Quién | Qué tiene y qué puede hacer |
 |---|---|---|
 | **A1** | La red y el operador de un nodo | Ve todo lo que viaja: ciphertext, tamaño, hora, los PeerID de cada conexión y las etiquetas del buzón. Puede retrasar, perder, duplicar, reordenar y reproducir. **No tiene claves** |
-| **A2** | Un extraño que conoce tu PeerID | Puede depositar en el buzón, bajo tu PeerID o bajo cualquier etiqueta. No puede abrirte conexión: el `ConnectionGater` solo deja entrar a contactos y nodos (security-model §5.1) |
+| **A2** | Un extraño que conoce tu PeerID | Puede depositar en el buzón, bajo tu PeerID o bajo cualquier etiqueta. No puede abrirte conexión, ni tu móvil se la abre a él: el `ConnectionGater` solo admite a contactos y nodos (security-model §5.1). Sí puede saber si estás en línea |
 | **A3** | Un contacto malicioso | Tiene `S` contigo por ser la pareja. Lo que se afirme frente a A3 es lo que queda frente a quien ya habla contigo |
 | **A4** | Quien obtiene **una identidad** en un instante *t* | Por extracción de la clave o con un `.krbk` y su frase. Tiene `S` con todos los contactos de esa identidad, y **para siempre**, porque no hay revocación |
 | **A5** | Quien obtiene **identidad y estado** en *t* | El dispositivo entero: identidad, estado del ratchet y base |
@@ -448,7 +448,7 @@ En cada ciclo WAN, a cada contacto no bloqueado con `announcedProtocol < PROTOCO
 
 ```
 alRecibir(C, wire):
-    si C bloqueado: descartar (y confirmar en el buzón)
+    si C bloqueado: descartar (y confirmar, salvo en el buzón ciego: §9)
     si parece v2: intentar RatchetSessions.receive; si falla → intentar v1 (marcando "parecía v2")
     si no: intentar v1
     si nada abre: descartar con línea de diagnóstico; si "parecía v2" → reengache (§7.6)
@@ -541,8 +541,11 @@ etiqueta  = HKDF(S, ∅, "krypta-mbx:" ‖ semana ‖ ":" ‖ dir(emisor, destin
 
 - **Deposita** bajo la etiqueta de la semana en curso quien escribe a un contacto que anuncia ≥ 2.
   Al resto se le deposita por PeerID, y ahí el nodo fija `from` con la identidad del stream.
-- **Retira** las etiquetas de la semana en curso y de la anterior, de todos sus contactos. El nodo
-  guarda `etiqueta → sobre, hora` y no ve ni `from` ni `to`.
+- **Retira** las etiquetas de la semana en curso y de la anterior, de sus contactos **no
+  bloqueados**. El nodo guarda `etiqueta → sobre, hora` y no ve ni `from` ni `to`.
+- **Bloqueados**: sus etiquetas ni se retiran ni se escuchan en el wake, y un sobre suyo que llegue
+  igualmente no se confirma. Ellos también conocen la etiqueta, así que verían desaparecer el sobre y
+  sabrían cuándo hay alguien al otro lado. Caduca con el TTL, o llega si se les desbloquea antes.
 - **Atribución**: el receptor asigna el sobre al contacto **por la etiqueta**. Como la etiqueta
   sale de `S`, **la autenticación del remitente en este camino es la de `S`**, no la de la identidad
   libp2p (W-3).

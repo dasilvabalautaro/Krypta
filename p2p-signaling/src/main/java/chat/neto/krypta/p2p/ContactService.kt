@@ -107,16 +107,20 @@ internal class ContactService(
      * anunciar su rendezvous ([announceAndFind]), lo que llegue de él se descarta sin
      * persistir ni avisar ([onReceived]) y no se le envía nada ([requireNotBlocked]). El
      * bloqueado **no recibe ninguna señal**: sus mensajes le quedan como enviados, igual que
-     * si este dispositivo estuviera apagado. El chat y el contacto se conservan — para
-     * borrarlos están [clearConversation] y [deleteContact].
+     * si este dispositivo estuviera apagado. Por lo mismo, lo que deje en el buzón ciego no se
+     * retira: se queda en el nodo hasta 7 días y llega si se le desbloquea antes (E-16). El chat y
+     * el contacto se conservan — para borrarlos están [clearConversation] y [deleteContact].
      */
     suspend fun setBlocked(contact: Contact, blocked: Boolean) {
         contacts.setBlocked(contact.id, blocked)
-        // Un bloqueado sale de la lista en el acto: deja de poder abrirnos conexión.
+        // Un bloqueado sale de la lista en el acto: se le cierra la conexión y no puede abrir otra.
         hooks.refreshAllowedPeers()
         if (blocked) {
             // Sin rendezvous ya no se le va a ver: que el punto verde no se quede pegado.
             hooks.forgetPresence(contact.peerId)
+        } else {
+            // Sus etiquetas vuelven a pedirse y escucharse ya, sin esperar al próximo ciclo.
+            hooks.kickWan()
         }
         val what = if (blocked) "🚫 contacto bloqueado" else "contacto desbloqueado"
         logLine("$what: ${short(contact.peerId)}")

@@ -429,7 +429,7 @@ incumplimiento afecta a **visibilidad y capacidad de publicación**, no es un re
       "Eliminar contacto" que existía. Se llega por **pulsación larga** en la conversación y
       por **⋮ → Bloquear** dentro del chat. Al bloquear: se deja de anunciar su rendezvous, lo
       que llegue de él se descarta **antes de descifrarlo** (ni se guarda, ni avisa, ni suena
-      una llamada), no se le envía nada —ni siquiera el ✓✓ de lectura— y el chat sustituye la
+      una llamada) o se queda en el buzón sin retirar (desde el versionCode 11, E-16), no se le envía nada —ni siquiera el ✓✓ de lectura— y el chat sustituye la
       barra de escribir por un aviso con "Desbloquear". Es **local y silencioso**: el
       bloqueado no recibe ninguna señal (sus envíos le quedan como enviados, igual que si
       estuvieras desconectado). El historial se conserva; para borrarlo siguen estando

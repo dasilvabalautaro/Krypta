@@ -17,8 +17,9 @@ interface ISignalingService {
     suspend fun stop()
 
     /**
-     * Fija quién puede **abrirnos** una conexión: los PeerID de los contactos y de los nodos,
-     * separados por saltos de línea. Una cadena vacía deja el filtro abierto.
+     * Fija con quién puede haber conexión, en los dos sentidos: los PeerID de los contactos y de
+     * los nodos, separados por saltos de línea. Quien no esté **pierde la que tuviera abierta**
+     * (E-15 de docs/AUDITORIA-2026-12-18.md). Una cadena vacía deja el filtro abierto.
      *
      * No es una comodidad: sin esto, cualquiera que conociera nuestro PeerID nos marcaba por
      * la dirección de relay —que el propio nodo le entrega— y libp2p, ante una conexión

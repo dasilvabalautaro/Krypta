@@ -94,8 +94,8 @@ del §6.
 | E-12 | `deleteSession` borra las huellas fijadas de la época 0; bloqueos de linaje | Media | Medio | Borrado confirmado; los bloqueos sin verificar | 5 (y 7) |
 | E-13 | Un `V` suprimido congela la versión; `announcedProtocol` sin `MAX` | Media | Medio | Confirmado | 6 |
 | E-14 | `V` estático sin relleno (33 B); bordes del relleno; validación de sobres | Baja | Bajo | Sin verificar | Oleada 3 |
-| E-15 | `FindPeers` conecta sin pasar por el filtro; bloquear no cierra conexiones | Media | Medio | Confirmado | 3 |
-| E-16 | Avisos del nodo: una etiqueta tumba la suscripción de otro; bloqueados en `inboxLabels` | Media | Medio | Confirmado; nodo hecho, falta el cliente | 2 ✅ y 3 |
+| E-15 | `FindPeers` conecta sin pasar por el filtro; bloquear no cierra conexiones | Media | Medio | Confirmado; hecho | 3 ✅ |
+| E-16 | Avisos del nodo: una etiqueta tumba la suscripción de otro; bloqueados en `inboxLabels` | Media | Medio | Confirmado; hecho | 2 ✅ y 3 ✅ |
 | E-17 | Buzón del nodo: tope de disco solo cada hora; cubo global de retiradas | Media | Medio | Confirmado; nodo hecho | 2 ✅ |
 | E-18 | `StartDHT` sin cerrojo; colector de eventos bloqueado; más de 1024 etiquetas | Baja | Bajo | Sin verificar | Oleada 3 |
 | E-19 | `seenInvites` se rellena antes de mirar la ventana; REJECT/BUSY/HANGUP sin contacto | Media | **Bajo** | Confirmado | 4 |
@@ -290,6 +290,22 @@ bloqueado o borrado conserva la conexión que ya tenía. Sin verificar: que la l
 a dejar el filtro abierto (al arrancar, o en modo LAN sin contactos). **Arreglo:** conectar solo
 con el peer buscado y cerrar las conexiones de quien sale de la lista.
 
+**Hecho el 23 dic 2026 (tarea 3); llega a los usuarios con el versionCode 11.** Reproducido antes
+con tres tests que fallaban. **El arreglo propuesto no bastaba**: con `FindPeers` ya filtrado, un
+extraño que se uniera a la DHT como **servidor** seguía recibiendo la conexión del móvil, porque
+la propia consulta va saltando a los nodos que le presentan. Esto era peor que lo que decía el
+hallazgo: no hacía falta conocer ninguna clave de rendezvous. Por eso el filtro cubre ahora también
+las **salidas**, en el gater, y no en `FindPeers`. Los nodos que la app pasa por su dirección se
+pueden marcar siempre, porque si no cambiar de nodo WAN dejaría la app sin red. Quien sale de la
+lista pierde la conexión en el acto.
+
+Lo que estaba sin verificar: la lista vacía **sí** deja el filtro abierto, a propósito. Con la WAN
+encendida no se vuelve a ese estado, porque los nodos siempre están en la lista; queda la ventana
+del arranque, y lo que entre en ella se cierra al fijar la lista. En el cliente aparecieron otros
+dos fallos: un ciclo WAN que hubiera leído los contactos antes de un bloqueo podía volver a meter al
+bloqueado en la lista, y un error al leer la base pasaba por «no hay contactos», que ahora habría
+cortado la conexión de todos. Tests: `gater_block_test.go`, `gater_test.go` y `ChatServiceTest`.
+
 ### E-16 (Medio, confirmado) — Avisos del nodo y contactos bloqueados
 
 En `wake.go`, una suscripción por clave (PeerID o etiqueta) sustituye a la anterior con
@@ -313,8 +329,16 @@ suscripción del **mismo** peer sustituye a la anterior, así que cada peer ocup
 plaza. Leer la petición tiene 30 s de plazo y escribir un aviso otros 30. Avisar ya no bloquea a
 quien deposita: antes un suscriptor que no leyera podía retrasar a los demás. Lo que entra por
 `wss/443` no puede ocupar más de la mitad de las 2000 plazas. Sigue abierta la parte del cliente
-(tarea 3): **un bloqueado aún puede ver desaparecer un sobre suyo**. Tests:
-`wake_isolation_test.go`.
+(tarea 3). Tests: `wake_isolation_test.go`.
+
+**Hecho el 23 dic 2026 (tarea 3, el cliente); llega a los usuarios con el versionCode 11.** Las
+etiquetas de los bloqueados ni se retiran ni se escuchan, y un sobre suyo que llegue en una retirada
+ya en marcha no se confirma: se queda en el nodo hasta que caduca, como con el móvil apagado.
+**Cambio visible**: si se desbloquea antes de 7 días, llega lo que escribió mientras tanto (antes se
+perdía). El stream de avisos se da por muerto a los 130 s sin nada, ni el keepalive de 50 s.
+
+**Lo que no cierra**: otras formas de saber si alguien está en línea que no dependen del bloqueo y
+están al alcance de cualquiera con el PeerID. Están en `security-model.md` §5.1.
 
 ### E-17 (Medio, confirmado) — Buzón del nodo
 
@@ -397,8 +421,8 @@ Cada punto se corrige en la tarea de su hallazgo, en el mismo commit que el cód
 | Documento | Qué dice | Qué hay que decir | Con |
 |---|---|---|---|
 | `security-model.md` §7 | La identidad está envuelta por el Keystore | Que cae a claro si el Keystore falla, y que el Diagnóstico lo muestra | E-4 |
-| `security-model.md` §5 (vector 2) | Los bloqueados quedan fuera del filtro y no pueden sacar la IP | Que hoy conservan la conexión ya abierta y que `FindPeers` conecta sin filtro, hasta que se arregle E-15 | E-15 |
-| `HelpContent.kt` y `MANUAL.md` §2.11 (bloquear) | Para el bloqueado es «igual que si tuvieras el móvil apagado» | Que hoy puede saber cuándo te conectas, hasta que se arregle E-16. Revisar el texto tras el arreglo (`HelpContentTest`: 40..600 caracteres) | E-16 |
+| ✅ `security-model.md` §5 (vector 2) | Los bloqueados quedan fuera del filtro y no pueden sacar la IP | Que hoy conservan la conexión ya abierta y que `FindPeers` conecta sin filtro, hasta que se arregle E-15 | E-15 |
+| ✅ `HelpContent.kt` y `MANUAL.md` §2.11 (bloquear) | Para el bloqueado es «igual que si tuvieras el móvil apagado» | Que hoy puede saber cuándo te conectas, hasta que se arregle E-16. Revisar el texto tras el arreglo (`HelpContentTest`: 40..600 caracteres) | E-16 |
 | Especificación (ES y EN), P7 y W-2 | La época 0 se reproduce fuera de la ventana | Las huellas fijadas, y sus dos excepciones (borrar el contacto, `.krbk`) | E-12 |
 | Especificación (ES y EN), P9 | La supresión del `V` dura lo que dura el ataque | Lo que pasa tras arreglar E-13 | E-13 |
 | Especificación (ES y EN), W-6 | Arreglada en v4 por R2 | El reloj adelantado y la misma época, si se confirman | E-7, E-12 |
@@ -449,7 +473,7 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 1 | E-1 | ✅ 23 dic 2026 (código y test en 32 bits; AAR regenerado desde `a5f5e11`); llega a los usuarios con el versionCode 11 |
 | 2 | Nodo, E-16/E-17 (código y tests) | ✅ 23 dic 2026 (la parte del nodo) |
 | 2b | Despliegue en los dos VPS | ✅ 23 dic 2026. Sonda de E-16 en vivo: fallaba en São Paulo antes de desplegar; pasa en los dos nodos, por TCP y `wss` |
-| 3 | Cliente, E-15/E-16 | Pendiente |
+| 3 | Cliente, E-15/E-16 | ✅ 23 dic 2026 (código y tests); llega a los usuarios con el versionCode 11 |
 | 4 | Llamadas, E-19/E-20 | Pendiente |
 | 5–8 | Oleada 2 | Pendiente |
 | — | Oleada 3 y cierre | Pendiente |
