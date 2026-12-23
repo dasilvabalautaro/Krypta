@@ -1,7 +1,6 @@
 package chat.neto.krypta.p2p
 
 import chat.neto.krypta.core.ISignalingService
-import chat.neto.krypta.p2p.Budgets.CAPABILITIES_BUDGET_MS
 import chat.neto.krypta.p2p.Budgets.CONNECT_BUDGET_MS
 import chat.neto.krypta.p2p.Budgets.CYCLE_BUDGET_MS
 import chat.neto.krypta.p2p.Budgets.MAILBOX_BUDGET_MS
@@ -27,7 +26,8 @@ internal interface WanSteps {
     suspend fun logRelayStatus()
     suspend fun announceAndFind()
     suspend fun retryFailed()
-    suspend fun announceCapabilities()
+    /** No espera a la red: lanza la pasada, y si la anterior sigue en marcha no hace nada. */
+    fun announceCapabilities()
 }
 
 /**
@@ -160,7 +160,7 @@ internal class WanLoop(
             step("relay", RELAY_BUDGET_MS) { steps.logRelayStatus() }
             step("rendezvous", RENDEZVOUS_BUDGET_MS) { steps.announceAndFind() }
             step("reintentos", RETRY_BUDGET_MS) { steps.retryFailed() }
-            step("capacidades", CAPABILITIES_BUDGET_MS) { steps.announceCapabilities() }
+            steps.announceCapabilities()
         }
     }
 

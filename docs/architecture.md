@@ -8,7 +8,7 @@
 > acuses de lectura acotados a lo no leído, el chat **por ventanas**, la base que se abre en la
 > primera consulta y no al inyectar, el ajuste de **contenido de los avisos**, y el reparto de
 > `ChatService` (2.100 líneas) y de `ChatViewModel` en piezas con una sola responsabilidad (ver
-> `:p2p-signaling` y `:app` abajo). Base **v10**, protocolo **v4**.
+> `:p2p-signaling` y `:app` abajo). Base **v11**, protocolo **v4**.
 >
 > Antes: 10 sep 2026 — cifrado en reposo (SQLCipher, `FileVault`) y doble ratchet por épocas
 > ([DISENO-ratchet.md](DISENO-ratchet.md)); 8 sep — implementación de la
@@ -30,7 +30,7 @@ probado en un móvil, en [PRUEBAS-PENDIENTES.md](PRUEBAS-PENDIENTES.md).
 |--------|-----------|-----------------|--------|
 | `:app` | `chat.neto.krypta` | UI Compose Material 3 (lista · chat · llamada · ajustes · ayuda), tres ViewModels por pantalla (`ChatViewModel`, `CallViewModel`, `SettingsViewModel`), `KryptaApplication`/`MainActivity`, `KryptaForegroundService`, `IncomingNotifier` (dueño de los avisos), almacén de adjuntos cifrado (`DiskFileStore` + `FileVault`) y motores de audio/vídeo | Funcional |
 | `:core` | `chat.neto.krypta.core` | Dominio puro: interfaces + modelos. Sin Android ni DI | Estable |
-| `:data` | `chat.neto.krypta.data` | Room (**DB v10**, cifrada con SQLCipher, migraciones reales y probadas) + repos + `DataModule` (Hilt) | Funcional |
+| `:data` | `chat.neto.krypta.data` | Room (**DB v11**, cifrada con SQLCipher, migraciones reales y probadas) + repos + `DataModule` (Hilt) | Funcional |
 | `:native-bridge` | `chat.neto.krypta.nativebridge` | Wrapper Kotlin/JNI sobre el AAR de go-libp2p (`Libp2pNode`) + identidad envuelta en el Keystore | Funcional |
 | `:p2p-signaling` | `chat.neto.krypta.p2p` | Dominio de mensajería: `ChatService` y sus piezas, ratchet, llamadas, rendezvous, buzón ciego, copia `.krbk` | Funcional |
 
@@ -422,9 +422,11 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
 - **Anuncio de capacidad por contacto** — sobre `V` con la versión de protocolo que habla el
   cliente; los clientes anteriores lo ignoran limpiamente (`Decoded.Unsupported`). Se guarda en
   `contacts.peerProtocol` (lo que él anunció) y `contacts.announcedProtocol` (lo que le
-  anunciamos), y el paso `capacidades` del ciclo WAN lo manda **una vez por contacto y
-  versión**, marcándolo solo si el envío salió. Es lo que permite encender el ratchet contacto a
-  contacto sin esperar a que actualice todo el mundo.
+  anunciamos). Es lo que permite encender el ratchet contacto a contacto sin esperar a que
+  actualice todo el mundo. Desde el 23 dic 2026 (E-13) cada ciclo WAN lo **repite hasta que el
+  contacto lo confirma** (`contacts.confirmedProtocol`), a 1, 2, 4, 8, 16 y luego cada 24 h, pidiendo
+  respuesta; antes salía una vez por versión, y si se perdía la pareja se quedaba en la clave
+  estática. La pasada va lanzada en el `scope`, sin plazo de paso, y no se solapa consigo misma.
 - **Envío con ratchet: encendido el 10 sep 2026** (`ChatService.RATCHET_SEND = true`). A quién
   se le escribe así lo decide `usesRatchet(contact)` = lo que ese contacto haya anunciado, así
   que **no cambia nada hasta que el otro extremo actualiza**. Todos los caminos de salida pasan
@@ -842,7 +844,7 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   `markAnnounced` de una sola columna (O-3, `ContactUpsertSqlTest`), y `MessageRepository`,
   `markIncomingRead` que devuelve lo que acaba de marcar y `markOutgoingRead` por lotes (O-2).
 - Room: `MessageEntity` + `ContactEntity` + `RatchetSessionEntity` / `RatchetSeenEntity`,
-  `MessageDao` / `ContactDao` / `RatchetDao` (Flow + suspend), `KryptaDatabase` (**v10**,
+  `MessageDao` / `ContactDao` / `RatchetDao` (Flow + suspend), `KryptaDatabase` (**v11**,
   `exportSchema=true` → `data/schemas/`), `Converters` (enum `MessageStatus` ↔ String).
   Desde la **v8** `messages.payload` guarda el **sobre en claro** (con `encrypted` marcando las
   filas anteriores, que aún son ciphertext de la clave estática y se convierten en segundo

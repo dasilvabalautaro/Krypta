@@ -98,7 +98,7 @@ byte is the type and the second a newline.
 | `K` file chunk | `K\n<fileId>\n<index>\n<bytes>` | 48 KiB |
 | `C` call | `C\n<type>\n<callId>\n<ts>[\n<key half in hex>]` | §8. A half that is not exactly 32 bytes invalidates the signal (`Unsupported`) |
 | `Y` quote | `Y\n<replyToId>\n<inner envelope>` | Wrapper; does not nest |
-| `V` capability | `V\n<version>[\n<the version I have recorded for you>]` | §7. The second line exists since 14 Sep 2026 |
+| `V` capability | `V\n<version>[\n<the version I have recorded for you>[\n1]]` | §7. The second line exists since 14 Sep 2026; the third, which asks for confirmation, since 23 Dec 2026. An older client reads only the ones it knows |
 | `D` descriptor | `D\n<size>\n<mime>\n<path>\n<name>` | **Local**: never sent. One received is dropped (and acknowledged) |
 
 Until 21 Sep 2026 the client **violated** the `D` rule: retrying a failed file resent its row, which
@@ -434,7 +434,12 @@ return everything to the v1 path.
 - `peerProtocol`: the version the contact has demonstrated or announced. **It never decreases**; it
   only returns to 0 if the contact is deleted. SQL enforces this in a single statement
   (`ContactDao.UPSERT_SQL`, `RAISE_PEER_PROTOCOL_SQL`, since 14 Sep 2026, H-2/H-3).
-- `announcedProtocol`: the version we have already announced to them.
+- `announcedProtocol`: the version we have already announced to them, meaning that it **went out**. It
+  does not decrease either.
+- `confirmedProtocol` (database v11, 23 Dec 2026, E-13): the version of ours that the contact has
+  **shown to know**. It is the only one of the three that can go down: if they say they no longer have
+  it, it is announced again. Importing a `.krbk` sets it to 0 for everyone, because the identity changes.
+- `announcedAt` and `announceAttempts`: when the last announcement went out and how many there have been.
 
 ### 7.3 Sending
 
@@ -450,9 +455,23 @@ announcement of §7.6, which goes over v1 on purpose.
 
 ### 7.4 Announcing
 
-On every WAN cycle, to every non-blocked contact with `announcedProtocol < PROTOCOL_VERSION`:
-`seal(C, "V\n4\n" ‖ C.peerProtocol)`. Only if it goes out (direct or mailbox) is
-`announcedProtocol = 4` recorded.
+On every WAN cycle, for every non-blocked contact `C`:
+
+```
+if C.confirmedProtocol ≥ 4: nothing
+if C.announcedProtocol ≥ 4 ∧ 0 ≤ now − C.announcedAt < wait(C.announceAttempts): nothing
+send seal(C, "V\n4\n" ‖ C.peerProtocol ‖ "\n1")
+if it went out (direct or mailbox): announcedProtocol = 4; announcedAt = now; announceAttempts += 1
+
+wait(0) = 0;  wait(n) = min(1 h · 2^(n−1), 24 h)
+```
+
+The announcement is repeated **until the contact confirms it**. There are two ways to confirm it: a `V`
+of theirs whose second line is ≥ 4 (§7.6), or a v2 envelope of theirs that opens and demonstrates that
+they have us at that version (§7.5). Until 23 Dec 2026 it went out once per version, and if it was lost
+the pair stayed on the old version forever (E-13). With a client that never answers it is repeated once a
+day. The pass has no step deadline: a direct send without a route blocks for up to 30 s before falling
+back to the mailbox.
 
 ### 7.5 Receiving and choosing the version
 
@@ -462,22 +481,30 @@ onReceive(C, wire):
     if it looks like v2: try RatchetSessions.receive; if it fails → try v1 (marking "looked like v2")
     else: try v1
     if nothing opens: drop with a diagnostics line; if "looked like v2" → rehook (§7.6)
-    if it opened via v2: C.peerProtocol ← max(C.peerProtocol, v4 bits ? 4 : padded ? 3 : 2)  -- what was demonstrated
+    if it opened via v2, with d = v4 bits ? 4 : padded ? 3 : 2:
+        C.peerProtocol      ← max(C.peerProtocol, d)          -- what it proves they speak
+        C.confirmedProtocol ← max(C.confirmedProtocol, d)     -- and that they know we speak
 ```
 
 The header of a v2 envelope that opens is authenticated (it is the AAD), so what it demonstrates
-cannot be faked without `S`.
+cannot be faked without `S`. And since each form is only written to someone recorded as understanding it
+(§7.1), it also demonstrates what the contact knows about us.
 
 ### 7.6 `V` announcement received, and rehook
 
 ```
-onHello(C, version, recorded):
+onHello(C, version, recorded, asks):
     if version > C.peerProtocol: C.peerProtocol ← version
     if version < C.peerProtocol: ignore (the version never decreases)
+    if recorded ≠ null:
+        if recorded < C.confirmedProtocol: announceAttempts = 1; announcedAt = now   -- they lost us
+        C.confirmedProtocol ← min(recorded, 4)                -- up or down
     if recorded ≠ null ∧ recorded < 4 ∧ C.announcedProtocol ≥ 4:
         launch V("4", C.peerProtocol) over v1                 -- they lost it: repeat it
     else, if C.peerProtocol crossed from < 2 to ≥ 2 ∧ usesRatchet(C):
         launch V("4", C.peerProtocol) via seal                -- so they adopt our lineage
+    else, if asks:                                            -- confirm it to them
+        launch V("4", C.peerProtocol) via (recorded < 4 ? v1 : seal)
 
 rehook(C):             -- an envelope that looked like v2 did not open by any path
     if usesRatchet(C):             launch V via seal (carries our lineage)
@@ -485,7 +512,8 @@ rehook(C):             -- an envelope that looked like v2 did not open by any pa
 ```
 
 Everything "launched" runs outside the receive path, which is synchronous with the mailbox
-acknowledgement, and at most **once per contact every 5 minutes**. A `V` over v1 carries no user
+acknowledgement, and at most **once per contact every 5 minutes**. Nothing launched carries the third
+line: **an answer never asks for an answer**, so two clients cannot reply to each other endlessly. A `V` over v1 carries no user
 content, but its size does reveal that it is an announcement.
 
 ---
@@ -611,7 +639,7 @@ protocol has yet had formal analysis or external review** (see
 | **P6** | Post-compromise recovery against an **active** attacker | A4, A5 active | **Does not hold** | W-3, W-4 (`RatchetTest`: "a forged lineage hijacks the session") |
 | **P7** | A genuine **ratchet** envelope is delivered at most once, also after deleting and re-adding the contact: in epochs ≥ 1 because its key is spent, and in epoch 0 because its fingerprint is not deleted. Exceptions in W-2 | A1 | Tested | `RatchetSessionsTest` (60 seeds with deletions in between), `RatchetSeenPruneSqlTest`, `RoomRatchetStoreForgetTest`, `ChatServiceTest` |
 | **P8** | A conversation is never permanently broken because one end loses its state, deletes and re-adds the contact, or imports a `.krbk` | — | Tested, **conditional** on W-6 | `RatchetPropertyTest` (also with clocks behind, forged lineages and relay: 80 seeds), `ChatServiceTest` (re-add, `.krbk`, relay). With v3 contacts, conditional on W-6 |
-| **P9** | The network cannot downgrade to v1 a pair **whose version has already been learned**, nor can a stale copy of the contact. **The first negotiation is opportunistic**: a node that suppresses the initial `V` announcements (in v1 they stand out by size) keeps the pair on v1 until something v2 gets through | A1, A2 (and A4 via the announcement path) | Tested since 14 Sep 2026, with that scope | `ContactUpsertSqlTest`, `ChatServiceTest` |
+| **P9** | The network cannot downgrade to v1 a pair **whose version has already been learned**, nor can a stale copy of the contact. **The first negotiation is opportunistic**: a node that suppresses the `V` announcements (in v1 they stand out by size) keeps the pair on v1 for as long as it keeps suppressing them. Once it stops, or the pair connects directly, the next announcement undoes it: a wait of at most 24 h, plus delivery time. Up to and including versionCode 10 the announcement was not repeated and this could last forever (E-13) | A1, A2 (and A4 via the announcement path) | Tested since 14 Sep 2026, with that scope; the repetition, since 23 Dec 2026 | `ContactUpsertSqlTest`, `ChatServiceTest` |
 | **P10** | The ratchet advance and the persistence of the message commit together | — | Tested | `RatchetSessionsTest`, `ChatServiceTest` |
 | **P11** | With v3, control messages and short texts have the same size: whatever falls in the same band is indistinguishable by size, whatever falls in different bands is not | A1 | Tested | `PaddingTest`, `RatchetPaddingTest` |
 | **P12** | A call's key is not derived from the identity alone (with contacts that negotiate). Its forward secrecy is that of the signalling carrying the two halves: if those envelopes travel over v1 or in epoch 0, whoever obtains `S` and has them recorded rebuilds the call | A4 without the signalling | Tested | `CallServiceTest` |

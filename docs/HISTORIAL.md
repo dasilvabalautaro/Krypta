@@ -2018,3 +2018,17 @@ the database for good. The digest is needed; whose it was is not. On deletion th
 bucket, with an empty id and no date. Writing the test raised the same question for v1 envelopes, which
 have no digest at all: clearing the chat is enough to replay one. That is older, it is confirmed, and it
 is written down under E-14 instead of being slipped into this task.
+
+**23 Dec 2026 — the announcement that was sent once (E-13).** Each client told each contact its protocol
+version once, and wrote down "announced" when the envelope left. If a node dropped it, or it expired in
+the mailbox, neither side ever said it again: 40 messages over a direct connection later, the pair was
+still on the static key. The design note had said that losing it was harmless, "until the next
+announcement". There was no next one. Now it is repeated until the contact shows it knows, and a new
+column starts at 0, so frozen pairs thaw when either side updates. Three things came out of doing it. The
+plan's `MAX` on `announcedProtocol` would have broken importing a `.krbk`, where dropping it to 0 was, by
+accident, what made us introduce the new identity to everyone. Repeating without asking for an answer
+would have left idle pairs announcing every day, so the periodic one asks and the answer never does. And
+the step had 8 s for something that can block for 30, so a contact with no route never got the mailbox
+copy, nor did anyone behind them in the list. The fake bridge hid that one until it checked for
+cancellation on entry, as the real one does. The message retry has the same flaw and it is worse there; it
+is written down, not fixed here.

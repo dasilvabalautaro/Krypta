@@ -2,6 +2,8 @@ package chat.neto.krypta.p2p
 
 import chat.neto.krypta.core.model.Contact
 import chat.neto.krypta.core.repository.ContactRepository
+import chat.neto.krypta.p2p.Protocol.ANNOUNCE_FIRST_WAIT_MS
+import chat.neto.krypta.p2p.Protocol.ANNOUNCE_MAX_WAIT_MS
 import chat.neto.krypta.p2p.Protocol.KDF4_MIN_PROTOCOL
 import chat.neto.krypta.p2p.Protocol.PADDING_MIN_PROTOCOL
 import chat.neto.krypta.p2p.Protocol.PROTOCOL_VERSION
@@ -10,6 +12,7 @@ import chat.neto.krypta.p2p.Protocol.REHOOK_MIN_INTERVAL_MS
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 
 /**
  * **Negociación de capacidades por contacto**: anunciar qué versión hablamos (sobre `V`), apuntar
@@ -28,38 +31,60 @@ internal class CapabilityNegotiator(
     private val outbox: Outbox,
     private val scope: CoroutineScope,
     private val log: DiagnosticsLog,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private fun logLine(msg: String) = log.line(msg)
 
+    /** Una pasada de anuncios a la vez: puede durar más que un ciclo WAN. */
+    private val announcing = Mutex()
+
     /**
-     * Anuncia a cada contacto qué versión de protocolo habla este cliente (sobre `V`), **una
-     * sola vez por contacto y por versión**: al recibir el suyo se apunta en `peerProtocol`, y
-     * eso es lo que permitirá encender el ratchet contacto a contacto en vez de esperar a que
-     * todo el mundo actualice (ver `docs/DISENO-ratchet.md` §5).
+     * Anuncia qué versión de protocolo habla este cliente (sobre `V`) a cada contacto que **no
+     * haya demostrado saberlo**. Al recibir el suyo se apunta en `peerProtocol`, y eso es lo que
+     * enciende el ratchet contacto a contacto (ver `docs/DISENO-ratchet.md` §5).
      *
-     * Se marca como anunciado **solo si el envío salió** (directo o buzón). Si falla por las
-     * dos vías se reintenta en el próximo ciclo; si sale por buzón, ya está dicho y no se
-     * vuelve a depositar — repetirlo en cada arranque gastaría el cupo del destinatario.
+     * Hasta el 23 dic 2026 salía **una vez por versión** y se daba por dicho en cuanto salía. Si
+     * ese sobre se perdía —un nodo que lo descarta, los 7 días del buzón— ninguno de los dos volvía
+     * a anunciarse y la pareja se quedaba en la clave estática para siempre, aunque luego hablaran
+     * directamente (E-13 de docs/AUDITORIA-2026-12-18.md). Ahora:
+     * - se repite hasta que el contacto lo confirma: lo dice en su propio `V` o lo demuestra
+     *   escribiéndonos por un ratchet v4 ([learnFromRatchet]);
+     * - con espera creciente ([announceWait]), porque un cliente anterior al anuncio no va a
+     *   contestar nunca y repetirlo en cada ciclo gastaría el cupo de su buzón;
+     * - y **pidiendo respuesta** ([MessageEnvelope.Decoded.Hello.asks]), para que baste con uno que
+     *   llegue y no haya que esperar a que el otro escriba algo.
      *
-     * Un cliente anterior recibe el sobre como `Unsupported` y lo ignora sin pintar nada, que
-     * es lo que hace seguro empezar a anunciarlo desde ya.
+     * Si no sale por ninguna de las dos vías no cuenta, y se reintenta en el próximo ciclo. Un
+     * cliente anterior recibe el sobre como `Unsupported` y lo ignora sin pintar nada.
      */
     suspend fun announceCapabilities() {
+        if (!announcing.tryLock()) return
+        try {
+            announceToAll()
+        } finally {
+            announcing.unlock()
+        }
+    }
+
+    private suspend fun announceToAll() {
         val pendientes = runSuspendCatching { contacts.observeAll().first() }.getOrDefault(emptyList())
-            .filter { !it.blocked && it.sharedSecret != null && it.announcedProtocol < PROTOCOL_VERSION }
+            .filter { shouldAnnounce(it, clock()) }
         var anunciados = 0
-        for (contact in pendientes) {
+        for (pendiente in pendientes) {
+            // Releído: con contactos sin ruta la pasada dura minutos, y entretanto ha podido
+            // confirmarlo, borrarse o quedar bloqueado.
+            val contact = runSuspendCatching { contacts.findById(pendiente.id) }.getOrNull()
+                ?.takeIf { shouldAnnounce(it, clock()) } ?: continue
             // Con la versión que tenemos apuntada de él: si nos consta por debajo de lo que ya
             // nos anunció, somos nosotros quienes la perdimos, y así nos la repite (H-1).
-            val hello = MessageEnvelope.encodeHello(PROTOCOL_VERSION, knows = contact.peerProtocol)
-            val enviado = runSuspendCatching { outbox.sendRaw(contact, hello) }
-                .isSuccess
-            if (enviado) {
-                // Solo esa columna: la copia es de antes de enviar y reescribirla entera deshacía
+            val hello = MessageEnvelope.encodeHello(PROTOCOL_VERSION, knows = contact.peerProtocol, asks = true)
+            val enviado = runSuspendCatching {
+                outbox.sendRaw(contact, hello)
+                // Solo sus columnas: la copia es de antes de enviar y reescribirla entera deshacía
                 // lo que el usuario hiciera entretanto (verificar, bloquear; O-3).
-                contacts.markAnnounced(contact.id, PROTOCOL_VERSION)
-                anunciados++
-            }
+                contacts.markAnnounced(contact.id, PROTOCOL_VERSION, clock())
+            }.isSuccess
+            if (enviado) anunciados++
         }
         // Se registran los dos desenlaces: sin la segunda línea, "no aparece nada" tanto puede
         // significar "ya estaba dicho" como "falla siempre en silencio", y en el diagnóstico
@@ -69,6 +94,17 @@ internal class CapabilityNegotiator(
         } else if (pendientes.isNotEmpty()) {
             logLine("↔ anuncio de protocolo pendiente para ${pendientes.size} contacto(s)")
         }
+    }
+
+    /** ¿Toca anunciarse a [contact]? Falta que lo confirme, y ya pasó la espera desde el último. */
+    private fun shouldAnnounce(contact: Contact, now: Long): Boolean {
+        if (contact.blocked || contact.sharedSecret == null) return false
+        if (contact.confirmedProtocol >= PROTOCOL_VERSION) return false
+        // Esta versión no se le ha anunciado nunca: ya.
+        if (contact.announcedProtocol < PROTOCOL_VERSION) return true
+        val elapsed = now - contact.announcedAt
+        // Negativo: el reloj iba adelantado cuando se apuntó. Esperar a esa fecha lo congelaría.
+        return elapsed < 0 || elapsed >= announceWait(contact.announceAttempts)
     }
 
     /** Último reengache por contacto, para no convertir un fallo repetido en una ráfaga. */
@@ -95,7 +131,7 @@ internal class CapabilityNegotiator(
         // clave y nonce. En v4 va atada a una propuesta nueva y no pasa. Lo encontró
         // `RatchetPropertyTest` (semilla 504) el 11 oct 2026.
         if (!kdf4(contact)) return false
-        val now = System.currentTimeMillis()
+        val now = clock()
         if (now - (lastRelay[contact.id] ?: 0L) < REHOOK_MIN_INTERVAL_MS) return false
         val lineage = runCatching { sessions.relay(contact, wire, kdf4(contact), now) }.getOrNull() ?: return false
         lastRelay[contact.id] = now
@@ -165,8 +201,11 @@ internal class CapabilityNegotiator(
      * validar—, así que sin el secreto compartido no hay nada que fingir.
      *
      * Cura a quien se quedó apuntado por debajo por el hallazgo H-2 antes del arreglo (una copia
-     * vieja del contacto guardada encima de su anuncio): sin esto, esa pareja seguiría en la clave
-     * estática hasta la siguiente versión del protocolo, porque el anuncio no se repite.
+     * vieja del contacto guardada encima de su anuncio).
+     *
+     * Y demuestra también **lo que él sabe de nosotros** (E-13): solo escribe por ratchet, relleno o
+     * v4 a quien le consta que lo entiende. Es la confirmación de nuestro anuncio cuando el otro es
+     * un cliente que no contesta a los que la piden.
      */
     suspend fun learnFromRatchet(contact: Contact, wire: ByteArray) {
         val header = Ratchet.Header.decode(wire) ?: return
@@ -177,8 +216,9 @@ internal class CapabilityNegotiator(
             else -> RATCHET_MIN_PROTOCOL
         }
         // Releída: si el propio sobre era un anuncio, ya la ha subido dentro de la transacción.
-        val apuntada = contacts.findById(contact.id)?.peerProtocol ?: return
-        if (apuntada >= demostrada) return
+        val actual = contacts.findById(contact.id) ?: return
+        if (actual.confirmedProtocol < demostrada) contacts.raiseConfirmed(contact.id, demostrada)
+        if (actual.peerProtocol >= demostrada) return
         contacts.raisePeerProtocol(contact.id, demostrada)
         logLine("↔ ${short(contact.peerId)} escribe por ratchet: se apunta v$demostrada")
     }
@@ -196,13 +236,15 @@ internal class CapabilityNegotiator(
      *   nada que se notara. No hay caso legítimo que lo necesite: Android no instala una versión
      *   menor encima sin desinstalar, y desinstalar cambia la identidad.
      * - **Si nos tiene apuntados por debajo de lo que ya le dijimos, se le repite** (H-1). Es la
-     *   señal de que lo perdió: borró el contacto y lo volvió a añadir, o importó un `.krbk`. El
-     *   anuncio sale una vez por versión, así que antes no había forma de recuperarlo: seguíamos
-     *   escribiéndole por un ratchet cuya sesión ya no tenía y **todo se perdía**. Se repite por
-     *   la **clave estática**, que es lo único que seguro puede abrir sin sesión.
+     *   señal de que lo perdió: borró el contacto y lo volvió a añadir, o importó un `.krbk`. Sin
+     *   esto seguíamos escribiéndole por un ratchet cuya sesión ya no tenía y **todo se perdía**.
+     *   Se repite por la **clave estática**, que es lo único que seguro puede abrir sin sesión.
      * - **Si acabamos de saber que habla ratchet, se le escribe algo por ratchet** (H-1, segunda
      *   mitad): quien perdió la sesión tiene que adoptar nuestro linaje nuevo **antes** de
      *   escribirnos, o lo primero que mande irá por su sesión vieja.
+     * - **Lo que dice tener apuntado de nosotros se guarda** (E-13), suba o baje: es lo que hace que
+     *   [announceCapabilities] pare, o que vuelva a empezar. Y **si pide respuesta, se le contesta**
+     *   con lo que ya sabemos de él, sin pedírsela a su vez.
      *
      * Las respuestas van lanzadas (el camino del buzón es síncrono) y con tope por contacto.
      */
@@ -220,6 +262,10 @@ internal class CapabilityNegotiator(
         }
         val actualizado = contact.copy(peerProtocol = ahora)
         val conocida = hello.knows
+        if (conocida != null) {
+            // Acotada: nadie puede tenernos en una versión que no hemos hablado.
+            contacts.reportConfirmed(contact.id, conocida.coerceIn(0, PROTOCOL_VERSION), clock())
+        }
         when {
             conocida != null && conocida < PROTOCOL_VERSION && contact.announcedProtocol >= PROTOCOL_VERSION ->
                 launchHello(
@@ -233,6 +279,12 @@ internal class CapabilityNegotiator(
                     enviado = "↔ primer sobre por ratchet a ${short(contact.peerId)}",
                     fallido = "↔ primer sobre por ratchet a ${short(contact.peerId)} no salió",
                 )
+            hello.asks -> launchHello(
+                // Si nos tiene por debajo puede haber perdido la sesión: por la clave estática.
+                actualizado, estatico = (conocida ?: 0) < PROTOCOL_VERSION, limiter = lastHello,
+                enviado = "↔ anuncio de ${short(contact.peerId)} confirmado",
+                fallido = "↔ no salió la confirmación a ${short(contact.peerId)}; se repite cuando vuelva a pedirla",
+            )
         }
     }
 
@@ -260,7 +312,7 @@ internal class CapabilityNegotiator(
         enviado: String,
         fallido: String,
     ) {
-        val now = System.currentTimeMillis()
+        val now = clock()
         val last = limiter[contact.id] ?: 0L
         if (now - last < REHOOK_MIN_INTERVAL_MS) return
         limiter[contact.id] = now
@@ -273,5 +325,16 @@ internal class CapabilityNegotiator(
             // Si no salió, que el próximo aviso pueda volver a intentarlo en vez de esperar.
             if (!ok) limiter.remove(contact.id)
         }
+    }
+
+    companion object {
+        /**
+         * Cuánto se espera para repetir un anuncio que ya salió [attempts] veces sin confirmarse:
+         * 1, 2, 4, 8, 16 h y, desde ahí, una vez al día. Con 0 (lo que deja la migración a la base
+         * v11 y un cambio de identidad), nada.
+         */
+        fun announceWait(attempts: Int): Long =
+            if (attempts <= 0) 0L
+            else minOf(ANNOUNCE_FIRST_WAIT_MS shl minOf(attempts - 1, 10), ANNOUNCE_MAX_WAIT_MS)
     }
 }

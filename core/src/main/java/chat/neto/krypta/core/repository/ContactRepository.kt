@@ -7,7 +7,10 @@ interface ContactRepository {
     fun observeAll(): Flow<List<Contact>>
 
     /**
-     * Da de alta o sustituye el contacto, con una excepción: **`peerProtocol` nunca baja**.
+     * Da de alta o sustituye el contacto, con dos excepciones: **`peerProtocol` y
+     * `announcedProtocol` nunca bajan**, y lo que lleva la cuenta del anuncio
+     * (`confirmedProtocol`, `announcedAt`, `announceAttempts`) **no se escribe desde aquí**: se
+     * conserva lo que hubiera, o 0 si el contacto es nuevo (E-13).
      *
      * Lo que un contacto anunció que sabe hacer no se olvida porque alguien guarde una copia
      * del contacto leída antes de que llegara su anuncio (verificar, bloquear, renombrar,
@@ -54,6 +57,26 @@ interface ContactRepository {
     /** Bloquea (o desbloquea) el contacto. No toca nada más. */
     suspend fun setBlocked(id: String, blocked: Boolean)
 
-    /** Apunta que ya le anunciamos [protocol]; como `peerProtocol`, nunca baja. */
-    suspend fun markAnnounced(id: String, protocol: Int)
+    /**
+     * Apunta que a las [at] salió un anuncio de [protocol]. La versión, como `peerProtocol`, nunca
+     * baja; los intentos se cuentan desde el primero de cada versión. Que haya salido no quiere
+     * decir que llegara: eso lo dicen [reportConfirmed] y [raiseConfirmed] (E-13).
+     */
+    suspend fun markAnnounced(id: String, protocol: Int, at: Long)
+
+    /**
+     * El contacto dice que nos tiene apuntados con [protocol]. Se guarda **tal cual, también si es
+     * menos** que antes: es que lo perdió (nos borró y volvió a añadir, importó un `.krbk`), y hay
+     * que volver a anunciarse. En ese caso la espera empieza de nuevo, contando desde [at].
+     */
+    suspend fun reportConfirmed(id: String, protocol: Int, at: Long)
+
+    /** Un sobre suyo demuestra que nos conoce al menos [protocol]. Solo sube. */
+    suspend fun raiseConfirmed(id: String, protocol: Int)
+
+    /**
+     * Nadie nos ha confirmado nada: para cuando **cambia nuestra identidad** (importar un `.krbk`),
+     * porque lo que un contacto sabía era de la anterior.
+     */
+    suspend fun forgetConfirmations()
 }

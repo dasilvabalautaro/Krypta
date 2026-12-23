@@ -36,7 +36,7 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   per contact by `peerProtocol`), v3 = size padding, v4 = independent-output root KDF + epoch 0 bound
   to the sender's proposal (`PROTOCOL_VERSION = 4`). Lineage rules R1 cap / R2 relay / R3 restart
   row. Call keys are negotiated (`k_caller ‖ k_callee`). Capability announcement in band (`V`).
-- **At rest**: SQLCipher DB **v10**, opened lazily on the first query; history stored as plaintext
+- **At rest**: SQLCipher DB **v11**, opened lazily on the first query; history stored as plaintext
   envelopes inside it; attachments encrypted (`FileVault`); `secure_delete` on every connection.
 - **Product**: text, photos, chunked files (≤ 8 MB), voice notes, animated GIF/stickers, replies,
   copy, voice and video calls, safety number + QR, block, clear/delete chat, `.krbk` backup, app
@@ -73,12 +73,14 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   severities and a numbered plan (§6). Agreed order: task 2 (node, E-16/E-17; **done and deployed to
   both VPS 23 Dec**) and task 1 (E-1, **done 23 Dec**; ships with versionCode 11, so Play's 1.8 still
   has the bug), then back to D-1/D-2 and §13 (**(a) measured 23 Dec, fails**), then the rest: task 3
-  (client, E-15/E-16), task 4 (calls, E-19/E-20) and task 5 (epoch-0 digests, E-12) **done 23 Dec**,
-  also for versionCode 11; next, wave 2, task 6 (E-13). Never call it independent or external.
+  (client, E-15/E-16), task 4 (calls, E-19/E-20), task 5 (epoch-0 digests, E-12) and task 6 (E-13, the
+  `V` announcement; DB v11) **done 23 Dec**, also for versionCode 11; next, task 7 (E-7). Open, found on
+  the way: a retry cut by its deadline leaves the message in `PENDING` for good (E-13 section). Never
+  call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
-  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20, §23.
+  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20, §23, §24.
 
 ## Rules learned the hard way
 
@@ -125,6 +127,11 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   really cancelled; a stray `CancellationException` stays a failure (rethrowing it could kill the
   WAN loop). Note `withTimeoutOrNull` returns null even if the block catches the cancellation.
 
+- **Direct then mailbox does not fit in a step deadline**: a direct send with no route blocks for 30 s,
+  and a deadline that expires meanwhile cancels the mailbox deposit behind it (E-13). Launch it in the
+  `scope`, guarded against overlap. A fake for the bridge must call `ensureActive()` on entry, as
+  `withContext(IO)` does, or the test cannot see this.
+
 **Calls (`CallService`)**
 - **A coroutine must not cancel the job it runs in**: everything after it dies at the first
   suspension, silently. The call timer did, so an unanswered call sent no `hangup` and saved no missed
@@ -141,7 +148,10 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   yield before the read passes by accident.
 - **A new protocol version is not the threshold of anything**: each capability has its own minimum
   (`RATCHET_MIN_PROTOCOL`, `PADDING_MIN_PROTOCOL`, `KDF4_MIN_PROTOCOL`, `BLIND_MIN_PROTOCOL`).
-- `peerProtocol` and `announcedProtocol` never decrease, and contact fields are written **one column
+- **Sent is not received** (E-13, 23 Dec 2026): anything the pair depends on is repeated, with a growing
+  wait, until the other side shows it has it (`confirmedProtocol`). An answer never asks for an answer.
+- `peerProtocol` and `announcedProtocol` never decrease (`confirmedProtocol` can: they lost us), and
+  contact fields are written **one column
   at a time** (`setVerified`, `setBlocked`, `markAnnounced`): a whole-row write from a stale copy
   undoes what the user did meanwhile (H-2, O-3).
 - Lineages must be monotonic per identity: a "virgin" session must not adopt a lower lineage
@@ -155,7 +165,7 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
 - Code wins over the spec; fix the spec (both languages) in the same change.
 
 **Persistence and Android**
-- Every schema change = a `Migration` + version bump (DB is v10). A PRAGMA that returns a row goes
+- Every schema change = a `Migration` + version bump (DB is v11). A PRAGMA that returns a row goes
   through `query`, not `execSQL`. SQLCipher is only obtained through `SqlCipher.openHelperFactory`
   (it loads the native lib; forgetting it crashed every launch after the first).
 - **If the logic is SQL, test it on the JVM**: keep the query in a `const` and run the same string
@@ -271,7 +281,7 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
 :core           Pure domain: interfaces (ISignalingService, MessageRepository, ContactRepository,
                 MessageCipher, KeyExchange, FileStore, RatchetStore, TransactionRunner, Curve25519,
                 Kem, …) + models. No Android, no DI. Everything else depends on this.
-:data           Room (SQLCipher, v10): entities, DAOs, migrations, repositories, DataModule,
+:data           Room (SQLCipher, v11): entities, DAOs, migrations, repositories, DataModule,
                 DeferredOpenHelperFactory, DatabaseKey/KeystoreVault, DatabaseEncryption.
 :native-bridge  Kotlin wrapper over the go-libp2p AAR (Libp2pNode) + IdentityStore (Keystore).
 :p2p-signaling  ChatService (encrypt → persist → send / receive → open → persist) and its pieces:
@@ -434,7 +444,7 @@ compiled to an AAR with gomobile. Kotlin calls it through generated classes
 - **DI = Hilt, KSP not kapt.** Modules with Hilt/Room annotations apply both the
   `ksp` and (for Hilt) `hilt` plugins and use `ksp(...)` for the compilers. Put `@Module`
   bindings in a `di/` package. Components install in `SingletonComponent`.
-- **Room migrations, not destructive.** `KryptaDatabase` is at **v10** with real migrations
+- **Room migrations, not destructive.** `KryptaDatabase` is at **v11** with real migrations
   (`data/Migrations.kt`, wired in `DatabaseModule` via `addMigrations`); `exportSchema=true`
   writes `data/schemas/`. **Every schema change adds a `Migration` + bumps the version** —
   do not reintroduce `fallbackToDestructiveMigration` (it wipes user data). Destructive

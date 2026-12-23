@@ -19,7 +19,8 @@ package chat.neto.krypta.p2p
  *          entiende — un cliente anterior parte esta cabecera en 3 y descartaría la señal
  *          entera, o sea que la llamada ni sonaría.
  *   REPLY: "Y\n<replyToId>\n" ++ <sobre interior>   (cita: envuelve a T/I/F/D)
- *   HELLO: "V\n<versión>[\n<la versión que tengo apuntada de ti>]"  (anuncio de capacidad)
+ *   HELLO: "V\n<versión>[\n<la versión que tengo apuntada de ti>[\n1]]"  (anuncio de capacidad; el
+ *          «1» final pide que se confirme)
  *
  * REPLY es un **envoltorio**, no un tipo de contenido: cita el mensaje [replyToId] y dentro
  * lleva el sobre normal del mensaje que responde. Así responder funciona con cualquier
@@ -95,12 +96,16 @@ object MessageEnvelope {
          *
          * [knows] es la versión que el que lo envía **tiene apuntada de nosotros** (null = un
          * cliente anterior al 14 sep 2026, que no la manda). Existe por el hallazgo H-1 de
-         * `docs/REVISION-protocolo-2026-09-14.md`: el anuncio sale una sola vez por versión, así
-         * que quien lo pierde (borró el contacto y lo volvió a añadir, importó un `.krbk`) no
+         * `docs/REVISION-protocolo-2026-09-14.md`: el anuncio salía una sola vez por versión, así
+         * que quien lo perdía (borró el contacto y lo volvió a añadir, importó un `.krbk`) no
          * tenía forma de volver a saberlo, y el otro no tenía forma de enterarse de que hacía
          * falta repetirlo. Un cliente anterior lee solo la primera línea, así que no le afecta.
+         *
+         * [asks] (E-13): quien lo manda no sabe si su anuncio llegó, y pide que se le conteste con
+         * otro. **La respuesta nunca pide**, y eso es lo que impide que dos clientes se contesten
+         * sin fin. Un cliente anterior no lee esa línea.
          */
-        data class Hello(val protocol: Int, val knows: Int? = null) : Decoded
+        data class Hello(val protocol: Int, val knows: Int? = null, val asks: Boolean = false) : Decoded
 
         /** Sobre bien formado de un tipo que esta versión no conoce (cliente más nuevo). */
         data object Unsupported : Decoded
@@ -126,10 +131,12 @@ object MessageEnvelope {
 
     /**
      * Anuncia a un contacto qué versión de protocolo habla este cliente y, si se pasa [knows],
-     * qué versión tenemos apuntada de él (ver [Decoded.Hello.knows]).
+     * qué versión tenemos apuntada de él (ver [Decoded.Hello.knows]). [asks] pide que lo confirme.
      */
-    fun encodeHello(protocol: Int, knows: Int? = null): ByteArray =
-        ("V\n$protocol" + (knows?.let { "\n$it" } ?: "")).toByteArray(Charsets.UTF_8)
+    fun encodeHello(protocol: Int, knows: Int? = null, asks: Boolean = false): ByteArray {
+        require(!asks || knows != null) { "pedir confirmación va en la tercera línea: hace falta la segunda" }
+        return ("V\n$protocol" + (knows?.let { "\n$it" } ?: "") + (if (asks) "\n1" else "")).toByteArray(Charsets.UTF_8)
+    }
 
     fun encodeCall(kind: String, callId: String, ts: Long, key: ByteArray? = null): ByteArray =
         ("C\n$kind\n$callId\n$ts" + (key?.let { "\n" + it.toHex() } ?: ""))
@@ -177,7 +184,11 @@ object MessageEnvelope {
                 // sin que el sobre deje de entenderse.
                 val lines = String(bytes, 2, bytes.size - 2, Charsets.UTF_8).split('\n')
                 val protocol = lines[0].trim().toIntOrNull() ?: return null
-                Decoded.Hello(protocol, knows = lines.getOrNull(1)?.trim()?.toIntOrNull())
+                Decoded.Hello(
+                    protocol,
+                    knows = lines.getOrNull(1)?.trim()?.toIntOrNull(),
+                    asks = lines.getOrNull(2)?.trim() == "1",
+                )
             }
             'C' -> {
                 // C\n<kind>\n<callId>\n<ts>[\n<clave hex>]

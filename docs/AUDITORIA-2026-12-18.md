@@ -283,6 +283,32 @@ supresión solo dura mientras dura el ataque. Además, `UPSERT_SQL` no aplica `M
 `announcedProtocol`, y una importación `.krbk` lo baja a 0. **Arreglo:** volver a anunciar
 (con espera creciente) hasta que el par confirme, y poner `MAX` en el SQL con su test.
 
+**Hecho el 23 dic 2026 (tarea 6).** Reproducido antes de arreglar: se pierden los dos primeros anuncios,
+la pareja se cruza 40 mensajes directos y sigue en la clave estática. Ahora:
+
+- El anuncio se repite a 1, 2, 4, 8, 16 h y luego cada 24 h, hasta que el contacto lo confirma: con su
+  propio `V`, o escribiendo por un ratchet v4. Lo confirmado va en una columna nueva
+  (`confirmedProtocol`, **base v11**) que arranca en 0, así que las parejas que ya estuvieran congeladas
+  se descongelan al actualizar **uno** de los dos.
+- El `V` periódico lleva una tercera línea que pide respuesta, y la respuesta nunca la lleva. Los
+  clientes hasta la 1.8 no la leen; a esos se les repite una vez al día hasta que escriban algo.
+- `MAX` en `announcedProtocol`. Solo con eso, importar un `.krbk` habría quedado **peor** que antes: al
+  cambiar de identidad hay que volver a anunciarse a todos, y era justo bajarlo a 0 lo que lo lograba. Lo
+  hace ahora `forgetConfirmations`.
+- **No estaba en el informe:** el paso tenía 8 s de plazo y un directo sin ruta bloquea hasta 30, así que
+  se cortaba antes de llegar al buzón, y ni ese contacto ni los de detrás recibían el anuncio. La pasada
+  va ahora lanzada, sin plazo.
+
+Tests: diez en `ChatServiceTest`, uno en `MessageEnvelopeTest`, cuatro en `ContactUpsertSqlTest` y la
+migración en `MigrationTest`. Quitando cada pieza del arreglo falla al menos uno.
+
+**Hallazgo aparte, confirmado con una sonda y sin arreglar:** `retryFailed` tiene el mismo defecto, y
+ahí cuesta un mensaje. Su plazo es de 30 s, lo mismo que puede bloquear un directo. Si el plazo vence
+durante ese envío, el mensaje ya está en `PENDING`, no llega al buzón y no vuelve a `FAILED`, que es lo
+único que mira el reintento. Se queda en «enviando…» para siempre, y el usuario tampoco puede
+rescatarlo: tocar la burbuja solo reintenta los que están en `FAILED`. Nada recupera un `PENDING`, así
+que por lectura del código pasaría lo mismo si el proceso muere a mitad de un envío (sin comprobar).
+
 ### E-14 (Bajo) — Metadatos y validación de sobres
 
 **Confirmado el 23 dic 2026, al trabajar en E-12:** un sobre v1 guardado se reproduce con solo
@@ -295,7 +321,8 @@ fijada. Va con el resto de E-14.
 Sin verificar todavía:
 
 - `sendStatic` envía el `V` sin relleno (33 B exactos), y como el camino v1 no deduplica, se
-  puede repetir para provocar un eco cada 5 min.
+  puede repetir para provocar un eco cada 5 min. Desde E-13 también el `V` que pide confirmación (35 B
+  por v1), con el mismo tope.
 - `SMALL_MAX = 4096` no es múltiplo de 160.
 - Los textos de 64.512–65.535 B, ya rellenos, no caben en el buzón.
 - Los acuses de lectura crecen por escalones.
@@ -477,7 +504,7 @@ Cada punto se corrige en la tarea de su hallazgo, en el mismo commit que el cód
 | ✅ `security-model.md` §5 (vector 2) | Los bloqueados quedan fuera del filtro y no pueden sacar la IP | Que hoy conservan la conexión ya abierta y que `FindPeers` conecta sin filtro, hasta que se arregle E-15 | E-15 |
 | ✅ `HelpContent.kt` y `MANUAL.md` §2.11 (bloquear) | Para el bloqueado es «igual que si tuvieras el móvil apagado» | Que hoy puede saber cuándo te conectas, hasta que se arregle E-16. Revisar el texto tras el arreglo (`HelpContentTest`: 40..600 caracteres) | E-16 |
 | ✅ Especificación (ES y EN), P7 y W-2 | La época 0 se reproduce fuera de la ventana | Las huellas fijadas, y sus dos excepciones (borrar el contacto, `.krbk`) | E-12 |
-| Especificación (ES y EN), P9 | La supresión del `V` dura lo que dura el ataque | Lo que pasa tras arreglar E-13 | E-13 |
+| ✅ Especificación (ES y EN), P9 | La supresión del `V` dura lo que dura el ataque | Lo que pasa tras arreglar E-13 | E-13 |
 | Especificación (ES y EN), W-6 | Arreglada en v4 por R2 | El reloj adelantado y la misma época, si se confirman | E-7, E-12 |
 | Especificación (ES y EN), §5.10 | Las hermanas de la época 0 se abren sin tocar el estado | Lo que haga el código tras E-8/E-9 | E-8, E-9 |
 | `formal/README.md` | — | Que M2b solo modela linajes estrictamente crecientes | E-9 |
@@ -529,5 +556,6 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 3 | Cliente, E-15/E-16 | ✅ 23 dic 2026 (código y tests; AAR regenerado desde `b9423a5`). Sonda en vivo del puente, desde el Mac y con dos identidades efímeras: DHT, relay, rendezvous, mensaje directo, buzón y wake (140 s) van bien contra los dos nodos con el filtro puesto, y al salir de la lista se corta la conexión. Falta en móvil: PRUEBAS-PENDIENTES §15. Llega a los usuarios con el versionCode 11 |
 | 4 | Llamadas, E-19/E-20 | ✅ 23 dic 2026 (código y tests; AAR regenerado desde `03c6682`). Falta en móvil: PRUEBAS-PENDIENTES §23. Llega a los usuarios con el versionCode 11 |
 | 5 | Huellas de la época 0, E-12 | ✅ 23 dic 2026 (código y tests; solo Kotlin, el AAR no cambia). Los dos bloqueos de linaje sin verificar van con la tarea 7. Llega a los usuarios con el versionCode 11 |
-| 6–8 | Oleada 2 | Pendiente |
+| 6 | Anuncio hasta confirmar, E-13 | ✅ 23 dic 2026 (código y tests; solo Kotlin, el AAR no cambia; **base v11**). Falta en móvil: PRUEBAS-PENDIENTES §24. Llega a los usuarios con el versionCode 11 |
+| 7–8 | Oleada 2 | Pendiente |
 | — | Oleada 3 y cierre | Pendiente |

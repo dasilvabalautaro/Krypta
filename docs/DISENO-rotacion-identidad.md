@@ -184,7 +184,7 @@ mayor que el último visto. Los avisos dentro de la gracia se deduplican como cu
 
 ## 4. Estado y disco
 
-- **`contacts`**, DB **v10**, migración aditiva:
+- **`contacts`**, una versión nueva de la DB (hoy va por la v11), migración aditiva:
   - `previousPeerId TEXT NULL` y `previousUntil INTEGER NULL`;
   - `rotationSeq INTEGER NOT NULL DEFAULT 0`;
   - `identityState INTEGER NOT NULL DEFAULT 0` (0 normal, 1 en disputa, 2 revocada);
@@ -250,7 +250,7 @@ mayor que el último visto. Los avisos dentro de la gracia se deduplican como cu
 | 0 | Decidir §7 | — | no |
 | 1 | Firma y verificación Ed25519 en el puente y en `:core`, con vector cruzado Go↔JDK | `native-bridge`, `:core` | no |
 | 2 | `RotationNotice`: formato canónico, codificar, verificar, tests de los dos bordes (firmas, `seq`, dominio) | `:p2p-signaling` | no (sin cablear) |
-| 3 | DB v10, `addContact` por `findByPeerId`, resolución por `previousPeerId`, tests de migración | `:data`, `ChatService` | no |
+| 3 | Versión nueva de la DB, `addContact` por `findByPeerId`, resolución por `previousPeerId`, tests de migración | `:data`, `ChatService` | no |
 | 4 | Recepción: aplicar, bifurcación, revocación, ida y vuelta de control | `ChatService` | **sí** |
 | 5 | Envío y gracia: aviso a todos, cambio de identidad con reinicio, retirada por etiquetas viejas, apertura con el `S` viejo | `ChatService`, `Libp2pNode` | **sí** |
 | 6 | UI | `:app` | no |

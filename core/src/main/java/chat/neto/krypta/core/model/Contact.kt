@@ -24,8 +24,18 @@ data class Contact(
      * contacto en vez de esperar a que todo el mundo actualice.
      */
     val peerProtocol: Int = 0,
-    /** Versión que ya le hemos anunciado nosotros, para no repetirlo en cada arranque. */
+    /** Versión que ya le hemos anunciado nosotros: que **salió**, no que le llegara. */
     val announcedProtocol: Int = 0,
+    /**
+     * Versión nuestra que el contacto **ha demostrado conocer** (E-13): la que dice tener apuntada
+     * en su anuncio, o la que prueba un sobre suyo de ratchet. Mientras no llegue a la que hablamos,
+     * el anuncio se repite con espera creciente; `announcedAt` y `announceAttempts` llevan la cuenta.
+     */
+    val confirmedProtocol: Int = 0,
+    /** Cuándo salió el último anuncio (ms, 0 = nunca). */
+    val announcedAt: Long = 0,
+    /** Cuántas veces ha salido el anuncio de `announcedProtocol` sin que lo confirme. */
+    val announceAttempts: Int = 0,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -38,7 +48,10 @@ data class Contact(
             verified == other.verified &&
             blocked == other.blocked &&
             peerProtocol == other.peerProtocol &&
-            announcedProtocol == other.announcedProtocol
+            announcedProtocol == other.announcedProtocol &&
+            confirmedProtocol == other.confirmedProtocol &&
+            announcedAt == other.announcedAt &&
+            announceAttempts == other.announceAttempts
     }
 
     override fun hashCode(): Int {
@@ -51,6 +64,9 @@ data class Contact(
         result = 31 * result + blocked.hashCode()
         result = 31 * result + peerProtocol
         result = 31 * result + announcedProtocol
+        result = 31 * result + confirmedProtocol
+        result = 31 * result + announcedAt.hashCode()
+        result = 31 * result + announceAttempts
         return result
     }
 }

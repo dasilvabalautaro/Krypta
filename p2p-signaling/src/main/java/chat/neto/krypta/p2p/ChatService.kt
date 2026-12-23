@@ -101,6 +101,10 @@ class ChatService @Inject constructor(
     // cifrar → persistir → enviar/recibir, y delega lo demás. Se construyen aquí, no se inyectan,
     // para que la API pública y los constructores no cambien.
 
+    /** El reloj de los anuncios de capacidad. Solo lo cambian los tests, para adelantar días. */
+    @Volatile
+    internal var clock: () -> Long = System::currentTimeMillis
+
     private val diag = DiagnosticsLog()
 
     /** Registro de diagnóstico (últimas [LOG_LINES] líneas). */
@@ -114,7 +118,7 @@ class ChatService @Inject constructor(
     private val outbox = Outbox(signaling, cipher, messages, keyExchange, sessions, cpu, diag)
     private val files = FileTransfer(outbox, messages, fileStore, scope, diag)
     private val receipts = ReadReceipts(messages, outbox)
-    private val caps = CapabilityNegotiator(contacts, sessions, outbox, scope, diag)
+    private val caps = CapabilityNegotiator(contacts, sessions, outbox, scope, diag) { clock() }
 
     private val wan = WanLoop(
         signaling, scope, diag,
@@ -124,7 +128,12 @@ class ChatService @Inject constructor(
             override suspend fun logRelayStatus() = this@ChatService.logRelayStatus()
             override suspend fun announceAndFind() = this@ChatService.announceAndFind()
             override suspend fun retryFailed() = this@ChatService.retryFailed()
-            override suspend fun announceCapabilities() = caps.announceCapabilities()
+            // Lanzado y sin plazo de paso: un directo sin ruta puede bloquear 30 s, y con los 8 s
+            // que tenía el paso se cortaba antes de llegar al buzón, así que a ese contacto no le
+            // salía nunca y a los de detrás tampoco (E-13).
+            override fun announceCapabilities() {
+                scope.launch { runSuspendCatching { caps.announceCapabilities() } }
+            }
         },
         onCycle = { wanCycleHook?.invoke() == true },
     )
@@ -1226,7 +1235,6 @@ class ChatService @Inject constructor(
         const val RENDEZVOUS_BUDGET_MS = Budgets.RENDEZVOUS_BUDGET_MS
         const val RETRY_BUDGET_MS = Budgets.RETRY_BUDGET_MS
         const val CYCLE_BUDGET_MS = Budgets.CYCLE_BUDGET_MS
-        const val CAPABILITIES_BUDGET_MS = Budgets.CAPABILITIES_BUDGET_MS
         const val POLL_START_BUDGET_MS = Budgets.POLL_START_BUDGET_MS
         const val POLL_CONNECT_BUDGET_MS = Budgets.POLL_CONNECT_BUDGET_MS
         const val POLL_MAILBOX_BUDGET_MS = Budgets.POLL_MAILBOX_BUDGET_MS

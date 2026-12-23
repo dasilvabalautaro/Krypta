@@ -44,7 +44,4 @@ object Budgets {
 
     /** El plazo para el puente de un paso de [budgetMs]. */
     fun bridgeTimeout(budgetMs: Long): Long = budgetMs - BRIDGE_MARGIN_MS
-
-    /** Plazo del paso de anuncio de capacidades del ciclo WAN. */
-    const val CAPABILITIES_BUDGET_MS = 8_000L
 }

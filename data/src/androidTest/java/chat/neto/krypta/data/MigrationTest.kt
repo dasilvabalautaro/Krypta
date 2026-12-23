@@ -240,6 +240,32 @@ class MigrationTest {
         }
     }
 
+    /**
+     * v10→v11 añade la confirmación del anuncio. Lo que hay que ver es que un contacto al que «ya
+     * se le anunció» queda **sin confirmar**: es lo que descongela a las parejas de antes (E-13).
+     */
+    @Test
+    fun migracion10a11DejaElAnuncioSinConfirmar() {
+        helper.createDatabase(DB, 10).use { db ->
+            db.execSQL(
+                "INSERT INTO contacts (id, displayName, peerId, publicKey, verified, blocked, peerProtocol, announcedProtocol) " +
+                    "VALUES ('12D3KooWX', 'Ana', '12D3KooWX', X'00', 1, 0, 3, 4)",
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(DB, 11, true, MIGRATION_10_11)
+
+        db.query(
+            "SELECT displayName, verified, peerProtocol, announcedProtocol, confirmedProtocol, announcedAt, " +
+                "announceAttempts FROM contacts",
+        ).use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("Ana", c.getString(0))
+            assertEquals(listOf(1, 3, 4), (1..3).map { c.getInt(it) })
+            assertEquals("nadie lo ha confirmado y toca ya", listOf(0, 0, 0), (4..6).map { c.getInt(it) })
+        }
+    }
+
     private companion object {
         const val DB = "krypta-migration-test.db"
     }

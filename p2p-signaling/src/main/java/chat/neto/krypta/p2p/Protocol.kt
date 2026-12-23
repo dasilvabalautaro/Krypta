@@ -40,6 +40,16 @@ object Protocol {
     /** Tope del reengache de sesiones desincronizadas: uno por contacto cada 5 min. */
     internal const val REHOOK_MIN_INTERVAL_MS = 5 * 60 * 1000L
 
+    /** Primera espera antes de repetir un anuncio que el contacto no ha confirmado; se va doblando. */
+    internal const val ANNOUNCE_FIRST_WAIT_MS = 60 * 60 * 1000L
+
+    /**
+     * Espera máxima entre anuncios sin confirmar. Es también lo que tarda como mucho en deshacerse
+     * una negociación que alguien suprimió, contado desde que deja de suprimirla (P9). Un sobre al
+     * día es poco para el buzón de quien no va a contestar nunca (un cliente antiguo).
+     */
+    internal const val ANNOUNCE_MAX_WAIT_MS = 24 * 60 * 60 * 1000L
+
     /**
      * ¿Se **envía** ya con ratchet? **Sí, desde el 10 sep 2026.**
      *

@@ -1357,6 +1357,21 @@ el build nuevo salvo en el paso 6.
 6. - [ ] **Con la 1.8 de Play en un lado.** Repetir el paso 1. Al colgar desde el build nuevo, la 1.8 debe
      acabar la llamada igual (ahora el stream se corta con *reset*).
 
+## 24. El anuncio de versión se repite hasta confirmarse (E-13) — **PENDIENTE**
+
+Arreglado el 23 dic 2026 y cubierto por tests; detalle en
+[AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md) §4. Hacen falta dos móviles. Se mira en
+Ajustes → Diagnóstico.
+
+1. - [ ] **Actualizar uno solo.** A pasa al build nuevo y B sigue en la 1.8 de Play. Tras el primer ciclo,
+     A muestra «↔ protocolo v4 anunciado a N contacto(s)». Se escriben en los dos sentidos: todo llega.
+     Pasadas unas horas, A **no** ha vuelto a anunciarse a B (el mensaje de B ya lo confirmó).
+2. - [ ] **Los dos con el build nuevo**, sin escribirse. En uno de los dos aparece «↔ anuncio de …
+     confirmado», y después ninguno vuelve a anunciarse.
+3. - [ ] **Borrar y volver a añadir.** B borra a A y lo añade otra vez. En unos minutos el diálogo de
+     verificación de B vuelve a decir que la conversación va por el ratchet, y los mensajes llegan en los
+     dos sentidos.
+
 ## 10. DCUtR directo en celular (gate de NAT) — **BLOQUEADO por hardware**
 Requiere **2 SIMs de operadoras distintas** (CGNAT real). Medir si la conexión sube a
 directa (DCUtR) o se queda en relay.

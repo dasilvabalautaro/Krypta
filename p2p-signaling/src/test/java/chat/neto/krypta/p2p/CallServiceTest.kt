@@ -197,8 +197,26 @@ class CallServiceTest {
         override suspend fun setBlocked(id: String, blocked: Boolean) {
             store[id]?.let { store[id] = it.copy(blocked = blocked) }
         }
-        override suspend fun markAnnounced(id: String, protocol: Int) {
-            store[id]?.let { store[id] = it.copy(announcedProtocol = maxOf(it.announcedProtocol, protocol)) }
+        override suspend fun markAnnounced(id: String, protocol: Int, at: Long) {
+            store[id]?.let {
+                store[id] = it.copy(
+                    announcedProtocol = maxOf(it.announcedProtocol, protocol), announcedAt = at,
+                    announceAttempts = if (it.announcedProtocol < protocol) 1 else it.announceAttempts + 1,
+                )
+            }
+        }
+        override suspend fun reportConfirmed(id: String, protocol: Int, at: Long) {
+            store[id]?.let {
+                store[id] =
+                    if (protocol < it.confirmedProtocol) it.copy(confirmedProtocol = protocol, announceAttempts = 1, announcedAt = at)
+                    else it.copy(confirmedProtocol = protocol)
+            }
+        }
+        override suspend fun raiseConfirmed(id: String, protocol: Int) {
+            store[id]?.let { store[id] = it.copy(confirmedProtocol = maxOf(it.confirmedProtocol, protocol)) }
+        }
+        override suspend fun forgetConfirmations() {
+            store.replaceAll { _, c -> c.copy(confirmedProtocol = 0, announcedAt = 0, announceAttempts = 0) }
         }
     }
 

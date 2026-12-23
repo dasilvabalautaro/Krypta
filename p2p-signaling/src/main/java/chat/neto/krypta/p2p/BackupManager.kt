@@ -40,6 +40,10 @@ class BackupManager @Inject constructor(
      */
     override suspend fun import(passphrase: CharArray, blob: ByteArray): BackupClient.ImportResult {
         val data = IdentityBackup.decode(passphrase, blob)
+        // Lo que cada contacto sabía de nosotros era de la identidad que se va a sustituir, así que
+        // a todos hay que anunciarse otra vez (E-13). Antes de cambiarla: si el proceso muriera en
+        // medio, sobraría un anuncio en vez de faltar.
+        contacts.forgetConfirmations()
         val peerId = node.importIdentityBytes(data.identity)
         for (c in data.contacts) {
             val secret = runCatching { node.sharedSecretFor(data.identity, c.peerId) }.getOrNull()

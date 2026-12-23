@@ -95,7 +95,7 @@ el tipo y el segundo, un salto de línea.
 | `K` trozo de archivo | `K\n<fileId>\n<índice>\n<bytes>` | 48 KiB |
 | `C` llamada | `C\n<tipo>\n<callId>\n<ts>[\n<mitad de clave en hex>]` | §8. Una mitad que no sea de exactamente 32 bytes invalida la señal (`Unsupported`) |
 | `Y` cita | `Y\n<replyToId>\n<sobre interior>` | Envoltorio; no anida |
-| `V` capacidad | `V\n<versión>[\n<versión que tengo apuntada de ti>]` | §7. La segunda línea existe desde el 14 sep 2026 |
+| `V` capacidad | `V\n<versión>[\n<versión que tengo apuntada de ti>[\n1]]` | §7. La segunda línea existe desde el 14 sep 2026; la tercera, que pide confirmación, desde el 23 dic 2026. Un cliente anterior lee solo las que conoce |
 | `D` descriptor | `D\n<tamaño>\n<mime>\n<ruta>\n<nombre>` | **Local**: nunca se envía. Uno recibido se descarta (y se confirma) |
 
 Hasta el 21 sep 2026 el cliente **incumplía** la regla del `D`: reintentar un archivo fallido
@@ -428,7 +428,11 @@ devuelven todo al camino v1.
 - `peerProtocol`: la versión que el contacto ha demostrado o anunciado. **Nunca baja**; solo vuelve
   a 0 si se borra el contacto. El SQL lo impone en una sola sentencia (`ContactDao.UPSERT_SQL`,
   `RAISE_PEER_PROTOCOL_SQL`, desde el 14 sep 2026, H-2/H-3).
-- `announcedProtocol`: la versión que ya le hemos anunciado.
+- `announcedProtocol`: la versión que ya le hemos anunciado, o sea, que **salió**. Tampoco baja.
+- `confirmedProtocol` (base v11, 23 dic 2026, E-13): la versión nuestra que el contacto ha
+  **demostrado conocer**. Es la única de las tres que puede bajar: si dice que ya no la tiene, se le
+  vuelve a anunciar. Al importar un `.krbk` se pone a 0 para todos, porque la identidad es otra.
+- `announcedAt` y `announceAttempts`: cuándo salió el último anuncio y cuántas veces va.
 
 ### 7.3 Enviar
 
@@ -444,9 +448,22 @@ anuncio `V` de §7.6, que va por v1 a propósito.
 
 ### 7.4 Anunciar
 
-En cada ciclo WAN, a cada contacto no bloqueado con `announcedProtocol < PROTOCOL_VERSION`:
-`sellar(C, "V\n4\n" ‖ C.peerProtocol)`. Solo si sale (directo o buzón) se marca
-`announcedProtocol = 4`.
+En cada ciclo WAN, a cada contacto `C` no bloqueado:
+
+```
+si C.confirmedProtocol ≥ 4: nada
+si C.announcedProtocol ≥ 4 ∧ 0 ≤ ahora − C.announcedAt < espera(C.announceAttempts): nada
+enviar sellar(C, "V\n4\n" ‖ C.peerProtocol ‖ "\n1")
+si salió (directo o buzón): announcedProtocol = 4; announcedAt = ahora; announceAttempts += 1
+
+espera(0) = 0;  espera(n) = mín(1 h · 2^(n−1), 24 h)
+```
+
+El anuncio se repite **hasta que el contacto lo confirma**. Lo confirma de dos maneras: un `V` suyo
+cuya segunda línea sea ≥ 4 (§7.6), o un sobre v2 suyo que abra y demuestre que nos tiene en esa
+versión (§7.5). Hasta el 23 dic 2026 salía una sola vez por versión, y si se perdía, la pareja se
+quedaba en la versión vieja para siempre (E-13). Con un cliente que nunca contesta se repite una vez al
+día. La pasada no tiene plazo de paso: un directo sin ruta bloquea hasta 30 s antes de ir al buzón.
 
 ### 7.5 Recibir y elegir versión
 
@@ -456,22 +473,30 @@ alRecibir(C, wire):
     si parece v2: intentar RatchetSessions.receive; si falla → intentar v1 (marcando "parecía v2")
     si no: intentar v1
     si nada abre: descartar con línea de diagnóstico; si "parecía v2" → reengache (§7.6)
-    si abrió por v2: C.peerProtocol ← máx(C.peerProtocol, bits v4 ? 4 : relleno ? 3 : 2)  -- lo demostrado
+    si abrió por v2, con d = bits v4 ? 4 : relleno ? 3 : 2:
+        C.peerProtocol      ← máx(C.peerProtocol, d)          -- lo que demuestra que habla
+        C.confirmedProtocol ← máx(C.confirmedProtocol, d)     -- y que sabe que hablamos
 ```
 
 La cabecera de un sobre v2 que abre está autenticada (es el AAD), así que lo que demuestra no se
-puede fingir sin `S`.
+puede fingir sin `S`. Y como cada forma solo se le escribe a quien consta que la entiende (§7.1),
+demuestra también lo que el contacto sabe de nosotros.
 
 ### 7.6 Anuncio `V` recibido, y reengache
 
 ```
-alRecibirV(C, versión, apuntada):
+alRecibirV(C, versión, apuntada, pide):
     si versión > C.peerProtocol: C.peerProtocol ← versión
     si versión < C.peerProtocol: ignorar (la versión no baja)
+    si apuntada ≠ null:
+        si apuntada < C.confirmedProtocol: announceAttempts = 1; announcedAt = ahora   -- nos perdió
+        C.confirmedProtocol ← mín(apuntada, 4)                -- suba o baje
     si apuntada ≠ null ∧ apuntada < 4 ∧ C.announcedProtocol ≥ 4:
         lanzar V("4", C.peerProtocol) por v1                  -- lo perdió: repetírselo
     si no, si C.peerProtocol cruzó de < 2 a ≥ 2 ∧ usaRatchet(C):
         lanzar V("4", C.peerProtocol) por sellar              -- que adopte nuestro linaje
+    si no, si pide:                                           -- confirmárselo
+        lanzar V("4", C.peerProtocol) por (apuntada < 4 ? v1 : sellar)
 
 reengache(C):          -- un sobre que parecía v2 no abrió por ninguna vía
     si usaRatchet(C):              lanzar V por sellar (lleva nuestro linaje)
@@ -479,7 +504,8 @@ reengache(C):          -- un sobre que parecía v2 no abrió por ninguna vía
 ```
 
 Todo lo «lanzado» sale fuera del camino de recepción, que es síncrono con la confirmación del
-buzón, y como mucho **una vez por contacto cada 5 minutos**. Un `V` por v1 no lleva contenido del
+buzón, y como mucho **una vez por contacto cada 5 minutos**. Nada de lo lanzado lleva la tercera
+línea: **una respuesta nunca pide respuesta**, así que dos clientes no se contestan sin fin. Un `V` por v1 no lleva contenido del
 usuario, pero sí delata por su tamaño que es un anuncio.
 
 ---
@@ -602,7 +628,7 @@ este protocolo tiene todavía análisis formal ni revisión externa** (ver
 | **P6** | Recuperación tras un compromiso frente a un atacante **activo** | A4, A5 activos | **No se cumple** | W-3, W-4 (`RatchetTest`: «un linaje forjado secuestra la sesión») |
 | **P7** | Un sobre genuino **del ratchet** se entrega como mucho una vez, también después de borrar y volver a añadir al contacto: en las épocas ≥ 1 porque su clave se gasta, y en la época 0 porque su huella no se borra. Excepciones, en W-2 | A1 | Probada | `RatchetSessionsTest` (60 semillas con borrados por medio), `RatchetSeenPruneSqlTest`, `RoomRatchetStoreForgetTest`, `ChatServiceTest` |
 | **P8** | Una conversación nunca queda rota del todo porque un extremo pierda el estado, borre y vuelva a añadir el contacto o importe un `.krbk` | — | Probada, **condicionada** a W-6 | `RatchetPropertyTest` (también con relojes atrasados, linajes forjados y relevo: 80 semillas), `ChatServiceTest` (re-añadir, `.krbk`, relevo). Con contactos v3, condicionada a W-6 |
-| **P9** | La red no puede degradar a v1 una pareja **cuya versión ya está aprendida**, y una copia vieja del contacto tampoco. **La primera negociación es oportunista**: un nodo que suprima los anuncios `V` iniciales (en v1 se distinguen por el tamaño) mantiene a la pareja en v1 mientras no llegue nada v2 | A1, A2 (y A4 por el camino del anuncio) | Probada desde el 14 sep 2026, con ese alcance | `ContactUpsertSqlTest`, `ChatServiceTest` |
+| **P9** | La red no puede degradar a v1 una pareja **cuya versión ya está aprendida**, y una copia vieja del contacto tampoco. **La primera negociación es oportunista**: un nodo que suprima los anuncios `V` (en v1 se distinguen por el tamaño) mantiene a la pareja en v1 mientras los siga suprimiendo. Cuando deja de hacerlo, o la pareja conecta directamente, se deshace con el siguiente anuncio: como mucho 24 h de espera, más lo que tarde en llegar. Hasta el versionCode 10 incluido el anuncio no se repetía y podía durar para siempre (E-13) | A1, A2 (y A4 por el camino del anuncio) | Probada desde el 14 sep 2026, con ese alcance; la repetición, desde el 23 dic 2026 | `ContactUpsertSqlTest`, `ChatServiceTest` |
 | **P10** | El avance del ratchet y la persistencia del mensaje se confirman juntos | — | Probada | `RatchetSessionsTest`, `ChatServiceTest` |
 | **P11** | Con v3, los mensajes de control y los textos cortos miden lo mismo: lo que cae en el mismo tramo es indistinguible por tamaño, lo que cae en tramos distintos no | A1 | Probada | `PaddingTest`, `RatchetPaddingTest` |
 | **P12** | La clave de una llamada no se deriva solo de la identidad (con quien negocia). Su secreto hacia adelante es el de la señalización que lleva las dos mitades: si esos sobres van por v1 o en la época 0, quien obtenga `S` y los tenga grabados reconstruye la llamada | A4 sin la señalización | Probada | `CallServiceTest` |

@@ -46,7 +46,13 @@ class RoomContactRepository @Inject constructor(
 
     override suspend fun setBlocked(id: String, blocked: Boolean) = dao.setBlocked(id, blocked)
 
-    override suspend fun markAnnounced(id: String, protocol: Int) = dao.markAnnounced(id, protocol)
+    override suspend fun markAnnounced(id: String, protocol: Int, at: Long) = dao.markAnnounced(id, protocol, at)
+
+    override suspend fun reportConfirmed(id: String, protocol: Int, at: Long) = dao.reportConfirmed(id, protocol, at)
+
+    override suspend fun raiseConfirmed(id: String, protocol: Int) = dao.raiseConfirmed(id, protocol)
+
+    override suspend fun forgetConfirmations() = dao.forgetConfirmations()
 
     override suspend fun findById(id: String): Contact? = dao.findById(id)?.let(::toDomain)
 
@@ -67,5 +73,8 @@ class RoomContactRepository @Inject constructor(
         blocked = e.blocked,
         peerProtocol = e.peerProtocol,
         announcedProtocol = e.announcedProtocol,
+        confirmedProtocol = e.confirmedProtocol,
+        announcedAt = e.announcedAt,
+        announceAttempts = e.announceAttempts,
     )
 }

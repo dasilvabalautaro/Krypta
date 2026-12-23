@@ -82,7 +82,7 @@ Tres ideas sostienen el diseño:
 |---|---|---|
 | `:app` | Kotlin / Compose | Interfaz, servicio en primer plano, avisos, motores de audio y vídeo (MediaCodec), adjuntos cifrados |
 | `:p2p-signaling` | Kotlin | Lógica de mensajería: `ChatService`, doble ratchet, buzón ciego, rendezvous, llamadas, copia `.krbk` |
-| `:data` | Kotlin | Base de datos Room cifrada con SQLCipher (esquema v10, migraciones probadas) |
+| `:data` | Kotlin | Base de datos Room cifrada con SQLCipher (esquema v11, migraciones probadas) |
 | `:core` | Kotlin | Dominio puro: modelos e interfaces, sin Android |
 | `:native-bridge` | Go → AAR | go-libp2p compilado con gomobile y envuelto para Kotlin |
 | `infra/node` | Go | El nodo de infraestructura |

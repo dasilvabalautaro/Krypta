@@ -30,13 +30,15 @@ class ContactUpsertSqlTest {
     @Before
     fun abrir() {
         db = DriverManager.getConnection("jdbc:sqlite::memory:")
-        // El `createSql` de `contacts` en data/schemas/…/9.json, tal cual.
+        // El `createSql` de `contacts` en data/schemas/…/11.json, tal cual.
         db.createStatement().use { st ->
             st.executeUpdate(
                 "CREATE TABLE IF NOT EXISTS `contacts` (`id` TEXT NOT NULL, `displayName` TEXT NOT NULL, " +
                     "`peerId` TEXT NOT NULL, `publicKey` BLOB NOT NULL, `verified` INTEGER NOT NULL, " +
                     "`blocked` INTEGER NOT NULL, `peerProtocol` INTEGER NOT NULL DEFAULT 0, " +
-                    "`announcedProtocol` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+                    "`announcedProtocol` INTEGER NOT NULL DEFAULT 0, `confirmedProtocol` INTEGER NOT NULL DEFAULT 0, " +
+                    "`announcedAt` INTEGER NOT NULL DEFAULT 0, `announceAttempts` INTEGER NOT NULL DEFAULT 0, " +
+                    "PRIMARY KEY(`id`))",
             )
             st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_contacts_peerId` ON `contacts` (`peerId`)")
         }
@@ -162,7 +164,7 @@ class ContactUpsertSqlTest {
 
         ejecutar(ContactDao.SET_VERIFIED_SQL, mapOf("id" to id, "verified" to 1))
         ejecutar(ContactDao.SET_BLOCKED_SQL, mapOf("id" to id, "blocked" to 1))
-        ejecutar(ContactDao.MARK_ANNOUNCED_SQL, mapOf("id" to id, "protocol" to 4))
+        ejecutar(ContactDao.MARK_ANNOUNCED_SQL, mapOf("id" to id, "protocol" to 4, "at" to 9L))
 
         val f = fila()
         assertEquals(1, f.verified)
@@ -177,7 +179,7 @@ class ContactUpsertSqlTest {
     @Test
     fun `apuntar un anuncio menor no baja el apuntado`() {
         guardar(peerProtocol = 0, announced = 4)
-        ejecutar(ContactDao.MARK_ANNOUNCED_SQL, mapOf("id" to id, "protocol" to 2))
+        ejecutar(ContactDao.MARK_ANNOUNCED_SQL, mapOf("id" to id, "protocol" to 2, "at" to 9L))
         assertEquals(4, fila().announced)
     }
 
@@ -186,7 +188,78 @@ class ContactUpsertSqlTest {
     fun `las escrituras de un campo no crean contactos`() {
         ejecutar(ContactDao.SET_VERIFIED_SQL, mapOf("id" to "12D3KooWNadie", "verified" to 1))
         ejecutar(ContactDao.SET_BLOCKED_SQL, mapOf("id" to "12D3KooWNadie", "blocked" to 1))
-        ejecutar(ContactDao.MARK_ANNOUNCED_SQL, mapOf("id" to "12D3KooWNadie", "protocol" to 4))
+        ejecutar(ContactDao.MARK_ANNOUNCED_SQL, mapOf("id" to "12D3KooWNadie", "protocol" to 4, "at" to 9L))
         assertEquals(0, filas())
+    }
+
+    // --- El anuncio se repite hasta que se confirma (E-13 de docs/AUDITORIA-2026-12-18.md) ---
+
+    private data class Anuncio(val announced: Int, val confirmed: Int, val at: Long, val attempts: Int)
+
+    private fun anuncio(contactId: String = id): Anuncio =
+        db.prepareStatement(
+            "SELECT announcedProtocol, confirmedProtocol, announcedAt, announceAttempts FROM contacts WHERE id = ?",
+        ).use { st ->
+            st.setString(1, contactId)
+            st.executeQuery().use { rs -> rs.next(); Anuncio(rs.getInt(1), rs.getInt(2), rs.getLong(3), rs.getInt(4)) }
+        }
+
+    private fun anunciar(protocol: Int, at: Long) =
+        ejecutar(ContactDao.MARK_ANNOUNCED_SQL, mapOf("id" to id, "protocol" to protocol, "at" to at))
+
+    private fun dice(protocol: Int, at: Long) =
+        ejecutar(ContactDao.REPORT_CONFIRMED_SQL, mapOf("id" to id, "protocol" to protocol, "at" to at))
+
+    /** Una copia vieja no baja lo anunciado ni toca la cuenta: ni la confirma ni la reinicia. */
+    @Test
+    fun `guardar una copia vieja no deshace nada del anuncio`() {
+        guardar(peerProtocol = 0)
+        anunciar(4, at = 100)
+        dice(4, at = 200)
+        val antes = anuncio()
+
+        guardar(peerProtocol = 0, nombre = "Bob renombrado", announced = 0)
+
+        assertEquals(Anuncio(announced = 4, confirmed = 4, at = 100, attempts = 1), antes)
+        assertEquals(antes, anuncio())
+        assertEquals("Bob renombrado", fila().nombre)
+    }
+
+    @Test
+    fun `los intentos se cuentan por version`() {
+        guardar(peerProtocol = 0)
+        anunciar(3, at = 1); anunciar(3, at = 2); anunciar(3, at = 3)
+        assertEquals(Anuncio(3, 0, 3, 3), anuncio())
+        anunciar(4, at = 4)
+        assertEquals("una versión nueva empieza de cero", Anuncio(4, 0, 4, 1), anuncio())
+    }
+
+    /** Lo que el contacto dice saber sube y baja; al bajar, la espera empieza desde ese momento. */
+    @Test
+    fun `lo que dice el contacto puede bajar y entonces la espera empieza de nuevo`() {
+        guardar(peerProtocol = 0)
+        repeat(5) { anunciar(4, at = it.toLong()) }
+        dice(4, at = 50)
+        assertEquals("confirmar no toca la espera", Anuncio(4, 4, 4, 5), anuncio())
+        dice(0, at = 60)
+        assertEquals(Anuncio(4, 0, 60, 1), anuncio())
+        dice(0, at = 70)
+        assertEquals("repetir que no lo sabe no la alarga", Anuncio(4, 0, 60, 1), anuncio())
+    }
+
+    @Test
+    fun `lo demostrado solo sube y olvidar lo confirmado alcanza a todos`() {
+        guardar(peerProtocol = 3, verified = true)
+        guardar(peerProtocol = 4, contactId = "12D3KooWOtro")
+        anunciar(4, at = 10)
+        for (v in listOf(4, 2)) ejecutar(ContactDao.RAISE_CONFIRMED_SQL, mapOf("id" to id, "protocol" to v))
+        assertEquals(4, anuncio().confirmed)
+
+        ejecutar(ContactDao.RAISE_CONFIRMED_SQL, mapOf("id" to "12D3KooWOtro", "protocol" to 4))
+        ejecutar(ContactDao.FORGET_CONFIRMATIONS_SQL, emptyMap())
+        assertEquals(Anuncio(4, 0, 0, 0), anuncio())
+        assertEquals(0, anuncio("12D3KooWOtro").confirmed)
+        assertEquals("lo que ellos hablan no cambia", 3, fila().peerProtocol)
+        assertEquals(1, fila().verified)
     }
 }

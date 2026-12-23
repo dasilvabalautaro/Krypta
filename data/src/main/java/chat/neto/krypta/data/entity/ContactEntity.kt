@@ -27,8 +27,12 @@ data class ContactEntity(
     val blocked: Boolean = false,
     /** Versión de protocolo anunciada por el contacto (0 = desconocida). */
     @ColumnInfo(defaultValue = "0") val peerProtocol: Int = 0,
-    /** Versión que ya le anunciamos (0 = nunca), para no repetir el anuncio cada arranque. */
+    /** Versión que ya le anunciamos (0 = nunca): que salió, no que le llegara. */
     @ColumnInfo(defaultValue = "0") val announcedProtocol: Int = 0,
+    /** Versión nuestra que ha demostrado conocer (base v11, E-13). Ver `Contact`. */
+    @ColumnInfo(defaultValue = "0") val confirmedProtocol: Int = 0,
+    @ColumnInfo(defaultValue = "0") val announcedAt: Long = 0,
+    @ColumnInfo(defaultValue = "0") val announceAttempts: Int = 0,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -40,7 +44,10 @@ data class ContactEntity(
             verified == other.verified &&
             blocked == other.blocked &&
             peerProtocol == other.peerProtocol &&
-            announcedProtocol == other.announcedProtocol
+            announcedProtocol == other.announcedProtocol &&
+            confirmedProtocol == other.confirmedProtocol &&
+            announcedAt == other.announcedAt &&
+            announceAttempts == other.announceAttempts
     }
 
     override fun hashCode(): Int {
@@ -52,6 +59,9 @@ data class ContactEntity(
         result = 31 * result + blocked.hashCode()
         result = 31 * result + peerProtocol
         result = 31 * result + announcedProtocol
+        result = 31 * result + confirmedProtocol
+        result = 31 * result + announcedAt.hashCode()
+        result = 31 * result + announceAttempts
         return result
     }
 }

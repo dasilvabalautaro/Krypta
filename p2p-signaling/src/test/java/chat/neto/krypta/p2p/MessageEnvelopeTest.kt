@@ -168,6 +168,21 @@ class MessageEnvelopeTest {
         assertNull(MessageEnvelope.decode("V\nhola".toByteArray()))
     }
 
+    /** E-13: la tercera línea pide confirmación, y un cliente hasta la 1.8 lee las dos primeras igual. */
+    @Test
+    fun `el anuncio puede pedir confirmacion sin romper a un cliente anterior`() {
+        val bytes = MessageEnvelope.encodeHello(4, knows = 3, asks = true)
+        assertEquals(MessageEnvelope.Decoded.Hello(4, knows = 3, asks = true), MessageEnvelope.decode(bytes))
+        assertEquals(
+            MessageEnvelope.Decoded.Hello(4, knows = 3, asks = false),
+            MessageEnvelope.decode(MessageEnvelope.encodeHello(4, knows = 3)),
+        )
+        // Lo que hacía el cliente anterior con esos bytes.
+        val lines = String(bytes, 2, bytes.size - 2, Charsets.UTF_8).split('\n')
+        assertEquals(4, lines[0].trim().toIntOrNull())
+        assertEquals(3, lines.getOrNull(1)?.trim()?.toIntOrNull())
+    }
+
     /**
      * H-1 de `docs/REVISION-protocolo-2026-09-14.md`: el anuncio lleva además **lo que tengo
      * apuntado del otro**, para que quien lo haya perdido pueda pedir que se le repita. Tiene que

@@ -736,7 +736,9 @@ burbuja, comprobado en `onReceived`). Así que:
    que actualice el contacto más rezagado.
 3. **La recepción acepta las dos** durante todo el periodo de transición (y el historial v1 para
    siempre).
-4. Si el anuncio se pierde, no se pierde nada: se sigue en v1 hasta el siguiente anuncio.
+4. Si el anuncio se pierde, no se pierde nada: se sigue en v1 hasta el siguiente anuncio. **Esto no fue
+   verdad hasta el 23 dic 2026**: salía una vez por versión, así que no había siguiente (E-13). Ahora se
+   repite hasta que el contacto lo confirma (especificación §7.4).
 
 Nada de esto toca el nodo: el ratchet va **dentro** del blob opaco. Es la primera pieza grande de
 este proyecto que no necesita desplegar infraestructura.

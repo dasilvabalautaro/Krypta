@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -109,6 +110,8 @@ class ChatServiceTest {
         /** Etiquetas con las que se depositó (vacía = camino antiguo por PeerID). */
         val depositLabels = mutableListOf<String>()
         override suspend fun sendOffline(contact: Contact, ciphertext: ByteArray, label: String) {
+            // El de verdad entra con `withContext(Dispatchers.IO)`, que no empieza si ya está cancelado.
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             if (flakyAttempts > 0) { flakyAttempts--; error("buzón lleno") }
             if (failOnMailbox) error("connect buzón: sin ruta al nodo")
             mailboxDeposits.add(contact.peerId to ciphertext)
@@ -230,10 +233,17 @@ class ChatServiceTest {
         /** Simula que la base no se deja leer. */
         var failOnObserve = false
         override fun observeAll() = if (failOnObserve) error("Room: no se pudo leer") else flowOf(store.values.toList())
-        // El contrato de `ContactRepository.upsert` (y del SQL de Room): peerProtocol nunca baja.
+        // El contrato de `ContactRepository.upsert` (y del SQL de Room): las versiones no bajan y la
+        // cuenta del anuncio no se escribe desde aquí.
         override suspend fun upsert(contact: Contact) {
-            val previa = store[contact.id]?.peerProtocol ?: 0
-            store[contact.id] = contact.copy(peerProtocol = maxOf(previa, contact.peerProtocol))
+            val previa = store[contact.id]
+            store[contact.id] = contact.copy(
+                peerProtocol = maxOf(previa?.peerProtocol ?: 0, contact.peerProtocol),
+                announcedProtocol = maxOf(previa?.announcedProtocol ?: 0, contact.announcedProtocol),
+                confirmedProtocol = previa?.confirmedProtocol ?: 0,
+                announcedAt = previa?.announcedAt ?: 0,
+                announceAttempts = previa?.announceAttempts ?: 0,
+            )
         }
         override suspend fun findById(id: String) = store[id]
         override suspend fun findByPeerId(peerId: String) = store.values.find { it.peerId == peerId }
@@ -244,8 +254,26 @@ class ChatServiceTest {
         override suspend fun setBlocked(id: String, blocked: Boolean) {
             store[id]?.let { store[id] = it.copy(blocked = blocked) }
         }
-        override suspend fun markAnnounced(id: String, protocol: Int) {
-            store[id]?.let { store[id] = it.copy(announcedProtocol = maxOf(it.announcedProtocol, protocol)) }
+        override suspend fun markAnnounced(id: String, protocol: Int, at: Long) {
+            store[id]?.let {
+                store[id] = it.copy(
+                    announcedProtocol = maxOf(it.announcedProtocol, protocol), announcedAt = at,
+                    announceAttempts = if (it.announcedProtocol < protocol) 1 else it.announceAttempts + 1,
+                )
+            }
+        }
+        override suspend fun reportConfirmed(id: String, protocol: Int, at: Long) {
+            store[id]?.let {
+                store[id] =
+                    if (protocol < it.confirmedProtocol) it.copy(confirmedProtocol = protocol, announceAttempts = 1, announcedAt = at)
+                    else it.copy(confirmedProtocol = protocol)
+            }
+        }
+        override suspend fun raiseConfirmed(id: String, protocol: Int) {
+            store[id]?.let { store[id] = it.copy(confirmedProtocol = maxOf(it.confirmedProtocol, protocol)) }
+        }
+        override suspend fun forgetConfirmations() {
+            store.replaceAll { _, c -> c.copy(confirmedProtocol = 0, announcedAt = 0, announceAttempts = 0) }
         }
     }
 
@@ -2026,7 +2054,7 @@ class ChatServiceTest {
     }
 
     @Test
-    fun `la capacidad se anuncia una sola vez por contacto`() = runTest {
+    fun `la capacidad no se anuncia en cada ciclo`() = runTest {
         val signaling = FakeSignaling()
         val contacts = FakeContacts(listOf(contact))
         val chat = ChatService(signaling, cipher, FakeMessages(), contacts, FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
@@ -3168,6 +3196,229 @@ class ChatServiceTest {
         chat.setVerified(copiaVieja, true)
 
         assertEquals(ChatService.PROTOCOL_VERSION, contacts.findById(contact.id)!!.announcedProtocol)
+    }
+
+
+    // --- El anuncio se repite hasta que el contacto lo confirma (E-13, 23 dic 2026) ----------
+
+    private val hora = 60 * 60 * 1000L
+
+    /** Una pareja que se acaba de añadir: ninguno sabe nada del otro, y el reloj es el del test. */
+    private inner class ParejaNueva {
+        val p = Pareja()
+        var ahora = System.currentTimeMillis()
+
+        init {
+            p.contactosAna.store[p.bobDeAna.id] = p.bobDeAna.copy(peerProtocol = 0, announcedProtocol = 0)
+            p.contactosBob.store[p.anaDeBob.id] = p.anaDeBob.copy(peerProtocol = 0, announcedProtocol = 0)
+            p.storeAna.sessions.clear()
+            p.storeBob.sessions.clear()
+            p.ana.clock = { ahora }
+            p.bob.clock = { ahora }
+        }
+
+        suspend fun ciclo() { p.ana.announceCapabilities(); p.bob.announceCapabilities() }
+        suspend fun entregar() = bombear(p.anaHaciaBob, p.bobHaciaAna)
+        /** Lo que haría un nodo que tira los sobres con el tamaño de un anuncio. */
+        fun tirar() { p.anaHaciaBob.saltarLoEnviado(); p.bobHaciaAna.saltarLoEnviado() }
+        fun versiones() = p.contactosAna.store.values.single().peerProtocol to p.contactosBob.store.values.single().peerProtocol
+        fun confirmadas() =
+            p.contactosAna.store.values.single().confirmedProtocol to p.contactosBob.store.values.single().confirmedProtocol
+        fun enviados() = p.sigAna.sentAll.size + p.sigBob.sentAll.size
+    }
+
+    private val alDia = ChatService.PROTOCOL_VERSION to ChatService.PROTOCOL_VERSION
+
+    /**
+     * El fallo de E-13: los dos primeros anuncios se pierden. Antes ninguno volvía a anunciarse y la
+     * pareja se quedaba en la clave estática para siempre, aunque después hablara directamente.
+     */
+    @Test
+    fun `un anuncio perdido no congela a la pareja en la clave estatica`() = runTest {
+        conRatchet {
+            val n = ParejaNueva()
+            kotlinx.coroutines.runBlocking {
+                n.ciclo(); n.tirar()
+                n.p.ana.send(n.p.bobVistoPorAna(), "por v1".toByteArray()); n.entregar()
+                assertEquals("mientras no llegue ninguno, siguen en v1", 0 to 0, n.versiones())
+
+                n.ahora += 2 * hora
+                n.ciclo(); n.entregar()
+                assertEquals("con uno que llegue basta · ${n.p.logs()}", alDia, n.versiones())
+                assertEquals(alDia, n.confirmadas())
+
+                n.p.ana.send(n.p.bobVistoPorAna(), "por ratchet".toByteArray())
+                assertTrue(Ratchet.looksLikeRatchet(n.p.sigAna.sentCiphertext!!))
+                n.entregar()
+            }
+            assertTrue(n.p.logs(), "por ratchet" in n.p.textosDeBob())
+        }
+    }
+
+    /** La supresión dura lo que dura el ataque más, como mucho, la espera máxima (P9). */
+    @Test
+    fun `tras una semana de supresion se arregla en un dia`() = runTest {
+        conRatchet {
+            val n = ParejaNueva()
+            kotlinx.coroutines.runBlocking {
+                repeat(7 * 24) { n.ciclo(); n.tirar(); n.ahora += hora }
+                val intentos = n.p.sigAna.sentAll.size
+                assertTrue("en una semana, pocos: $intentos", intentos in 8..12)
+
+                var horas = 0
+                while (n.versiones() != alDia && horas < 100) { n.ahora += hora; horas++; n.ciclo(); n.entregar() }
+                assertTrue("tardó $horas h", horas <= 24)
+            }
+        }
+    }
+
+    /** Confirmados los dos, nadie vuelve a decir nada: la respuesta a un anuncio no pide respuesta. */
+    @Test
+    fun `una vez confirmado no se repite ni se contestan sin fin`() = runTest {
+        conRatchet {
+            val n = ParejaNueva()
+            kotlinx.coroutines.runBlocking {
+                n.ciclo(); n.entregar()
+                assertEquals(alDia, n.confirmadas())
+                val antes = n.enviados()
+                assertTrue("el arranque son unos pocos sobres: $antes", antes <= 6)
+                repeat(30) { n.ahora += 24 * hora; n.ciclo(); n.entregar() }
+                assertEquals("un mes sin nada nuevo que decir", antes, n.enviados())
+            }
+        }
+    }
+
+    /**
+     * Una actualización: los dos ya se conocían y ya se habían anunciado, pero nadie lo tiene por
+     * confirmado (la base v11 arranca en 0). Con un anuncio y su respuesta quedan los dos.
+     */
+    @Test
+    fun `una pareja que ya hablaba v4 se confirma con un anuncio y una respuesta`() = runTest {
+        conRatchet {
+            val p = Pareja()
+            kotlinx.coroutines.runBlocking {
+                p.ana.announceCapabilities()
+                bombear(p.anaHaciaBob, p.bobHaciaAna)
+                p.bob.announceCapabilities()
+                bombear(p.anaHaciaBob, p.bobHaciaAna)
+            }
+            assertEquals(ChatService.PROTOCOL_VERSION, p.contactosAna.store.values.single().confirmedProtocol)
+            assertEquals(ChatService.PROTOCOL_VERSION, p.contactosBob.store.values.single().confirmedProtocol)
+            assertEquals("uno de Ana · ${p.logs()}", 1, p.sigAna.sentAll.size)
+            assertEquals("y la respuesta de Bob, que ya no necesita anunciarse", 1, p.sigBob.sentAll.size)
+        }
+    }
+
+    /**
+     * Con los clientes de antes (hasta la 1.8), que no contestan a quien lo pide: basta con que
+     * escriban por un ratchet v4, porque solo lo hacen con quien les consta que lo entiende.
+     */
+    @Test
+    fun `un sobre de ratchet v4 confirma el anuncio`() = runTest {
+        conRatchet {
+            val p = Pareja()
+            kotlinx.coroutines.runBlocking {
+                assertEquals(0, p.contactosBob.store.values.single().confirmedProtocol)
+                p.conversar()
+                p.bobHaciaAna.saltarLoEnviado()
+                val antes = p.sigBob.sentAll.size
+                assertEquals(ChatService.PROTOCOL_VERSION, p.contactosBob.store.values.single().confirmedProtocol)
+                p.bob.announceCapabilities()
+                assertEquals("no hay nada que anunciar", antes, p.sigBob.sentAll.size)
+            }
+        }
+    }
+
+    /** Uno de v3 solo demuestra v3: a quien actualice después hay que seguir anunciándole la v4. */
+    @Test
+    fun `un sobre relleno sin bits v4 no confirma la v4`() = runTest {
+        val contacts = FakeContacts(listOf(contact))
+        val chat = ChatService(FakeSignaling(), cipher, FakeMessages(), contacts, FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+        val (ratchet, estado) = emisorRatchet()
+        chat.onReceived(contact.peerId, ratchet.encrypt(estado, MessageEnvelope.encodeText("r-1", "a".toByteArray()), pad = true).ciphertext)
+        assertEquals(ChatService.PADDING_MIN_PROTOCOL, contacts.findById(contact.id)!!.confirmedProtocol)
+    }
+
+    /**
+     * El contacto nos pierde (borra y vuelve a añadir) y la respuesta que se le manda también se
+     * pierde: lo confirmado baja y el anuncio vuelve a repetirse, aunque él ya no diga nada más.
+     */
+    @Test
+    fun `si el contacto nos pierde se le vuelve a anunciar hasta que lo confirme`() = runTest {
+        conRatchet {
+            var ahora = System.currentTimeMillis()
+            val signaling = FakeSignaling()
+            val confirmado = contactoV2.copy(
+                announcedProtocol = ChatService.PROTOCOL_VERSION, confirmedProtocol = ChatService.PROTOCOL_VERSION,
+                announcedAt = ahora - 1000 * hora, announceAttempts = 1,
+            )
+            val contacts = FakeContacts(listOf(confirmado))
+            val chat = ChatService(signaling, cipher, FakeMessages(), contacts, FakeKeyExchange(), RendezvousService(), FakeFileStore(), scopeInmediato(), testSessions(FakeKeyExchange()))
+            chat.clock = { ahora }
+
+            chat.onReceived(contact.peerId, cipher.encrypt(secret, MessageEnvelope.encodeHello(ChatService.PROTOCOL_VERSION, knows = 0)))
+            assertEquals("la respuesta en el acto", 1, signaling.sentAll.size)
+            assertEquals(0, contacts.findById(contact.id)!!.confirmedProtocol)
+
+            chat.announceCapabilities()
+            assertEquals("que cuenta como el primer intento", 1, signaling.sentAll.size)
+            ahora += hora
+            chat.announceCapabilities()
+            assertEquals(2, signaling.sentAll.size)
+        }
+    }
+
+    /** Quien pide confirmación la recibe, sin que la respuesta la pida a su vez y con tope de ritmo. */
+    @Test
+    fun `a quien pide confirmacion se le contesta sin pedirsela y con tope`() = runTest {
+        conRatchet {
+            val signaling = FakeSignaling()
+            // Un contacto que ya consta en v4 y que no ha perdido nada: antes no se le contestaba.
+            val chat = ChatService(signaling, cipher, FakeMessages(), FakeContacts(listOf(contactoV2)), FakeKeyExchange(), RendezvousService(), FakeFileStore(), scopeInmediato(), testSessions(FakeKeyExchange()))
+            val pide = MessageEnvelope.encodeHello(ChatService.PROTOCOL_VERSION, knows = 0, asks = true)
+
+            repeat(3) { chat.onReceived(contact.peerId, cipher.encrypt(secret, pide)) }
+
+            assertEquals("log=${chat.log.value}", 1, signaling.sentAll.size)
+            val respuesta = MessageEnvelope.decode(cipher.decrypt(secret, signaling.sentAll.single())) as MessageEnvelope.Decoded.Hello
+            assertEquals(ChatService.PROTOCOL_VERSION, respuesta.knows)
+            assertFalse("la respuesta no pide respuesta", respuesta.asks)
+        }
+    }
+
+    /** Un reloj que se atrasa no deja el próximo anuncio para dentro de un año. */
+    @Test
+    fun `un reloj que se atrasa no congela el anuncio`() = runTest {
+        var ahora = System.currentTimeMillis()
+        val signaling = FakeSignaling()
+        val chat = ChatService(signaling, cipher, FakeMessages(), FakeContacts(listOf(contact)), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+        chat.clock = { ahora + 365 * 24 * hora }
+        chat.announceCapabilities()
+        chat.clock = { ahora }
+        chat.announceCapabilities()
+        chat.announceCapabilities()
+        assertEquals(2, signaling.sentAll.size)
+    }
+
+    /**
+     * Un directo sin ruta puede bloquear 30 s. El paso del ciclo WAN tenía 8, así que se cortaba
+     * antes de llegar al buzón: a ese contacto no le salía ningún anuncio, y a los de detrás tampoco.
+     */
+    @Test
+    fun `un directo que tarda no impide que el anuncio llegue al buzon`() = runTest {
+        val signaling = FakeSignaling().apply {
+            duringSend = { blockLikeTheBridge(30_000L) }
+        }
+        val otro = contact.copy(id = "otro", peerId = "12D3KooWOtro")
+        val contacts = FakeContacts(listOf(contact, otro))
+        val chat = ChatService(signaling, cipher, FakeMessages(), contacts, FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+        chat.start()
+        chat.setBootstrap("/ip4/203.0.113.7/tcp/4001/p2p/12D3KooWBootstrapDePrueba")
+        kotlinx.coroutines.delay(100_000L)
+
+        assertEquals("log=${chat.log.value}", setOf(contact.peerId, otro.peerId), signaling.mailboxDeposits.map { it.first }.toSet())
+        assertEquals("uno por contacto, no uno por ciclo", 2, signaling.mailboxDeposits.size)
+        chat.setBootstrap("")
     }
 
     // --- Acuses de lectura acotados (O-2, auditoría del 12 oct 2026) ------------------------

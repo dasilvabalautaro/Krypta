@@ -164,3 +164,19 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
         db.execSQL("ALTER TABLE `ratchet_seen` ADD COLUMN `pinned` INTEGER NOT NULL DEFAULT 0")
     }
 }
+
+/**
+ * v10→v11: el anuncio de capacidad se repite **hasta que el contacto lo confirma** (E-13 de
+ * docs/AUDITORIA-2026-12-18.md). `confirmedProtocol` es la versión nuestra que ha demostrado
+ * conocer; las otras dos llevan la espera entre repeticiones.
+ *
+ * Aditiva, y arrancar en 0 es lo que hace falta: `announcedProtocol` decía «salió», no «llegó»,
+ * así que una pareja que ya estuviera congelada en una versión vieja se vuelve a anunciar.
+ */
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `contacts` ADD COLUMN `confirmedProtocol` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `contacts` ADD COLUMN `announcedAt` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `contacts` ADD COLUMN `announceAttempts` INTEGER NOT NULL DEFAULT 0")
+    }
+}
