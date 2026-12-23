@@ -58,6 +58,10 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   feature next time the second phone is available.
   [docs/AUDITORIA-2026-12-14.md](docs/AUDITORIA-2026-12-14.md) (internal, on `d820f5f`): D-1…D-8,
   all worked on 14 Dec (D-7 deployed to both VPS that day); see its §9.
+  [docs/AUDITORIA-2026-12-18.md](docs/AUDITORIA-2026-12-18.md): an **internal AI-assisted review**
+  of `52a36a2` (read-only, nothing executed), findings **E-1…E-21** with our spot checks, revised
+  severities and a numbered plan (§6). Agreed order: task 2 (node, E-16/E-17) and task 1 (E-1),
+  then back to D-1/D-2 and §13, then the rest. Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
@@ -443,7 +447,8 @@ post-quantum, transparency, identity rotation). Designs written but deliberately
 [REVISION-protocolo-2026-09-14.md](docs/REVISION-protocolo-2026-09-14.md) (H-0…H-7),
 [AUDITORIA-interna-2026-10-11.md](docs/AUDITORIA-interna-2026-10-11.md) (crypto design, A-01…A-09),
 [AUDITORIA-2026-10-12.md](docs/AUDITORIA-2026-10-12.md) (architecture and code, O-1…O-11),
-[AUDITORIA-2026-12-14.md](docs/AUDITORIA-2026-12-14.md) (architecture and code, D-1…D-8).
+[AUDITORIA-2026-12-14.md](docs/AUDITORIA-2026-12-14.md) (architecture and code, D-1…D-8),
+[AUDITORIA-2026-12-18.md](docs/AUDITORIA-2026-12-18.md) (internal AI-assisted review, E-1…E-21).
 
 **History:** [docs/HISTORIAL.md](docs/HISTORIAL.md) is append-only narrative. When a change is worth
 a story (a live failure, a reversed decision, a non-obvious why), add it there with its date, and

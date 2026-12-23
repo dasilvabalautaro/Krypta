@@ -1,0 +1,411 @@
+# Revisión interna asistida por IA — Krypta
+
+**Fecha del informe:** 18 de diciembre de 2026
+**Commit revisado:** `52a36a2` (rama `main`; app 1.8, versionCode 10, protocolo v4, base v10)
+**Respuesta y plan:** 23 de diciembre de 2026, sobre el mismo commit
+**Alcance:** la ruta criptográfica en Kotlin, el puente Go (`native-bridge/libp2p`), el buzón y
+los avisos del nodo (`infra/node`), la especificación y los modelos formales.
+
+> **Qué es y qué no es.** Es una revisión **interna**. La escribió un agente de IA a partir de un
+> encargo de auditoría, leyendo el repositorio sin modificarlo. La respuesta y las comprobaciones
+> las hace el mismo equipo que escribe el código, también con IA. **No es independiente ni
+> externa**. Tiene los mismos puntos ciegos correlacionados que el resto de auditorías del
+> proyecto, y **no sustituye a una revisión independiente**, que sigue sin existir. El informe
+> original queda fuera del repositorio. Aquí están sus hallazgos, renumerados **E-1…E-21**, con
+> lo que hemos comprobado y lo que vamos a hacer.
+
+---
+
+## 1. Cómo se hizo y cuánto vale
+
+El agente leyó el código y los documentos, y **no ejecutó nada**: ni los tests, ni sondas, ni
+la app. Todos sus hallazgos salen de leer el código y ninguno se reprodujo. Entregó 21 hallazgos
+con severidad propia: 1 alto, 13 medios, 5 bajos y 2 informativos.
+
+Al pasarlo al repositorio corregimos tres cosas del informe:
+
+1. **«Cobertura 100 %».** Significa que se leyeron todos los archivos de la lista, no que se
+   encontraran todos los defectos. Tampoco hubo ejecución que lo respalde. Aquí no se usa.
+2. **Propiedades «verificadas».** P1–P16 se contrastaron leyendo el código. Ninguna se demostró,
+   ni formalmente ni con pruebas nuevas. Donde el informe dice «verificada», aquí se lee «el
+   código revisado no la contradice».
+3. **Severidades.** Varias estaban infladas porque no contaban quién puede llegar al defecto.
+   E-1 aparecía como «Alta», pero solo puede dispararlo el contacto con el que hay una llamada en
+   curso, y solo en las ABIs de 32 bits. E-2 aparecía como «Media» y no es alcanzable con el
+   código actual. Cada una está revisada en el §3.
+
+**Nuestra comprobación (23 dic, HEAD `52a36a2`)** fue una lectura de código dirigida a cada
+hallazgo, todavía sin sondas. La regla del proyecto se mantiene: **cada arreglo empieza con un
+test que reproduce el fallo** y falla antes del cambio. Hasta entonces, «confirmado» significa
+«el código hace lo que dice el informe», no «el impacto está medido».
+
+---
+
+## 2. Veredicto
+
+**Ningún hallazgo permite a un tercero leer mensajes.** Los más serios afectan a la
+disponibilidad, a los metadatos y a los bordes del protocolo:
+
+1. **El nodo (E-16, E-17)** es lo que afecta a más gente. Cualquiera puede generar identidades
+   libp2p gratis y vaciar el cubo global de retiradas: entonces el buzón contesta «vacío» a
+   todos los usuarios, sin dar error. El tope de disco solo se aplica en el barrido de cada hora,
+   y al aplicarlo desaloja primero el correo más antiguo, que es el legítimo. Una suscripción a
+   avisos sobre una etiqueta tumba la de otro peer. Todo esto se arregla en los VPS, sin publicar
+   una versión nueva de la app.
+2. **El filtro de conexiones (E-15)** tiene una puerta lateral: `FindPeers` conecta con cualquier
+   proveedor que la DHT devuelva para la clave de rendezvous, y una conexión saliente no pasa por
+   el filtro. Además, bloquear a un contacto no cierra la conexión que ya tenía abierta. Esto
+   debilita lo que el modelo de seguridad promete del filtro (no filtrar la IP).
+3. **El almacén de archivos (E-11):** un contacto puede enviar un archivo con `fileId` igual a
+   `sent`. Si luego el usuario vacía o borra ese chat, se borran las copias locales de **todo lo
+   que envió a todos sus contactos**.
+4. **Los bordes del protocolo (E-7, E-12, E-13):** el relevo R2 se dispara con una cabecera sin
+   autenticar y destruye la clave efímera vigente. Borrar un contacto borra las huellas fijadas
+   de la época 0, y con ellas la defensa contra repetir mensajes de esa época. Un único anuncio
+   `V` suprimido deja a la pareja en una versión vieja para siempre.
+5. **Un cierre de la app en 32 bits (E-1):** basta una cabecera de vídeo con el bit alto
+   encendido. El arreglo cuesta una línea.
+
+El informe también confirma, leyendo el código, cosas que ya creíamos bien resueltas: la
+separación de dominios de las derivaciones, KDF4 y la atadura de la época 0 en v4, el estado del
+ratchet guardado en la misma transacción que el mensaje, el acuse tras persistir y la etiqueta
+ciega en el disco del nodo. Es una lectura más, no una prueba.
+
+---
+
+## 3. Resumen
+
+Severidad revisada: **Alto / Medio / Bajo-Medio / Bajo / Informativo**. «Tarea» remite al plan
+del §6.
+
+| E-n | Tema | Informe | Revisada | Estado al 23 dic | Tarea |
+|---|---|---|---|---|---|
+| E-1 | `VideoStream.ReadFrame` lee la longitud con un `int` con signo: panic en 32 bits | Alta | **Medio** | Confirmado (lectura) | 1 |
+| E-2 | Carrera al crear la clave de adjuntos (`FileVault`/`KeystoreVault`) | Media | **Informativo** | No alcanzable hoy | Oleada 3 |
+| E-3 | Claves raíz guardadas con `.apply()`; `exitProcess(0)` tras importar `.krbk` | Media | **Bajo-Medio** | En el código; probabilidad sin medir | Oleada 3 |
+| E-4 | La identidad cae a claro si falla el Keystore, sin avisar | Baja | Bajo | Código confirmado; el modelo de seguridad no lo dice | Oleada 3 |
+| E-5 | Secretos sin borrar de memoria; caché de `S` sin desalojo | Baja | Bajo | Sin verificar | Oleada 3 |
+| E-6 | Endurecimientos: arranque del nodo sin cerrojo, tipo Ed25519, tope de HKDF | Inform. | Informativo | Sin verificar | Oleada 3 |
+| E-7 | R2 reinicia la sesión con una cabecera sin autenticar y destruye `nextPriv` | Media | Medio | Mecanismo confirmado; la pérdida falta probarla | 7 |
+| E-8 | `past`/`skipped`: desalojo prematuro, contaminación desde la época 0, `SkippedKey` sin `bound` | Media | Medio (prov.) | Sin verificar | 8 |
+| E-9 | `openDetachedZero` inalcanzable; P7/W-2 desfasadas; alcance de Tamarin | Inform. | Informativo | P7/W-2 confirmada (vía E-12); el resto sin verificar | 5 |
+| E-10 | Atomicidad: efectos dentro de la transacción, `sincePrune`, borrado de contacto, `PENDING` | Media | Medio | Parcial (ver §4) | 8 |
+| E-11 | `DiskFileStore`: `fileId` = `sent`/`staging`, colisiones entre chats, 32 MiB en memoria | Media | Medio | Confirmado (lectura) | Oleada 3 |
+| E-12 | `deleteSession` borra las huellas fijadas de la época 0; bloqueos de linaje | Media | Medio | Borrado confirmado; los bloqueos sin verificar | 5 (y 7) |
+| E-13 | Un `V` suprimido congela la versión; `announcedProtocol` sin `MAX` | Media | Medio | Confirmado | 6 |
+| E-14 | `V` estático sin relleno (33 B); bordes del relleno; validación de sobres | Baja | Bajo | Sin verificar | Oleada 3 |
+| E-15 | `FindPeers` conecta sin pasar por el filtro; bloquear no cierra conexiones | Media | Medio | Confirmado | 3 |
+| E-16 | Avisos del nodo: una etiqueta tumba la suscripción de otro; bloqueados en `inboxLabels` | Media | Medio | Confirmado | 2 y 3 |
+| E-17 | Buzón del nodo: tope de disco solo cada hora; cubo global de retiradas | Media | Medio | Confirmado | 2 |
+| E-18 | `StartDHT` sin cerrojo; colector de eventos bloqueado; más de 1024 etiquetas | Baja | Bajo | Sin verificar | Oleada 3 |
+| E-19 | `seenInvites` se rellena antes de mirar la ventana; REJECT/BUSY/HANGUP sin contacto | Media | **Bajo** | Confirmado | 4 |
+| E-20 | `connectAsCaller` bloquea el colector de señales; streams de llamada sin plazos | Media | Medio | Parcial (ver §4) | 4 |
+| E-21 | Claves de llamada retenidas en la caché de `AesGcmMessageCipher` | Baja | Bajo | En el código; impacto sin medir | Oleada 3 |
+
+---
+
+## 4. Hallazgos
+
+Solo lo necesario para entender cada uno y lo que hemos comprobado. Las referencias de línea son
+de `52a36a2`.
+
+### E-1 (Medio, confirmado) — Panic al leer una trama de vídeo en 32 bits
+
+`bridge.go:928` arma la longitud de 4 bytes como `int`. En `armeabi-v7a` y `x86`, que van en el
+AAB, el `int` de Go tiene 32 bits con signo, así que una cabecera ≥ `0x80000000` da un número
+negativo. Ese número pasa la comprobación `n > videoMaxFrame` y `make([]byte, n)` provoca un
+panic que tumba el proceso. El audio lee 2 bytes y no tiene el problema.
+
+**Por qué baja a Medio:** `onIncomingVideo` solo lee del stream si hay una llamada en curso
+(`CONNECTING` o `ACTIVE`) con ese mismo peer. Solo puede dispararlo el contacto con el que se
+está hablando, y solo en móviles de 32 bits. El arreglo cuesta una línea, así que va primero
+igualmente: `binary.BigEndian.Uint32`, comparar antes de convertir y un test con `0x80000000`
+y `0xFFFFFFFF`.
+
+### E-2 (Informativo, no alcanzable hoy) — Carrera al crear la clave de adjuntos
+
+Es cierto que `FileVault.key()` y `KeystoreVault.key()` no tienen cerrojo propio. Pero **todas**
+las llamadas a `FileVault` salen de `DiskFileStore` (`read`, `saveSent`, `onMeta`, `onChunk`),
+y todas pasan por su `Mutex`. La clave de la base va serializada aparte, y los dos alias son
+distintos. Con el código actual no hay dos hilos que lleguen a la vez. Queda como endurecimiento
+barato (un `synchronized` en `key()`) por si un día hay otro llamador.
+
+### E-3 (Bajo-Medio, sin medir) — `.apply()` en las claves raíz
+
+Los tres adaptadores de `SharedPreferences` que guardan la frase de SQLCipher, la clave de
+adjuntos y la identidad usan `.apply()`, que escribe en segundo plano. Tras importar un `.krbk`,
+el botón «Cerrar Krypta» llama a `exitProcess(0)`, que no espera a esas escrituras. Si se pierden,
+el daño es grande (la base o la identidad), pero hace falta que el proceso muera en el
+instante justo. **Arreglo:** `.commit()` comprobando el resultado; los tres se llaman fuera del
+hilo principal.
+
+### E-4 (Bajo) — La identidad cae a claro si falla el Keystore
+
+`IdentityStore.persist` guarda la semilla en Base64 (`KEY_PLAIN`) si el Keystore falla, y solo lo
+apunta en `Log.i`. En el código es una decisión deliberada (disponibilidad antes que perder la
+identidad). Lo que no se sostiene es la documentación: `security-model.md` §7 dice sin matices
+que la identidad está «envuelta con una clave AES del Android Keystore». **Arreglo:** reflejar la
+caída en el Diagnóstico y en el modelo de seguridad, y avisar si se sobrescribe una identidad
+que sí estaba envuelta.
+
+### E-5 y E-21 (Bajo) — Secretos en memoria
+
+No se borran los buffers intermedios en Go ni en la JVM. La passphrase del `.krbk` viaja como
+`String`. `Libp2pKeyExchange.secrets` guarda el `S` de cada contacto y no lo desaloja al
+borrarlo. La caché `sessionKeys` de `AesGcmMessageCipher` retiene la clave de cada llamada (y la
+de medios derivada) después de colgar, hasta 64 entradas. En la JVM, `fill(0)` no garantiza nada
+frente a las copias que hace el recolector, y un volcado de memoria viva ya está en el límite del
+modelo (`security-model.md` §9). Aun así, E-21 alarga sin necesidad la vida de una clave que
+debería morir al colgar. **Arreglo:** no cachear claves de llamada y borrar al desmontar.
+
+### E-6 (Informativo) — Endurecimientos
+
+`Libp2pNode.start()` no tiene cerrojo. `PeerIDForIdentity`/`SharedSecretFor` no comprueban que la
+clave sea Ed25519. `Hkdf.derive` no limita `length` a 255·32. `IdentityBackup.decode` puede
+lanzar una excepción sin tipo ante Base64 corrupto. La migración en claro de la base no hace
+checkpoint del WAL. Ninguno es explotable en el uso normal.
+
+### E-7 (Medio, mecanismo confirmado) — R2 destruye la clave efímera con una cabecera sin autenticar
+
+`relay()` toma el linaje y la época de una cabecera que no ha autenticado y reinicia la sesión.
+El estado solo guarda **un** `nextPriv`, que se pierde en el reinicio. Un sobre falso con
+`(L, e+1)`, que cualquiera que vea cabeceras sabe construir, hace que el mensaje legítimo de la
+época `e+1` ya no abra. Como el relevo queda bloqueado 5 min, el sobre legítimo se acusa y se
+pierde. Hay más casos: el relevo con un reloj del otro un poco atrasado, el `lastRelay` que
+queda puesto aunque falle el envío del `V`, y R3, que no avisa tras un relevo. Solo pasa en v4 y
+como mucho una vez cada 5 min.
+
+Está en el código. **Que el mensaje se pierda de verdad hay que probarlo con un test antes de
+arreglarlo.** **Arreglo:** R2 como sesión *candidata*, que no destruye la vigente hasta abrir un
+sobre autenticado del linaje nuevo. Es condición previa del trabajo post-cuántico: si R2 puede
+devolver la sesión a la época 0 clásica cada 5 min, anularía lo que acumule el ratchet PQ.
+
+### E-8 (Medio, provisional) — Claves pasadas y saltadas
+
+Tres defectos acoplados, sin verificar todavía:
+
+- `SkippedKey` no guarda `bound`, así que dos sesiones hermanas v4 de la época 0 (el caso W-16)
+  pueden pisarse las claves.
+- `openOld` mete cadenas y claves de la época 0 de cualquier linaje en los mismos cupos que las
+  épocas ≥ 1 (`MAX_PAST_CHAINS = 3`, `MAX_SKIPPED_KEYS = 2000`). Quien tenga `S` puede desalojar
+  las legítimas con dos o tres sobres.
+- Con `PN` sin usar y la época avanzando por mensaje recibido, un mensaje retrasado deja de
+  abrir tras dos idas y vueltas. Esto amplía W-9.
+
+La severidad queda pendiente del test de propiedades.
+
+### E-9 (Informativo) — Especificación y modelos
+
+**Confirmado:** P7 y W-2 dicen que fuera de la ventana de 8 días ∪ 500 la época 0 se puede
+reproducir. Desde la base v10, las huellas de la época 0 se fijan para siempre (`pinned`), salvo
+al borrar el contacto (E-12) o al migrar con `.krbk`. La especificación va por detrás del código
+y se corrige con E-12, en los dos idiomas.
+
+**Sin verificar:** que `openDetachedZero` sea inalcanzable, lo que haría que §5.10 («sin tocar el
+estado») no se cumpla, y las abstracciones de los modelos Tamarin (M2b no modela el disparo de R2
+por linaje igual). Se revisan con E-8.
+
+### E-10 (Medio, parcial) — Atomicidad
+
+- **Confirmado, y va contra una regla del proyecto (D-3):** `persistEnvelope` se ejecuta
+  **dentro** de la transacción de `RatchetSessions.receive` (`RatchetSessions.kt:114`). Desde ahí
+  emite la señal de llamada (`_callSignals.tryEmit`, `ChatService.kt:949`) y lanza el hello
+  (`caps.onHello`, `:932`). Si la transacción falla, esos efectos ya salieron y se repiten en la
+  reentrega.
+- **Confirmado:** `learnFromRatchet` y `recordSessionRestart` corren después del commit. Si
+  fallan, la reentrega sale como duplicado y no vuelven a correr, así que el aviso R3 se pierde.
+- **Matizado:** `sincePrune` es un mapa sin sincronizar, pero solo se toca dentro de la
+  transacción de Room, que ya serializa a los escritores. Con el código actual la carrera
+  probablemente no se da. Es frágil y se arregla igual.
+- **Sin verificar:** la carrera entre borrar un contacto y recibir de él (deja filas huérfanas),
+  y los mensajes que quedan en `PENDING` para siempre si el proceso muere a mitad de envío.
+
+### E-11 (Medio, confirmado) — Nombres remotos en el almacén de archivos
+
+`DiskFileStore` construye las rutas con el `fileId` y el nombre que manda el otro, y solo cambia
+las barras. `deleteLocal(fileId)` borra `File(baseDir, fileId)` entero (`DiskFileStore.kt:153`).
+Un contacto que mande un archivo con `fileId = "sent"` lo deja dentro de `sent/`. Cuando el
+usuario vacía o borra ese chat, desaparecen las copias locales de todo lo que envió a cualquiera.
+Con `staging`, desaparece lo que se esté recibiendo de otros.
+
+Además, `isSaneMeta` no comprueba que la suma real de los trozos coincida con `meta.size`: hasta
+512 × 64 KiB (32 MiB) se ensamblan en memoria y se vuelven a cifrar enteros. Y un nombre de más
+de 255 bytes, o con un NUL, hace fallar la escritura. Eso no es un `RatchetException`, así que el
+sobre vuelve del buzón en cada ciclo durante 7 días. **Arreglo:** nombres internos derivados por
+hash (`conversationId`, `fileId`), suma real igual a `size`, y validar longitud y caracteres.
+
+### E-12 (Medio) — Las huellas fijadas se borran con el contacto
+
+**Confirmado:** `RoomRatchetStore.deleteSession` borra todas las filas de `ratchet_seen`,
+también las `pinned`. Como la época 0 se rederiva de `S`, y `S` no cambia al borrar y volver a
+añadir al contacto, quien haya guardado un sobre de la época 0 puede volver a entregarlo, y entra
+como mensaje nuevo. También, la subconsulta de `PRUNE_SEEN_SQL` no filtra `pinned = 0`, así que
+las fijadas gastan cupo de las 500.
+
+**Sin verificar:** dos bloqueos de linaje que R2 no resuelve. Uno, cuando el reloj de quien
+recupera va más de 10 min **adelantado** (lo contrario de W-6). Otro, dos sesiones hermanas en la
+misma época. **Arreglo:** conservar las fijadas al borrar, corregir la subconsulta, test JVM con
+sqlite-jdbc. Los bloqueos van con E-7.
+
+### E-13 (Medio, confirmado) — Un anuncio suprimido congela la versión
+
+`announceCapabilities` marca `announcedProtocol = 4` en cuanto el `V` sale, sin esperar a que el
+par lo confirme. Si ese único depósito se pierde (lo descarta un nodo, que lo reconoce por su
+tamaño, o caduca a los 7 días), ninguno de los dos vuelve a anunciar. La pareja queda en v1, v2
+o v3, aunque más tarde hablen directamente. Esto rompe lo que P9 y A-07 daban por bueno: que la
+supresión solo dura mientras dura el ataque. Además, `UPSERT_SQL` no aplica `MAX` a
+`announcedProtocol`, y una importación `.krbk` lo baja a 0. **Arreglo:** volver a anunciar
+(con espera creciente) hasta que el par confirme, y poner `MAX` en el SQL con su test.
+
+### E-14 (Bajo) — Metadatos y validación de sobres
+
+Sin verificar todavía:
+
+- `sendStatic` envía el `V` sin relleno (33 B exactos), y como el camino v1 no deduplica, se
+  puede repetir para provocar un eco cada 5 min.
+- `SMALL_MAX = 4096` no es múltiplo de 160.
+- Los textos de 64.512–65.535 B, ya rellenos, no caben en el buzón.
+- Los acuses de lectura crecen por escalones.
+- `F`/`K` aceptan `fileId` en blanco, `fromHex` acepta signos y `Y` puede envolver sobres de
+  control.
+- Un archivo de 0 B queda como enviado y el receptor lo descarta.
+- `Contact.toString()` imprimiría `sharedSecret`.
+
+### E-15 (Medio, confirmado) — `FindPeers` se salta el filtro de conexiones
+
+`FindPeers` llama a `h.Connect` con **cada** proveedor que devuelve la DHT para la clave de
+rendezvous, y las conexiones salientes no pasan por `peerGater`. Quien pueda anunciarse como
+proveedor bajo esa clave (un nodo de la DHT que la vea pasar) recibe una conexión del móvil, y
+con ella su IP. `SetAllowedPeers` solo cambia la lista para conexiones futuras: un contacto
+bloqueado o borrado conserva la conexión que ya tenía. Sin verificar: que la lista vacía vuelva
+a dejar el filtro abierto (al arrancar, o en modo LAN sin contactos). **Arreglo:** conectar solo
+con el peer buscado y cerrar las conexiones de quien sale de la lista.
+
+### E-16 (Medio, confirmado) — Avisos del nodo y contactos bloqueados
+
+En `wake.go`, una suscripción por clave (PeerID o etiqueta) sustituye a la anterior con
+`old.s.Reset()`. La etiqueta de un sentido la conocen los dos miembros de la pareja, así que un
+contacto puede suscribirse a ella y tumbar la suscripción **entera** del otro. Al reconectar
+este, se lleva el reset el atacante, y eso le dice cuándo se conectó la víctima. Además, el
+cliente incluye en `inboxLabels()` las etiquetas de los contactos **bloqueados**: un bloqueado
+puede dejar un sobre y ver cuándo desaparece, lo que es otro oráculo de presencia. Eso
+contradice lo que promete la ayuda: que para el bloqueado es «igual que si tuvieras el móvil
+apagado».
+
+Más: `handleV2` lee la petición sin plazo, el tope de 2000 suscripciones es global, y el
+cliente tampoco pone plazos al stream de avisos, así que `WakeOnline()` puede seguir diciendo que
+sí con el stream muerto. **Arreglo:** en el nodo, suscripciones por (peer, etiqueta) sin resetear
+la de otro peer, `SetReadDeadline` y tope por peer (tarea 2). En el cliente, sacar a los
+bloqueados de `inboxLabels` y poner plazos al stream (tarea 3).
+
+### E-17 (Medio, confirmado) — Buzón del nodo
+
+`enforceTotal` (tope de 2 GiB) solo corre dentro de `sweep()`, que `main.go` lanza una vez por
+hora. `storeBlind` no lleva cuenta global de bytes. Con identidades desechables se puede llenar
+el disco antes del barrido, y el barrido desaloja por antigüedad: primero el correo legítimo que
+espera a alguien desconectado. Las retiradas comparten un cubo global (`getGlobal`, ráfaga de
+2000, 200/s). Si se vacía, el nodo contesta `{"done":true}` a todos y el cliente lo toma por un
+buzón vacío, sin error.
+
+Sin verificar: el `json.Unmarshal` antes del límite de tasa, el mutex global mientras se leen
+hasta 1024 etiquetas, que el cliente acumule los sobres sin tope y que `MailboxPut` no mire
+`resp.OK`. **Arreglo (tarea 2):** contar los bytes en cada depósito, límites que no apaguen el
+buzón a todos en silencio y tope por peer. El lado del cliente va en la oleada 3.
+
+### E-18 (Bajo) — Concurrencia en el puente
+
+Sin verificar todavía:
+
+- `StartDHT` sin cerrojo (`WanLoop` y `pollOnce` pueden coincidir).
+- `FindPeers` sin comprobar `n.disc == nil`.
+- La retirada se ejecuta dentro del único colector de eventos.
+- `startWake`/`stopWake` sin orden.
+- Pasar de LAN a WAN no instala las direcciones de circuito hasta reiniciar.
+- Más de 1024 etiquetas se truncan sin aviso.
+- Faltan plazos en `ReserveRelay`, `Advertise` y `FindPeers`, que quedaron fuera de D-1.
+
+### E-19 (Bajo, confirmado) — Señales de llamada
+
+`firstSighting` apunta el invite en `seenInvites` **antes** de mirar si está dentro de la ventana,
+así que los invites caducados también ocupan sitio y pueden echar a uno reciente. REJECT, BUSY y
+HANGUP solo comparan el `callId`, no el contacto. **Por qué baja a Bajo:** todo va cifrado; el
+`callId` de una llamada saliente es aleatorio, y para echar a un invite reciente hacen falta 256
+invites auténticos previos. Los arreglos (mirar la ventana primero, atar la señal al contacto)
+son baratos.
+
+### E-20 (Medio, parcial) — Plano de llamadas sin plazos
+
+**Confirmado:** al recibir `accept`, `connectAsCaller()` se ejecuta **dentro** del único colector
+de `callSignals` (`CallService.kt:250`), y la rama del llamante no arma `CONNECT_TIMEOUT_MS`
+(solo lo hace `accept()`). Si abrir el stream se queda colgado, se queda colgado todo el plano de
+señales, colgar incluido.
+
+**Sin verificar:** que `CallStream`/`VideoStream` no tengan plazos de lectura (el mismo problema
+que resolvió D-1, ahora en las llamadas), `Close()` en lugar de `Reset()`, `videoInFlight` que no
+baja con `DROP_OLDEST`, y varias lecturas de estado fuera del `mutex`.
+
+---
+
+## 5. Documentación que hay que corregir
+
+Cada punto se corrige en la tarea de su hallazgo, en el mismo commit que el código:
+
+| Documento | Qué dice | Qué hay que decir | Con |
+|---|---|---|---|
+| `security-model.md` §7 | La identidad está envuelta por el Keystore | Que cae a claro si el Keystore falla, y que el Diagnóstico lo muestra | E-4 |
+| `security-model.md` §5 (vector 2) | Los bloqueados quedan fuera del filtro y no pueden sacar la IP | Que hoy conservan la conexión ya abierta y que `FindPeers` conecta sin filtro, hasta que se arregle E-15 | E-15 |
+| `HelpContent.kt` y `MANUAL.md` §2.11 (bloquear) | Para el bloqueado es «igual que si tuvieras el móvil apagado» | Que hoy puede saber cuándo te conectas, hasta que se arregle E-16. Revisar el texto tras el arreglo (`HelpContentTest`: 40..600 caracteres) | E-16 |
+| Especificación (ES y EN), P7 y W-2 | La época 0 se reproduce fuera de la ventana | Las huellas fijadas, y sus dos excepciones (borrar el contacto, `.krbk`) | E-12 |
+| Especificación (ES y EN), P9 | La supresión del `V` dura lo que dura el ataque | Lo que pasa tras arreglar E-13 | E-13 |
+| Especificación (ES y EN), W-6 | Arreglada en v4 por R2 | El reloj adelantado y la misma época, si se confirman | E-7, E-12 |
+| Especificación (ES y EN), §5.10 | Las hermanas de la época 0 se abren sin tocar el estado | Lo que haga el código tras E-8/E-9 | E-8, E-9 |
+| `formal/README.md` | — | Que M2b solo modela linajes estrictamente crecientes | E-9 |
+
+---
+
+## 6. Plan
+
+Una tarea cada vez y un commit por tarea, con parada entre tareas. **Reproducir antes de
+arreglar.** Lo que sale hacia fuera (desplegar en los VPS, publicar en Play) va siempre como tarea
+aparte.
+
+**Orden acordado:** primero la tarea 2 (solo el nodo) y la tarea 1 (E-1). Después se vuelve a
+D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la decisión D-4 de
+`PLAY-STORE.md`, que estas tareas no desplazan. El resto, a continuación.
+
+- **Tarea 0.** Este documento y sus referencias en `CLAUDE.md` y `README.md`.
+- **Oleada 1**
+  1. **E-1:** `binary.BigEndian.Uint32` y comparar antes de convertir; test en Go con
+     ≥ `0x80000000`; regenerar el AAR.
+  2. **Nodo (E-16 y E-17):** suscripción de avisos por (peer, etiqueta), sin resetear la de otro
+     peer; tope por peer; `SetReadDeadline`; `maxTotal` comprobado en cada depósito. El despliegue
+     en São Paulo y Dallas es una tarea aparte.
+  3. **Cliente (E-15 y E-16):** sacar a los bloqueados de `inboxLabels`; cerrar las conexiones al
+     bloquear o borrar; que `FindPeers` solo conecte con peers permitidos.
+  4. **Llamadas (E-19 y E-20):** mirar la ventana antes de `firstSighting`; atar REJECT, BUSY y
+     HANGUP al contacto; que `connectAsCaller` no bloquee el colector de `callSignals`.
+- **Oleada 2.** Primero tests de propiedades; la especificación ES/EN cambia en el mismo commit.
+  5. **E-12:** conservar `pinned` al borrar; subconsulta de `PRUNE_SEEN_SQL`; test JVM con
+     sqlite-jdbc.
+  6. **E-13:** `MAX` en `announcedProtocol`; volver a anunciar hasta que el par confirme.
+  7. **E-7:** R2 como sesión candidata que no destruye nada hasta abrir un sobre autenticado.
+     Es condición previa al trabajo post-cuántico.
+  8. **E-8 y E-10:** `past`/`PN`/`bound` en `SkippedKey`; `sincePrune`; efectos después del commit.
+- **Oleada 3:** E-2/E-3, E-11, E-14, E-18, E-4/E-5/E-21, y la documentación de E-6/E-9.
+- **Cierre:** versionCode 11 con todo lo que toque el AAR; actualizar `PLAY-STORE.md` y
+  `PRUEBAS-PENDIENTES.md`.
+
+---
+
+## 7. Seguimiento
+
+| # | Tarea | Estado |
+|---|---|---|
+| 0 | Este documento | ✅ 23 dic 2026 |
+| 1 | E-1 | Pendiente |
+| 2 | Nodo, E-16/E-17 (código y tests) | Pendiente |
+| 2b | Despliegue en los dos VPS | Pendiente |
+| 3 | Cliente, E-15/E-16 | Pendiente |
+| 4 | Llamadas, E-19/E-20 | Pendiente |
+| 5–8 | Oleada 2 | Pendiente |
+| — | Oleada 3 y cierre | Pendiente |
