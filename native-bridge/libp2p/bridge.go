@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -85,6 +86,8 @@ const (
 	defaultSendTimeout     = 30 * time.Second
 	defaultMailboxPutTime  = 60 * time.Second
 	defaultMailboxFetchTTL = 60 * time.Second
+	defaultReserveTimeout  = 30 * time.Second
+	defaultFindTimeout     = 20 * time.Second
 	// mbxAckReserve es el tiempo que la retirada se guarda al final para escribir el ack: los
 	// sobres se procesan hasta `límite - reserva` y lo que quede se acusa a tiempo.
 	mbxAckReserve = 2 * time.Second
@@ -124,6 +127,11 @@ var msgAckTimeout = 20 * time.Second
 // sitio de sobra para el sobre más grande posible (blob de 64 KiB → ~87 KiB en base64, más el
 // JSON y el PeerID del remitente) y es el mismo tope que usa el nodo al leer un depósito.
 const mbxMaxLine = 128 << 10
+
+// mbxMaxLabels es cuántas etiquetas atiende un nodo por petición (`maxLabelsPerRequest` en
+// infra/node): las que pasen de ahí las ignora sin avisar, y una lista de más de ~1950 ni cabe en la
+// línea que lee. Son dos por contacto, así que se llega con unos 500.
+const mbxMaxLabels = 1024
 
 // wakeMaxLine acota una línea del stream de wake, que solo trae avisos diminutos
 // (`{"wake":true}` y los keepalive). Al pasarse, la sesión muere y el bucle reconecta.
@@ -278,11 +286,18 @@ type PeerHandler interface {
 // Node wraps a go-libp2p host plus a Kademlia DHT and a routing-discovery layer.
 type Node struct {
 	h           host.Host
-	dht         *dht.IpfsDHT
-	disc        *drouting.RoutingDiscovery
 	ctx         context.Context
 	cancel      context.CancelFunc
 	peerHandler PeerHandler
+
+	// La DHT se crea en el primer StartDHT y la leen Advertise, FindPeers y Close, desde hilos
+	// distintos (el ciclo WAN y el latido coinciden al arrancar): siempre bajo dhtMu (E-18).
+	dhtMu sync.Mutex
+	dht   *dht.IpfsDHT
+	disc  *drouting.RoutingDiscovery
+
+	// Direcciones `/p2p-circuit` que se anuncian: las de los nodos de ahora (ver [Node.ReserveRelay]).
+	circuits *circuitAddrs
 
 	// Filtro de con quién puede haber conexión (ver gater.go). Se rellena desde la app con los
 	// contactos y los nodos; vacío = abierto.
@@ -302,6 +317,7 @@ type Node struct {
 	wakeCancel  context.CancelFunc
 	wakeStreams int      // nº de streams de wake abiertos (multi-nodo: uno por nodo alcanzable)
 	wakeLabels  []string // etiquetas suscritas (v2): si cambian, hay que rehacer la suscripción
+	wakeNodes   string   // y a qué nodos, por lo mismo
 }
 
 // shortID abrevia un PeerID para los mensajes de error/diagnóstico.
@@ -357,38 +373,50 @@ func newNode(priv crypto.PrivKey, relayAddrs string) (*Node, error) {
 	// relay (el nodo de infra). Combinado con la reserva explícita que renueva la app
 	// (ReserveRelay), el contacto nos descubre por rendezvous con esa addr y dial a través del
 	// relay; luego DCUtR intenta pasar a conexión directa.
-	if relays := parseAddrInfos(relayAddrs); len(relays) > 0 {
-		opts = append(opts, libp2p.AddrsFactory(circuitAddrsFactory(relays)))
-	}
+	// La lista puede cambiar en marcha: quien arranca en «solo LAN» no tiene ninguno todavía.
+	circuits := &circuitAddrs{}
+	circuits.set(parseAddrInfos(relayAddrs))
+	opts = append(opts, libp2p.AddrsFactory(circuits.factory))
 	h, err := libp2p.New(opts...)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	n := &Node{h: h, ctx: ctx, cancel: cancel, gater: gater}
+	n := &Node{h: h, ctx: ctx, cancel: cancel, gater: gater, circuits: circuits}
 	// Si con un nodo hay conexión directa, la WebSocket sobra (ver conn_prune.go).
 	installWebsocketPruner(h, &n.wsPruned)
 	return n, nil
 }
 
-// circuitAddrsFactory devuelve un AddrsFactory que AÑADE, a las direcciones anunciadas del
-// host, una dirección `/p2p-circuit` por cada relay conocido (p. ej.
-// `/dns4/krypta.neto.chat/tcp/443/wss/p2p/<relayID>/p2p-circuit`). Así el contacto que nos
+// circuitAddrs guarda las direcciones `/p2p-circuit` que el host AÑADE a las suyas, una por cada
+// dirección de cada relay conocido (p. ej.
+// `/dns4/krypta-sp.neto.chat/tcp/443/wss/p2p/<relayID>/p2p-circuit`). Así el contacto que nos
 // descubre por rendezvous obtiene una addr alcanzable tras NAT y dial a través del relay
 // (que debe tener una reserva activa nuestra, renovada por ReserveRelay).
-func circuitAddrsFactory(relays []peer.AddrInfo) func([]multiaddr.Multiaddr) []multiaddr.Multiaddr {
-	var circuits []multiaddr.Multiaddr
+//
+// libp2p llama a `factory` cada vez que alguien pide las direcciones del host, así que un cambio
+// se nota en el siguiente anuncio. Antes la lista se fijaba al crear el host: encender la WAN o
+// cambiar de nodo no tenía efecto aquí hasta reiniciar la app (E-18).
+type circuitAddrs struct {
+	list atomic.Pointer[[]multiaddr.Multiaddr]
+}
+
+func (c *circuitAddrs) set(relays []peer.AddrInfo) {
+	var out []multiaddr.Multiaddr
 	for _, r := range relays {
 		for _, ra := range r.Addrs {
-			c, err := multiaddr.NewMultiaddr(ra.String() + "/p2p/" + r.ID.String() + "/p2p-circuit")
+			m, err := multiaddr.NewMultiaddr(ra.String() + "/p2p/" + r.ID.String() + "/p2p-circuit")
 			if err == nil {
-				circuits = append(circuits, c)
+				out = append(out, m)
 			}
 		}
 	}
-	return func(addrs []multiaddr.Multiaddr) []multiaddr.Multiaddr {
-		return append(addrs, circuits...)
-	}
+	c.list.Store(&out)
+}
+
+func (c *circuitAddrs) factory(addrs []multiaddr.Multiaddr) []multiaddr.Multiaddr {
+	// Copia: `addrs` es de libp2p, y un append directo podría escribir en su memoria.
+	return slices.Concat(addrs, *c.list.Load())
 }
 
 // parseAddrInfos convierte multiaddrs (separadas por salto de línea, con /p2p/<id>) en
@@ -575,6 +603,42 @@ func (n *Node) SendMessage(peerID string, data []byte, timeoutMs int) error {
 	return nil
 }
 
+// ensureDHT crea la DHT si aún no existe. No toca la red, así que el cerrojo dura poco. Sin él, el
+// ciclo WAN y el latido creaban una cada uno, y la que perdía seguía viva hasta cerrar el nodo
+// (E-18 de docs/AUDITORIA-2026-12-18.md; medido: hasta 12 con 16 llamadas a la vez).
+func (n *Node) ensureDHT(server bool) error {
+	n.dhtMu.Lock()
+	defer n.dhtMu.Unlock()
+	if n.dht != nil {
+		return nil
+	}
+	if err := n.ctx.Err(); err != nil {
+		return fmt.Errorf("nodo cerrado: %w", err)
+	}
+	mode := dht.ModeClient
+	if server {
+		mode = dht.ModeServer
+	}
+	kad, err := dht.New(n.ctx, n.h, dht.Mode(mode))
+	if err != nil {
+		return err
+	}
+	if err := kad.Bootstrap(n.ctx); err != nil {
+		_ = kad.Close()
+		return err
+	}
+	n.dht = kad
+	n.disc = drouting.NewRoutingDiscovery(kad)
+	return nil
+}
+
+// discovery devuelve la capa de rendezvous, o nil si todavía no hay DHT.
+func (n *Node) discovery() *drouting.RoutingDiscovery {
+	n.dhtMu.Lock()
+	defer n.dhtMu.Unlock()
+	return n.disc
+}
+
 // StartDHT initializes the Kademlia DHT and connects to the given bootstrap peers
 // (newline-separated multiaddrs ending in /p2p/<id>). server=false => client mode.
 // StartDHT is idempotent: it creates the DHT once and, on every call, (re)connects to the
@@ -585,20 +649,8 @@ func (n *Node) SendMessage(peerID string, data []byte, timeoutMs int) error {
 // si ninguno ha conectado al vencer, se devuelve error aunque queden dials en marcha (D-1).
 func (n *Node) StartDHT(bootstrap string, server bool, timeoutMs int) error {
 	dl := deadlineFrom(timeoutMs, BootstrapDialTimeout)
-	if n.dht == nil {
-		mode := dht.ModeClient
-		if server {
-			mode = dht.ModeServer
-		}
-		kad, err := dht.New(n.ctx, n.h, dht.Mode(mode))
-		if err != nil {
-			return err
-		}
-		n.dht = kad
-		n.disc = drouting.NewRoutingDiscovery(kad)
-		if err := kad.Bootstrap(n.ctx); err != nil {
-			return err
-		}
+	if err := n.ensureDHT(server); err != nil {
+		return err
 	}
 
 	// Multi-nodo: basta con que UN bootstrap conecte para estar en la WAN (el resto de la
@@ -683,20 +735,26 @@ func (n *Node) StartDHT(bootstrap string, server bool, timeoutMs int) error {
 // needs a live reservation for its address to be dialable). Returns a per-relay summary.
 // This complements AutoRelay: it forces/diagnoses the reservation deterministically, so
 // behind NAT the node has dialable addresses. Safe to call repeatedly (renews the slots).
-func (n *Node) ReserveRelay(relayAddrs string) string {
+//
+// Desde aquí se fija también qué direcciones de relay se anuncian: las de esta lista y ninguna
+// más. Va antes del rendezvous en el ciclo WAN, así que ese mismo ciclo ya anuncia las nuevas.
+//
+// [timeoutMs] acota la llamada entera (0 = [defaultReserveTimeout]).
+func (n *Node) ReserveRelay(relayAddrs string, timeoutMs int) string {
+	dl := deadlineFrom(timeoutMs, defaultReserveTimeout)
 	relays := parseAddrInfos(relayAddrs)
 	if len(relays) == 0 {
 		return "sin relay configurado"
 	}
-	// En paralelo: cada reserva ya tenía su plazo de 30 s, pero iban en serie, así que con
-	// tres nodos el paso costaba hasta 90 s dentro del ciclo del wanLoop.
+	n.circuits.set(relays)
+	// En paralelo: en serie, con tres nodos el paso costaba hasta 90 s dentro del ciclo WAN.
 	parts := make([]string, len(relays))
 	var wg sync.WaitGroup
 	for i, ai := range relays {
 		wg.Add(1)
 		go func(i int, ai peer.AddrInfo) {
 			defer wg.Done()
-			parts[i] = n.reserveOne(ai)
+			parts[i] = n.reserveOne(ai, dl)
 		}(i, ai)
 	}
 	wg.Wait()
@@ -707,8 +765,8 @@ func (n *Node) ReserveRelay(relayAddrs string) string {
 	return summary
 }
 
-func (n *Node) reserveOne(ai peer.AddrInfo) string {
-	ctx, cancel := context.WithTimeout(n.ctx, 30*time.Second)
+func (n *Node) reserveOne(ai peer.AddrInfo, dl time.Time) string {
+	ctx, cancel := context.WithDeadline(n.ctx, dl)
 	defer cancel()
 	if n.h.Network().Connectedness(ai.ID) != network.Connected {
 		if err := n.connectInfra(ctx, ai); err != nil {
@@ -1255,7 +1313,17 @@ func (n *Node) MailboxFetch(mailboxAddrs string, labelsHex string, timeoutMs int
 			// sigue depositando quien no haya actualizado) y v2 por las etiquetas. Sin esto,
 			// el correo de un contacto con la versión anterior se quedaría sin recoger.
 			got, err := n.mailboxFetchFrom(ai, dl)
-			gotBlind, errBlind := n.mailboxFetchBlindFrom(ai, labels, dl)
+			// Por lotes: el nodo atiende como mucho [mbxMaxLabels] por petición y descarta el
+			// resto sin decirlo (E-18).
+			gotBlind := 0
+			var errBlind error
+			for batch := range slices.Chunk(labels, mbxMaxLabels) {
+				g, e := n.mailboxFetchBlindFrom(ai, batch, dl)
+				gotBlind += g
+				if errBlind = e; e != nil {
+					break // el resto, a la siguiente retirada
+				}
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			total += got + gotBlind
@@ -1480,16 +1548,25 @@ type WakeHandler interface {
 // deposit can land on any of them, and each node only notifies its own mailbox), auto-
 // reconnecting (Cloudflare Free recycles WebSockets ~every 10 min; the node sends
 // keepalives every ~50 s against the ~100 s idle cut). Idempotent: a second call while
-// running is a no-op.
+// running is a no-op, unless the labels or the nodes changed.
+//
+// El nodo admite una suscripción por peer, con [mbxMaxLabels] como mucho: si hay más, se piden las
+// primeras (la app pone delante las que reciben depósitos ahora). Lo de las demás llega igual, en la
+// retirada del ciclo WAN.
 func (n *Node) StartWake(wakeAddrs string, labelsHex string, h WakeHandler) {
 	n.wakeMu.Lock()
 	defer n.wakeMu.Unlock()
 	labels := splitLines(labelsHex)
+	if len(labels) > mbxMaxLabels {
+		labels = labels[:mbxMaxLabels]
+	}
 	// Con etiquetas hay un motivo nuevo para reiniciar: rotan cada semana y cambian al añadir
 	// un contacto. Si el conjunto cambió, la suscripción vieja está pidiendo avisos de buzones
-	// que ya no son los suyos, así que se rehace. Si no cambió, sigue siendo idempotente.
+	// que ya no son los suyos, así que se rehace. Si no cambió, sigue siendo idempotente. Lo mismo
+	// si cambiaron los nodos: mirando solo las etiquetas, tras cambiar de nodo en Ajustes el aviso se
+	// quedaba en el viejo hasta que rotaran (E-18).
 	if n.wakeCancel != nil {
-		if sameLabels(n.wakeLabels, labels) {
+		if n.wakeNodes == wakeAddrs && sameLabels(n.wakeLabels, labels) {
 			return
 		}
 		n.wakeCancel()
@@ -1506,6 +1583,7 @@ func (n *Node) StartWake(wakeAddrs string, labelsHex string, h WakeHandler) {
 	ctx, cancel := context.WithCancel(n.ctx)
 	n.wakeCancel = cancel
 	n.wakeLabels = labels
+	n.wakeNodes = wakeAddrs
 	for _, ai := range nodes {
 		go n.wakeLoop(ctx, ai, labels, h)
 	}
@@ -1653,23 +1731,32 @@ const AdvertiseTimeout = 30 * time.Second
 //
 // El re-anuncio periódico no se pierde: lo hace el propio bucle WAN, que ya vuelve a llamar
 // aquí en cada ciclo y además rota la clave al cambiar el día.
-func (n *Node) Advertise(rendezvous string) {
-	if n.disc == nil {
+//
+// [timeoutMs] acota la llamada (0 = [AdvertiseTimeout]).
+func (n *Node) Advertise(rendezvous string, timeoutMs int) {
+	disc := n.discovery()
+	if disc == nil {
 		return // sin DHT todavía (LAN-only o antes de StartDHT): nada que publicar
 	}
-	ctx, cancel := context.WithTimeout(n.ctx, AdvertiseTimeout)
+	ctx, cancel := context.WithDeadline(n.ctx, deadlineFrom(timeoutMs, AdvertiseTimeout))
 	defer cancel()
-	_, _ = n.disc.Advertise(ctx, rendezvous)
+	_, _ = disc.Advertise(ctx, rendezvous)
 }
 
-// FindPeers looks up peers advertising under rendezvous (waiting up to timeoutSec),
+// FindPeers looks up peers advertising under rendezvous,
 // connects to each (best effort, so SendMessage can reuse the connection), and returns
 // their peer IDs (one per line), excluding self. Anyone can advertise under a key it has seen, so
 // both this Connect and the dials of the DHT query itself go through the gater (E-15).
-func (n *Node) FindPeers(rendezvous string, timeoutSec int) (string, error) {
-	ctx, cancel := context.WithTimeout(n.ctx, time.Duration(timeoutSec)*time.Second)
+//
+// [timeoutMs] acota la llamada entera, conexiones incluidas (0 = [defaultFindTimeout]).
+func (n *Node) FindPeers(rendezvous string, timeoutMs int) (string, error) {
+	disc := n.discovery()
+	if disc == nil {
+		return "", errors.New("sin DHT todavía")
+	}
+	ctx, cancel := context.WithDeadline(n.ctx, deadlineFrom(timeoutMs, defaultFindTimeout))
 	defer cancel()
-	ch, err := n.disc.FindPeers(ctx, rendezvous)
+	ch, err := disc.FindPeers(ctx, rendezvous)
 	if err != nil {
 		return "", err
 	}
@@ -1705,8 +1792,11 @@ func (n *Node) Close() error {
 	if n.cancel != nil {
 		n.cancel()
 	}
-	if n.dht != nil {
-		_ = n.dht.Close()
+	n.dhtMu.Lock()
+	kad := n.dht
+	n.dhtMu.Unlock()
+	if kad != nil {
+		_ = kad.Close()
 	}
 	return n.h.Close()
 }

@@ -129,10 +129,10 @@ func TestRelayNoVeLoQueViajaPorElCircuito(t *testing.T) {
 	g := &grabadorLlamada{frames: make(chan []byte, 4), fin: make(chan error, 4)}
 	b.SetCallHandler(g)
 
-	if r := a.ReserveRelay(relayAddr); !strings.HasPrefix(r, "OK") {
+	if r := a.ReserveRelay(relayAddr, 0); !strings.HasPrefix(r, "OK") {
 		t.Fatalf("A reserve: %s", r)
 	}
-	if r := b.ReserveRelay(relayAddr); !strings.HasPrefix(r, "OK") {
+	if r := b.ReserveRelay(relayAddr, 0); !strings.HasPrefix(r, "OK") {
 		t.Fatalf("B reserve: %s", r)
 	}
 

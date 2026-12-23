@@ -58,13 +58,29 @@ class ChatServiceTest {
         }
         override suspend fun stop() = Unit
         val announced = mutableListOf<ByteArray>()
-        override suspend fun announce(rendezvous: ByteArray) { announced.add(rendezvous) }
-        override suspend fun findPeers(rendezvous: ByteArray): List<String> = emptyList()
+        /** Plazos que recibieron las últimas llamadas al puente. */
+        var lastAnnounceTimeoutMs = -1L
+        var lastFindTimeoutMs = -1L
+        var lastReserveTimeoutMs = -1L
+        // Estos dos entran con `withContext(Dispatchers.IO)`, que no empieza si ya está cancelado.
+        override suspend fun announce(rendezvous: ByteArray, timeoutMs: Long) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            lastAnnounceTimeoutMs = timeoutMs
+            announced.add(rendezvous)
+        }
+        /** Se ejecuta en cada búsqueda (una DHT lenta, o un contacto anunciado que ya no contesta). */
+        var duringFind: (suspend () -> Unit)? = null
+        override suspend fun findPeers(rendezvous: ByteArray, timeoutMs: Long): List<String> {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            lastFindTimeoutMs = timeoutMs
+            duringFind?.invoke()
+            return emptyList()
+        }
         override suspend fun bootstrap(): String? = bootstrapAddr
         override suspend fun setBootstrap(addr: String) { lastSetBootstrap = addr }
         var connectCalls = 0
-        /** Plazo que recibió el último `connectDht` (lo que se le pasa al puente). */
-        var lastConnectTimeoutMs = -1L
+        /** Plazo que recibió cada `connectDht` (lo que se le pasa al puente). */
+        val connectTimeouts = mutableListOf<Long>()
         /**
          * Simula un nodo que acepta el TCP y deja el handshake colgado. Bloquea **como el puente
          * real** (D-1 de docs/AUDITORIA-2026-12-14.md): no obedece a la cancelación y solo
@@ -77,12 +93,12 @@ class ChatServiceTest {
         override suspend fun connectDht(bootstrap: String, timeoutMs: Long) {
             connectCalls++
             connectedBootstrap = bootstrap
-            lastConnectTimeoutMs = timeoutMs
+            connectTimeouts += timeoutMs
             if (hangOnConnect) blockLikeTheBridge(timeoutMs)
             if (failOnConnect) error("connect bootstrap: i/o timeout")
         }
         override suspend fun selfAddrs(): List<String> = emptyList()
-        override suspend fun reserveRelay(): String = ""
+        override suspend fun reserveRelay(timeoutMs: Long): String { lastReserveTimeoutMs = timeoutMs; return "" }
         override suspend fun pingProbe(count: Int, intervalMs: Int): String =
             "n=$count/$count min=1ms p50=1ms p95=2ms max=3ms"
         override val incomingCallStreams =
@@ -123,15 +139,15 @@ class ChatServiceTest {
         var fetchedLabels: String = ""
         /** Simula un nodo que acepta la retirada y no contesta nunca (bloquea como el puente). */
         var hangOnFetch = false
-        /** Plazo que recibió la última retirada (lo que se le pasa al puente). */
-        var lastFetchTimeoutMs = -1L
+        /** Plazo que recibió cada retirada (lo que se le pasa al puente). */
+        val fetchTimeouts = mutableListOf<Long>()
         /** Si está puesta, cada retirada espera a que se complete (una retirada lenta, en curso). */
         var fetchGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         var fetchesInFlight = 0
         var maxFetchesInFlight = 0
         override suspend fun fetchMailbox(labels: String, timeoutMs: Long): Int {
             fetchCalls++
-            lastFetchTimeoutMs = timeoutMs
+            fetchTimeouts += timeoutMs
             if (hangOnFetch) blockLikeTheBridge(timeoutMs)
             fetchGate?.let { gate ->
                 fetchesInFlight++
@@ -143,7 +159,15 @@ class ChatServiceTest {
         }
         var wakeRunning = false
         var wakeLabels: String = ""
-        override suspend fun startWake(labels: String) { wakeRunning = true; wakeLabels = labels }
+        /** Lo que tarda `startWake` en surtir efecto: cruza a Go, y eso no se cancela. */
+        var startWakeDelayMs = 0L
+        override suspend fun startWake(labels: String) {
+            if (startWakeDelayMs > 0) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                kotlinx.coroutines.delay(startWakeDelayMs)
+            }
+            wakeRunning = true
+            wakeLabels = labels
+        }
         override suspend fun stopWake() { wakeRunning = false }
         var wakeUp = false
         override suspend fun wakeConnected(): Boolean = wakeUp
@@ -3876,16 +3900,16 @@ class ChatServiceTest {
         val signaling = FakeSignaling().apply { bootstrapAddr = validAddr }
         val chat = ChatService(signaling, cipher, FakeMessages(), FakeContacts(emptyList()), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
 
+        // El latido arranca también el bucle WAN y los dos corren a la vez: se miran los plazos de ambos.
         chat.pollOnce()
-        assertTrue(signaling.lastConnectTimeoutMs in 1 until ChatService.POLL_CONNECT_BUDGET_MS)
-        assertTrue(signaling.lastFetchTimeoutMs in 1 until ChatService.POLL_MAILBOX_BUDGET_MS)
-
-        signaling.lastConnectTimeoutMs = -1
-        signaling.lastFetchTimeoutMs = -1
-        chat.setBootstrap(validAddr)
         testScheduler.runCurrent()
-        assertTrue(signaling.lastConnectTimeoutMs in 1 until ChatService.CONNECT_BUDGET_MS)
-        assertTrue(signaling.lastFetchTimeoutMs in 1 until ChatService.MAILBOX_BUDGET_MS)
+        val (latido, ciclo) = signaling.connectTimeouts.sorted().also { assertEquals("$it", 2, it.size) }
+        assertTrue("$latido", latido in 1 until ChatService.POLL_CONNECT_BUDGET_MS)
+        assertTrue("$ciclo", ciclo in ChatService.POLL_CONNECT_BUDGET_MS until ChatService.CONNECT_BUDGET_MS)
+        val (retiraLatido, retiraCiclo) = signaling.fetchTimeouts.sorted().also { assertEquals("$it", 2, it.size) }
+        assertTrue("$retiraLatido", retiraLatido in 1 until ChatService.POLL_MAILBOX_BUDGET_MS)
+        assertTrue("$retiraCiclo", retiraCiclo in ChatService.POLL_MAILBOX_BUDGET_MS until ChatService.MAILBOX_BUDGET_MS)
+        chat.setBootstrap("")
     }
 
     /** Con el puente colgado en la conexión y en el buzón, un ciclo WAN termina en su plazo. */
@@ -4240,6 +4264,142 @@ class ChatServiceTest {
             assertTrue(r.messages.saved.isEmpty())
             assertTrue(r.signaling.sentAll.isEmpty())
         }
+    }
+
+    // --- Concurrencia de la WAN (E-18, docs/AUDITORIA-2026-12-18.md) -------------------------
+
+    /**
+     * Un aviso retira el buzón fuera del colector de eventos. Dentro, una retirada (hasta 45 s)
+     * paraba todo lo que viene detrás, y con 64 avisos en cola también las llamadas entrantes,
+     * que salen del mismo flujo del nodo.
+     */
+    @Test
+    fun `una retirada en marcha no para los demas eventos ni se repite por cada aviso`() = runTest {
+        val puerta = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val signaling = FakeSignaling().apply { fetchGate = puerta }
+        val chat = servicio(signaling, FakeMessages(), backgroundScope)
+        testScheduler.runCurrent()
+
+        val eventos = backgroundScope.launch {
+            signaling.events.emit(SignalingEvent.WakeReceived)
+            repeat(20) { signaling.events.emit(SignalingEvent.WakeReceived) }
+            signaling.events.emit(SignalingEvent.PeerFound("peer-lucia"))
+        }
+        testScheduler.runCurrent()
+        assertTrue("los eventos esperan a la retirada", eventos.isCompleted)
+        assertEquals(setOf("peer-lucia"), chat.onlinePeers.value)
+        assertEquals(1, signaling.fetchCalls)
+
+        // Los 20 que llegaron mientras tanto piden una retirada más, no veinte.
+        puerta.complete(Unit)
+        testScheduler.runCurrent()
+        assertEquals(2, signaling.fetchCalls)
+    }
+
+    /** Apagar la WAN gana aunque el encendido del wake esté a medias (cruza a Go y no se cancela). */
+    @Test
+    fun `apagar la WAN corta el wake aunque se estuviera encendiendo`() = runTest {
+        val signaling = FakeSignaling().apply { startWakeDelayMs = 1_000L }
+        val chat = servicio(signaling, FakeMessages(), backgroundScope)
+        chat.setBootstrap(validAddr)
+        testScheduler.runCurrent()
+        chat.setBootstrap("")
+        kotlinx.coroutines.delay(10_000L)
+        assertFalse("con la WAN apagada el wake sigue abierto", signaling.wakeRunning)
+
+        // Y al revés: encender justo después de apagar lo deja encendido, sin esperar a otro ciclo.
+        chat.setBootstrap(validAddr)
+        chat.setBootstrap("")
+        chat.setBootstrap(validAddr)
+        kotlinx.coroutines.delay(5_000L)
+        assertTrue("con la WAN encendida no hay wake", signaling.wakeRunning)
+        chat.setBootstrap("")
+    }
+
+    /**
+     * Con unos pocos contactos anunciados que ya no contestan, la búsqueda agota el plazo del paso.
+     * El ciclo siguiente sigue por donde se quedó: empezando siempre por los mismos, los de detrás
+     * no se anunciaban nunca y no había conexión directa con ellos.
+     */
+    @Test
+    fun `los contactos del final de la lista tambien se anuncian aunque la busqueda sea lenta`() = runTest {
+        val signaling = FakeSignaling().apply {
+            duringFind = { runCatching { blockLikeTheBridge(20_000L) } }
+            wakeUp = true
+        }
+        val todos = (1..8).map { contact.copy(id = "c$it", peerId = "peer-$it", sharedSecret = ByteArray(32) { b -> (b + it).toByte() }) }
+        val chat = ChatService(signaling, cipher, FakeMessages(), FakeContacts(todos), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+        chat.setBootstrap(validAddr)
+        kotlinx.coroutines.delay(4 * (ChatService.WAKE_IDLE_MS + ChatService.RENDEZVOUS_BUDGET_MS))
+        val anunciados = todos.filter { c ->
+            RendezvousService().rendezvousWindow(c.sharedSecret!!).any { k -> signaling.announced.any { it.contentEquals(k) } }
+        }
+        assertEquals("log=${chat.log.value}", todos.map { it.id }, anunciados.map { it.id })
+        chat.setBootstrap("")
+    }
+
+    /**
+     * El nodo solo avisa de las primeras 1024 etiquetas. Los depósitos van siempre bajo la de la
+     * semana en curso, así que esas van delante: caben 1024 contactos en vez de unos 500 al azar.
+     */
+    @Test
+    fun `las etiquetas de la semana en curso van delante`() = runTest {
+        val signaling = FakeSignaling()
+        val todos = (1..40).map { contact.copy(id = "c$it", peerId = "peer-$it", sharedSecret = ByteArray(32) { b -> (b + it).toByte() }) }
+        val chat = ChatService(signaling, cipher, FakeMessages(), FakeContacts(todos), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+        chat.setBootstrap(validAddr)
+        testScheduler.runCurrent()
+        val yo = FakeKeyExchange().localPeerId()
+        val deEstaSemana = todos.map { MailboxLabel.toHex(MailboxLabel.inbox(it.sharedSecret!!, yo, it.peerId).first()) }
+        assertEquals(80, signaling.wakeLabels.lines().size)
+        assertEquals(deEstaSemana.toSet(), signaling.wakeLabels.lines().take(40).toSet())
+        chat.setBootstrap("")
+    }
+
+    /**
+     * El latido corta `start()` a los 10 s. Si el host tardaba más, el arranque moría a medias, constaba
+     * como hecho y el bucle WAN no se encendía nunca en ese proceso, ni al abrir la app.
+     */
+    @Test
+    fun `un latido que corta el arranque no deja la WAN apagada`() = runTest {
+        val base = FakeSignaling().apply { bootstrapAddr = validAddr }
+        val signaling = object : ISignalingService by base {
+            override suspend fun start() { runCatching { blockLikeTheBridge(12_000L) } }
+        }
+        // Como Room: una consulta no empieza si quien la pide ya está cancelado.
+        val messages = object : MessageRepository by FakeMessages() {
+            override suspend fun findByStatus(status: MessageStatus, limit: Int): List<Message> {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                return emptyList()
+            }
+        }
+        val chat = ChatService(signaling, cipher, messages, FakeContacts(emptyList()), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+        chat.pollOnce()
+        chat.start()
+        testScheduler.runCurrent()
+        assertEquals("log=${chat.log.value}", WanStatus.CONNECTED, chat.wanStatus.value)
+        chat.setBootstrap("")
+    }
+
+    /** D-1 en los tres pasos que faltaban: el puente recibe un plazo, y menor que el del paso. */
+    @Test
+    fun `la reserva y el rendezvous tambien pasan su plazo al puente`() = runTest {
+        val signaling = FakeSignaling()
+        val chat = servicio(signaling, FakeMessages(), backgroundScope)
+        chat.setBootstrap(validAddr)
+        testScheduler.runCurrent()
+        assertTrue("${signaling.lastReserveTimeoutMs}", signaling.lastReserveTimeoutMs in 1 until ChatService.RELAY_BUDGET_MS)
+        assertTrue("${signaling.lastAnnounceTimeoutMs}", signaling.lastAnnounceTimeoutMs in 1..Budgets.ANNOUNCE_MS)
+        assertTrue("${signaling.lastFindTimeoutMs}", signaling.lastFindTimeoutMs in 1..Budgets.FIND_MS)
+        chat.setBootstrap("")
+
+        // Con poco tiempo por delante, lo que queda; y sin tiempo, ni se llama.
+        signaling.announced.clear()
+        chat.announceAndFind(budgetMs = 5_000L)
+        assertTrue("${signaling.lastFindTimeoutMs}", signaling.lastFindTimeoutMs in 1..4_000L)
+        signaling.announced.clear()
+        chat.announceAndFind(budgetMs = 1_500L)
+        assertTrue(signaling.announced.isEmpty())
     }
 }
 

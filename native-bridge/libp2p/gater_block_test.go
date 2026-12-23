@@ -41,9 +41,9 @@ func findUntil(t *testing.T, seeker *Node, rdv, want string, providers ...*Node)
 	deadline := time.Now().Add(40 * time.Second)
 	for time.Now().Before(deadline) {
 		for _, p := range providers {
-			p.Advertise(rdv)
+			p.Advertise(rdv, 0)
 		}
-		res, err := seeker.FindPeers(rdv, 5)
+		res, err := seeker.FindPeers(rdv, 5000)
 		if err != nil {
 			t.Fatalf("FindPeers: %v", err)
 		}
@@ -85,9 +85,9 @@ func strangerUnderRendezvous(t *testing.T, strangerIsDhtServer bool) int64 {
 		t.Fatalf("móvil: %v", err)
 	}
 	const rdv = "krypta-e15-rendezvous"
-	extraño.Advertise(rdv)
+	extraño.Advertise(rdv, 0)
 	findUntil(t, movil, rdv, amigo.PeerID(), amigo, extraño)
-	movil.Advertise(rdv)
+	movil.Advertise(rdv, 0)
 	time.Sleep(500 * time.Millisecond)
 	return vistas.Load()
 }

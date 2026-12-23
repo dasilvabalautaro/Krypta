@@ -14,6 +14,7 @@ import chat.neto.krypta.core.model.MessageStatus
 import chat.neto.krypta.core.repository.ContactRepository
 import chat.neto.krypta.core.repository.MessageRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -227,6 +228,14 @@ class ChatService @Inject constructor(
     /** Escribe una línea en el panel de diagnóstico desde fuera (p. ej. datos del dispositivo). */
     override fun diagnose(msg: String) = logLine(msg)
 
+    /**
+     * Avisos de correo por atender. La retirada va fuera del colector de eventos: dentro lo paraba
+     * hasta 45 s, y con la cola llena también a las llamadas entrantes, que salen del mismo flujo del
+     * nodo (E-18). CONFLATED: los avisos que llegan durante una retirada (uno por trozo de un archivo)
+     * piden una más, no una cada uno.
+     */
+    private val wakeFetch = Channel<Unit>(Channel.CONFLATED)
+
     init {
         // Sobres del buzón: se procesan AQUÍ, síncronos, y solo se confirma (ack → borrado
         // en el nodo) lo que persistió sin error; un fallo deja el sobre en el buzón y el
@@ -270,6 +279,9 @@ class ChatService @Inject constructor(
             result.isSuccess
         }
         scope.launch {
+            for (aviso in wakeFetch) runSuspendCatching { fetchMailbox(MAILBOX_BUDGET_MS) }
+        }
+        scope.launch {
             signaling.events.collect { event ->
                 when (event) {
                     is SignalingEvent.MessageReceived -> {
@@ -288,10 +300,8 @@ class ChatService @Inject constructor(
                         _onlinePeers.update { it + event.contactId }
                         logLine("● en línea: ${short(event.contactId)}")
                     }
-                    is SignalingEvent.WakeReceived -> {
-                        // El nodo avisa de correo (o el stream de wake reconectó): retirar ya.
-                        fetchMailbox(MAILBOX_BUDGET_MS)
-                    }
+                    // El nodo avisa de correo (o el stream de wake reconectó): retirar ya.
+                    is SignalingEvent.WakeReceived -> wakeFetch.trySend(Unit)
                     is SignalingEvent.Failure ->
                         logLine("⚠ ${event.cause.message ?: event.cause}")
                 }
@@ -299,16 +309,21 @@ class ChatService @Inject constructor(
         }
     }
 
-    private val startedOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val starting by lazy { scope.launch { startOnce() } }
 
     /**
      * Arranca el nodo y el descubrimiento: host + mDNS (LAN, pruebas) y, si hay un nodo
      * bootstrap configurado, lanza el bucle WAN (DHT + rendezvous, auto-reparable).
-     * Idempotente: lo llaman tanto el `ChatViewModel` (UI) como el `KryptaForegroundService`
-     * y solo el primero hace el trabajo.
+     * Idempotente: lo llaman el `ChatViewModel` (UI), el `KryptaForegroundService` y el latido; el
+     * trabajo se hace una vez y todos esperan a que termine.
+     *
+     * Corre en el [scope], no en la corrutina de quien llama. El latido le pone un plazo, y si vencía
+     * con el arranque a medias (el sistema congela el proceso, por ejemplo) lo cortaba antes de
+     * encender la WAN; como ya constaba como hecho, en ese proceso no había bucle WAN nunca más.
      */
-    override suspend fun start() {
-        if (!startedOnce.compareAndSet(false, true)) return
+    override suspend fun start() = starting.join()
+
+    private suspend fun startOnce() {
         // El arranque del host/mDNS es best-effort: si falla (p. ej. en datos móviles, sin
         // interfaz multicast para mDNS) NO debe impedir el WAN, que es el camino principal de
         // Krypta. El bucle WAN es auto-reparable, así que reintentará `connectDht` si hiciera
@@ -533,7 +548,7 @@ class ChatService @Inject constructor(
      * la anuncia el propio host (AddrsFactory en Go). Loguea solo al cambiar el estado.
      */
     private suspend fun logRelayStatus() {
-        val res = runSuspendCatching { signaling.reserveRelay() }.getOrElse { it.message ?: "error" }
+        val res = runSuspendCatching { signaling.reserveRelay(bridgeTimeout(RELAY_BUDGET_MS)) }.getOrElse { it.message ?: "error" }
         val state = relayState(res)
         if (state != lastReserveResult) {
             lastReserveResult = state
@@ -565,11 +580,12 @@ class ChatService @Inject constructor(
         val me = runCatching { keyExchange.localPeerId() }.getOrNull() ?: return ""
         val all = runCatching { contacts.observeAll().first() }.getOrDefault(emptyList())
             .filter { it.sharedSecret != null && !it.blocked }
-        val index = HashMap<String, String>(all.size * 2)
-        for (c in all) {
-            for (label in MailboxLabel.inbox(c.sharedSecret!!, me, c.peerId)) {
-                index[MailboxLabel.toHex(label)] = c.id
-            }
+        val byContact = all.map { it.id to MailboxLabel.inbox(it.sharedSecret!!, me, it.peerId) }
+        // Delante, las de la semana en curso de todos: son las que reciben depósitos, y el nodo solo
+        // avisa de las primeras 1024 (E-18). La retirada las pide todas, por lotes.
+        val index = LinkedHashMap<String, String>(all.size * 4)
+        for (week in 0 until (byContact.maxOfOrNull { it.second.size } ?: 0)) {
+            for ((id, labels) in byContact) labels.getOrNull(week)?.let { index[MailboxLabel.toHex(it)] = id }
         }
         labelIndex = index
         return index.keys.joinToString("\n")
@@ -585,8 +601,20 @@ class ChatService @Inject constructor(
         return labelIndex[label]?.let { contacts.findById(it) }
     }
 
-    /** Interno (no privado) para poder ejercitarlo desde los tests del módulo. */
-    internal suspend fun announceAndFind() {
+    /** El último contacto que se anunció: el ciclo siguiente sigue por el de detrás. */
+    @Volatile
+    private var lastAnnounced: String? = null
+
+    /**
+     * Anuncia y busca a cada contacto hasta agotar [budgetMs]. Buscar a uno que se anunció hoy y ya no
+     * contesta puede costar 20 s, así que con unos pocos el paso no llega al final de la lista. Por
+     * eso cada ciclo sigue por donde se quedó el anterior: empezando siempre por los mismos, los de
+     * detrás no se anunciaban nunca y no había conexión directa con ellos (E-18).
+     *
+     * Interno (no privado) para poder ejercitarlo desde los tests del módulo.
+     */
+    internal suspend fun announceAndFind(budgetMs: Long = RENDEZVOUS_BUDGET_MS) {
+        val deadline = monotonicMs() + bridgeTimeout(budgetMs)
         val targets = runSuspendCatching { contacts.observeAll().first() }
             .getOrDefault(emptyList())
             // El bloqueado se cae del rendezvous: se deja de anunciar el punto de cita
@@ -597,7 +625,16 @@ class ChatService @Inject constructor(
         // puede haberse quedado viejo si el usuario ha bloqueado a alguien mientras tanto.
         refreshAllowedPeers()
         if (targets.isNotEmpty()) logLine("rendezvous: anunciando a ${targets.size} contacto(s)")
-        for (contact in targets) {
+        val first = targets.indexOfFirst { it.id == lastAnnounced } + 1
+        val turns = targets.drop(first) + targets.take(first)
+        for ((done, contact) in turns.withIndex()) {
+            if (deadline - monotonicMs() < MIN_BRIDGE_TIMEOUT_MS) {
+                logLine("rendezvous: sin tiempo para ${turns.size - done} contacto(s), van en el próximo ciclo")
+                break
+            }
+            // Lo que se le da al puente: su tope, o lo que quede del paso si es menos (D-1). Con el
+            // plazo ya vencido no se pasa 0, que para el puente es «el de por defecto».
+            fun left(max: Long) = (deadline - monotonicMs()).coerceIn(1L, max)
             // Ventana de solape al cambiar de día (ver RendezvousService.rendezvousWindow):
             // en el cambio de fecha UTC se anuncian y buscan las dos claves contiguas, para
             // que dos móviles que roten con unos segundos de diferencia sigan encontrándose.
@@ -605,10 +642,11 @@ class ChatService @Inject constructor(
             // Si vence el plazo del paso, se sale del bucle en vez de anotar un error por cada
             // contacto que queda (§5.3 de docs/AUDITORIA-2026-12-14.md).
             runSuspendCatching {
-                var hit = false
-                for (rdv in keys) {
-                    signaling.announce(rdv)
-                    if (!hit) hit = signaling.findPeers(rdv).any { it == contact.peerId }
+                // Primero anunciar, que es rápido y de lo que depende que el otro nos encuentre.
+                for (rdv in keys) signaling.announce(rdv, left(Budgets.ANNOUNCE_MS))
+                lastAnnounced = contact.id
+                val hit = keys.any { rdv ->
+                    signaling.findPeers(rdv, left(Budgets.FIND_MS)).any { it == contact.peerId }
                 }
                 if (hit != lastFound[contact.peerId]) {
                     lastFound[contact.peerId] = hit

@@ -19,7 +19,7 @@ func TestReserveAgainstLocalNode(t *testing.T) {
 	}
 	defer n.Close()
 
-	res := n.ReserveRelay(relay)
+	res := n.ReserveRelay(relay, 0)
 	t.Logf("ReserveRelay -> %q", res)
 	if !strings.HasPrefix(res, "OK") {
 		t.Fatalf("reservation failed: %s", res)

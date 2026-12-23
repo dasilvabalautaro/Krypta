@@ -127,7 +127,7 @@ func TestGaterCortaLaEntradaPorRelay(t *testing.T) {
 		t.Fatalf("víctima: %v", err)
 	}
 	defer victima.Close()
-	if r := victima.ReserveRelay(relayAddr); len(r) < 2 || r[:2] != "OK" {
+	if r := victima.ReserveRelay(relayAddr, 0); len(r) < 2 || r[:2] != "OK" {
 		t.Fatalf("reserva de relay: %s", r)
 	}
 

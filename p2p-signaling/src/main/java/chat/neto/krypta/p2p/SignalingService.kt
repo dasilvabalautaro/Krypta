@@ -112,13 +112,13 @@ class SignalingService @Inject constructor(
 
     override suspend fun stop() = node.stop()
 
-    override suspend fun announce(rendezvous: ByteArray) {
+    override suspend fun announce(rendezvous: ByteArray, timeoutMs: Long) {
         // Publica el rendezvous diario en la DHT (provide). Requiere host + DHT arrancados.
-        node.advertise(rendezvous)
+        node.advertise(rendezvous, timeoutMs)
     }
 
-    override suspend fun findPeers(rendezvous: ByteArray): List<String> =
-        node.findPeers(rendezvous)
+    override suspend fun findPeers(rendezvous: ByteArray, timeoutMs: Long): List<String> =
+        node.findPeers(rendezvous, timeoutMs)
 
     override suspend fun bootstrap(): String? = node.savedBootstrap()
 
@@ -134,8 +134,8 @@ class SignalingService @Inject constructor(
     override suspend fun selfAddrs(): List<String> =
         node.listenAddrs().split("\n").filter { it.isNotBlank() }
 
-    override suspend fun reserveRelay(): String =
-        node.reserveRelay(node.savedBootstrap().orEmpty())
+    override suspend fun reserveRelay(timeoutMs: Long): String =
+        node.reserveRelay(node.savedBootstrap().orEmpty(), timeoutMs)
 
     override suspend fun pingProbe(count: Int, intervalMs: Int): String =
         node.pingProbe(count, intervalMs)

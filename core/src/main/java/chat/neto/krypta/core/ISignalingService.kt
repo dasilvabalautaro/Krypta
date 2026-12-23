@@ -46,11 +46,14 @@ interface ISignalingService {
     /** Activa o desactiva el descubrimiento en la red local. */
     suspend fun setLanDiscovery(enabled: Boolean) {}
 
-    /** Publica el punto de encuentro diario derivado por HKDF para ser descubierto. */
-    suspend fun announce(rendezvous: ByteArray)
+    /**
+     * Publica el punto de encuentro diario derivado por HKDF para ser descubierto. [timeoutMs]
+     * acota la llamada en la capa que bloquea, como en [fetchMailbox]; 0 = el plazo por defecto.
+     */
+    suspend fun announce(rendezvous: ByteArray, timeoutMs: Long = 0)
 
-    /** Busca peers anunciados bajo [rendezvous] (los conecta); devuelve sus PeerID. */
-    suspend fun findPeers(rendezvous: ByteArray): List<String>
+    /** Busca peers anunciados bajo [rendezvous] (los conecta); devuelve sus PeerID. Plazo, ídem. */
+    suspend fun findPeers(rendezvous: ByteArray, timeoutMs: Long = 0): List<String>
 
     /** Envía un blob cifrado a un contacto (stream directo u offline vía buzón). */
     suspend fun send(contact: Contact, ciphertext: ByteArray)
@@ -132,8 +135,11 @@ interface ISignalingService {
     /** Multiaddrs propias de escucha/anunciadas (incluye `/p2p-circuit` si hay reserva de relay). */
     suspend fun selfAddrs(): List<String>
 
-    /** Fuerza/renueva la reserva de Circuit Relay v2 en el nodo bootstrap; "" (OK) o error. */
-    suspend fun reserveRelay(): String
+    /**
+     * Fuerza/renueva la reserva de Circuit Relay v2 en los nodos configurados, y desde ahí se anuncia
+     * la dirección por ellos. Devuelve el estado de cada uno. Plazo, como en [announce].
+     */
+    suspend fun reserveRelay(timeoutMs: Long = 0): String
 
     /**
      * Sonda de latencia contra el nodo bootstrap (gate de llamadas, Fase 7a): [count]

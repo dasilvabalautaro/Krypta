@@ -28,13 +28,13 @@ func TestAdvertiseIsSinglePass(t *testing.T) {
 
 	const key = "krypta-test-advertise-leak"
 	// Una primera llamada para que se asienten las goroutines transitorias de la DHT.
-	n.Advertise(key)
+	n.Advertise(key, 0)
 	settle()
 	before := runtime.NumGoroutine()
 
 	const calls = 30
 	for i := 0; i < calls; i++ {
-		n.Advertise(key)
+		n.Advertise(key, 0)
 	}
 	settle()
 	after := runtime.NumGoroutine()
@@ -54,7 +54,7 @@ func TestAdvertiseWithoutDhtIsNoop(t *testing.T) {
 		t.Fatalf("NewNode: %v", err)
 	}
 	defer n.Close()
-	n.Advertise("krypta-test-sin-dht") // no debe entrar en pánico
+	n.Advertise("krypta-test-sin-dht", 0) // no debe entrar en pánico
 }
 
 func settle() {

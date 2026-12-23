@@ -22,6 +22,9 @@ object Budgets {
     const val RELAY_BUDGET_MS = 30_000L
     const val RENDEZVOUS_BUDGET_MS = 45_000L
     const val CYCLE_BUDGET_MS = 150_000L
+    // Topes de cada llamada del paso de rendezvous; el que manda es lo que quede del paso, si es menos.
+    const val ANNOUNCE_MS = 30_000L
+    const val FIND_MS = 20_000L
 
     // Latido (O-5): la suma cabe en [POLL_BUDGET_MS], y ese en el wake lock del receptor
     // (`HeartbeatReceiver.WAKELOCK_MS`) y en el plazo de un broadcast en segundo plano.

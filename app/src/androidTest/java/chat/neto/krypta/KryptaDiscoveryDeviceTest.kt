@@ -45,7 +45,7 @@ class KryptaDiscoveryDeviceTest {
             var found = emptyList<String>()
             var attempts = 0
             while (found.isEmpty() && attempts < 10) {
-                found = node.findPeers(rdv, 5)
+                found = node.findPeers(rdv, 5_000)
                 attempts++
             }
             assertTrue("no peers discovered under rendezvous via DHT", found.isNotEmpty())

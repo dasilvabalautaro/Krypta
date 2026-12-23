@@ -47,10 +47,10 @@ func TestRelayMessagingLocal(t *testing.T) {
 	rh := &recvHandler{got: make(chan []byte, 1)}
 	b.SetMessageHandler(rh)
 
-	if r := a.ReserveRelay(relayAddr); r[:2] != "OK" {
+	if r := a.ReserveRelay(relayAddr, 0); r[:2] != "OK" {
 		t.Fatalf("A reserve: %s", r)
 	}
-	if r := b.ReserveRelay(relayAddr); r[:2] != "OK" {
+	if r := b.ReserveRelay(relayAddr, 0); r[:2] != "OK" {
 		t.Fatalf("B reserve: %s", r)
 	}
 

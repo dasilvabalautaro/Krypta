@@ -52,9 +52,9 @@ func TestRendezvousDiscovery(t *testing.T) {
 	// WAN de la app, así que aquí el test lo imita reanunciando en cada vuelta.
 	deadline := time.Now().Add(40 * time.Second)
 	for time.Now().Before(deadline) {
-		a.Advertise(rendezvous)
-		b.Advertise(rendezvous)
-		res, err := b.FindPeers(rendezvous, 5)
+		a.Advertise(rendezvous, 0)
+		b.Advertise(rendezvous, 0)
+		res, err := b.FindPeers(rendezvous, 5000)
 		if err != nil {
 			t.Fatalf("B FindPeers: %v", err)
 		}
@@ -113,7 +113,7 @@ func TestMessageExchange(t *testing.T) {
 	}
 	cap := &capture{ch: make(chan string, 1)}
 	a.SetMessageHandler(cap)
-	a.Advertise("krypta-msg-test")
+	a.Advertise("krypta-msg-test", 0)
 
 	b, err := NewNode()
 	if err != nil {
@@ -127,7 +127,7 @@ func TestMessageExchange(t *testing.T) {
 	// discover A (also connects to it) before sending
 	deadline := time.Now().Add(40 * time.Second)
 	for time.Now().Before(deadline) {
-		ids, err := b.FindPeers("krypta-msg-test", 5)
+		ids, err := b.FindPeers("krypta-msg-test", 5000)
 		if err != nil {
 			t.Fatalf("FindPeers: %v", err)
 		}

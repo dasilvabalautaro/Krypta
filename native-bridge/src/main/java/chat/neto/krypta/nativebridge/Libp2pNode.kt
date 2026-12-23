@@ -291,9 +291,9 @@ class Libp2pNode @Inject constructor(
         Unit
     }
 
-    /** Reserva explícita de Circuit Relay v2 en [addrs]; "" (OK) o texto de error. */
-    suspend fun reserveRelay(addrs: String): String = withContext(Dispatchers.IO) {
-        node?.reserveRelay(addrs) ?: "nodo no iniciado"
+    /** Reserva explícita de Circuit Relay v2 en [addrs]; el estado de cada uno. Plazo, en Go. */
+    suspend fun reserveRelay(addrs: String, timeoutMs: Long = 0): String = withContext(Dispatchers.IO) {
+        node?.reserveRelay(addrs, timeoutMs) ?: "nodo no iniciado"
     }
 
     /**
@@ -365,15 +365,15 @@ class Libp2pNode @Inject constructor(
     }
 
     /** Anuncia este nodo bajo el rendezvous diario (bytes HKDF) en la DHT. */
-    suspend fun advertise(rendezvous: ByteArray) = withContext(Dispatchers.IO) {
-        node?.advertise(rendezvous.toHex())
+    suspend fun advertise(rendezvous: ByteArray, timeoutMs: Long = 0) = withContext(Dispatchers.IO) {
+        node?.advertise(rendezvous.toHex(), timeoutMs)
         Unit
     }
 
     /** Busca peers anunciados bajo el rendezvous; devuelve sus PeerID. */
-    suspend fun findPeers(rendezvous: ByteArray, timeoutSec: Long = 20): List<String> =
+    suspend fun findPeers(rendezvous: ByteArray, timeoutMs: Long = 0): List<String> =
         withContext(Dispatchers.IO) {
-            val res = node?.findPeers(rendezvous.toHex(), timeoutSec).orEmpty()
+            val res = node?.findPeers(rendezvous.toHex(), timeoutMs).orEmpty()
             if (res.isEmpty()) emptyList() else res.split("\n").distinct()
         }
 

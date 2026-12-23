@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Lo que hace cada ciclo WAN; lo pone [ChatService], que es quien sabe de buzón y contactos. */
@@ -75,7 +77,19 @@ internal class WanLoop(
         bootstrapAddr = bootstrap
         synchronized(wanLock) { if (wanJob == null) wanJob = scope.launch { loop() } }
         // Stream ligero de wake: el nodo avisa al instante cuando hay correo en el buzón.
-        scope.launch { runCatching { signaling.startWake(steps.inboxLabels()) } }
+        scope.launch { runCatching { syncWake() } }
+    }
+
+    private val wakeLock = Mutex()
+
+    /**
+     * Deja el wake como toca **ahora**, encendido o apagado. Encender y apagar se lanzaban cada uno
+     * por su lado, y un encendido que tardara (cruza a Go, donde no se cancela) terminaba después
+     * del apagado: el wake seguía abierto en «solo LAN» (E-18). De uno en uno y leyendo el estado
+     * dentro, el último en pasar siempre ve el que vale.
+     */
+    private suspend fun syncWake() = wakeLock.withLock {
+        if (bootstrapAddr != null) signaling.startWake(steps.inboxLabels()) else signaling.stopWake()
     }
 
     /** Detiene el bucle WAN y vuelve a DISABLED (solo LAN/mDNS). */
@@ -85,7 +99,7 @@ internal class WanLoop(
             wanJob = null
         }
         bootstrapAddr = null
-        scope.launch { runCatching { signaling.stopWake() } }
+        scope.launch { runCatching { syncWake() } }
         _wanStatus.value = WanStatus.DISABLED
         logLine("WAN: desactivado (solo LAN)")
     }
@@ -152,7 +166,7 @@ internal class WanLoop(
         // El wake se re-arma cada ciclo: StartWake es idempotente en Go, y si la primera
         // llamada llegó sin host o sin lista de nodos, esta lo levanta en vez de quedarse
         // sin push para siempre.
-        step("wake", CONNECT_BUDGET_MS) { signaling.startWake(steps.inboxLabels()) }
+        step("wake", CONNECT_BUDGET_MS) { syncWake() }
 
         // Aunque el DHT no haya conectado: el buzón se retira por dial directo a cada nodo,
         // y es la vía que entrega los mensajes. Antes iba dentro del `if` del DHT, así que un
