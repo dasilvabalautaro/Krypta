@@ -85,13 +85,13 @@ del §6.
 | E-3 | Claves raíz guardadas con `.apply()`; `exitProcess(0)` tras importar `.krbk` | Media | **Bajo-Medio** | Arreglado; la probabilidad no se midió | 12 ✅ |
 | E-4 | La identidad cae a claro si falla el Keystore, sin avisar | Baja | Bajo | Confirmado y arreglado, con dos defectos más que salieron al reproducirlo | 11 |
 | E-5 | Secretos sin borrar de memoria; caché de `S` sin desalojo | Baja | Bajo | Caché confirmada y arreglada; poner a cero el resto se descarta, con motivo | 14 ✅ |
-| E-6 | Endurecimientos: arranque del nodo sin cerrojo, tipo Ed25519, tope de HKDF | Inform. | Informativo | Sin verificar | Oleada 3 |
+| E-6 | Endurecimientos: arranque del nodo sin cerrojo, tipo Ed25519, tope de HKDF, Base64 del `.krbk`, WAL al cifrar la base | Inform. | **Bajo** (por el WAL) | Comprobado: uno ya arreglado, tres sin efecto, y el del WAL **reproducido y sin arreglar** | 15 ✅ y 16 |
 | E-7 | R2 reinicia la sesión con una cabecera sin autenticar y destruye `nextPriv` | Media | Medio | ✅ Pérdida reproducida y arreglada (23 dic 2026) | 7 |
 | E-8 | `past`/`skipped`: desalojo prematuro, contaminación desde la época 0, `SkippedKey` sin `bound` | Media | Medio | Los tres confirmados y arreglados (tareas 7 y 8). `PN` no era el arreglo | 7 y 8 |
-| E-9 | `openDetachedZero` inalcanzable; P7/W-2 desfasadas; alcance de Tamarin | Inform. | Informativo | P7/W-2 confirmada (vía E-12); el resto sin verificar | 5 |
+| E-9 | `openDetachedZero` inalcanzable; P7/W-2 desfasadas; alcance de Tamarin | Inform. | Informativo | P7/W-2 y el alcance de M2b confirmados y corregidos; `openDetachedZero` sí se alcanza | 5 ✅, 8 ✅ y 15 ✅ |
 | E-10 | Atomicidad: efectos dentro de la transacción, `sincePrune`, borrado de contacto, `PENDING` | Media | Medio | Confirmado y arreglado (tareas 6b y 8) | 6b y 8 |
 | E-11 | `DiskFileStore`: `fileId` = `sent`/`staging`, colisiones entre chats, 32 MiB en memoria | Media | Medio | Reproducido y arreglado (23 dic 2026) | 9 |
-| E-12 | `deleteSession` borra las huellas fijadas de la época 0; bloqueos de linaje | Media | Medio | Borrado confirmado; los bloqueos sin verificar | 5 (y 7) |
+| E-12 | `deleteSession` borra las huellas fijadas de la época 0; bloqueos de linaje | Media | Medio | Borrado y bloqueos confirmados y arreglados | 5 ✅ y 7 ✅ |
 | E-13 | Un `V` suprimido congela la versión; `announcedProtocol` sin `MAX` | Media | Medio | Confirmado | 6 |
 | E-14 | `V` estático sin relleno (33 B); bordes del relleno; validación de sobres; reproducción por v1 | Baja | Bajo | **Confirmado y arreglado** (23 dic 2026), salvo `SMALL_MAX`, que no era un defecto | Oleada 3 |
 | E-15 | `FindPeers` conecta sin pasar por el filtro; bloquear no cierra conexiones | Media | Medio | Confirmado; hecho | 3 ✅ |
@@ -239,12 +239,43 @@ Tests: dos en `CallServiceTest`, que buscan las claves en un volcado (`HeapProbe
 guardar una; tres en `AesGcmMessageCipherTest` y uno en `ChatServiceTest`. **Sin comprobar en un móvil:** una
 llamada real (PRUEBAS-PENDIENTES §23).
 
-### E-6 (Informativo) — Endurecimientos
+### E-6 — Endurecimientos
 
-`Libp2pNode.start()` no tiene cerrojo. `PeerIDForIdentity`/`SharedSecretFor` no comprueban que la
-clave sea Ed25519. `Hkdf.derive` no limita `length` a 255·32. `IdentityBackup.decode` puede
-lanzar una excepción sin tipo ante Base64 corrupto. La migración en claro de la base no hace
-checkpoint del WAL. Ninguno es explotable en el uso normal.
+El informe juntaba cinco puntos, todos «no explotables en el uso normal». Comprobados uno a uno el 23 dic
+2026 (tarea 15). Cuatro no tienen efecto hoy. El quinto **puede destruir el historial** y sube a Bajo.
+
+| Punto | Resultado |
+|---|---|
+| `Libp2pNode.start()` sin cerrojo | **Era cierto; ya arreglado** en la tarea 13b. Dos llamadas a la vez podían crear dos hosts con la misma identidad. `HostHolder` crea uno solo (`HostHolderTest`) |
+| El puente no comprueba que la clave sea Ed25519 | **Sin efecto.** Un PeerID de contacto RSA, ECDSA o secp256k1 se rechaza siempre, también con la clave embebida a la fuerza, y uno Ed25519 de orden bajo también (sonda en Go). Una identidad **propia** de otro tipo sí se acepta, pero solo puede venir de un `.krbk` cuya frase conoce quien lo hizo, que ya tendría esa identidad |
+| `Hkdf.derive` sin tope de 255·32 bytes | **Sin efecto.** Todas las longitudes son constantes del código y la mayor es 96. Ninguna depende de lo que llega de fuera |
+| `IdentityBackup.decode` ante Base64 corrupto | **Cierto, sin efecto.** Lanza `IllegalArgumentException` en vez de `InvalidBackup`, pero solo si el contenido ya se autenticó, o sea en un archivo mal hecho por quien tiene la frase. No se cambia nada, y la app dice «No se pudo importar la copia». `ParserFuzzTest` no lo ve porque altera el archivo cifrado, que falla antes |
+| La conversión de la base en claro no hace checkpoint del WAL | **Confirmado, con pérdida.** Ver abajo |
+
+**La conversión de la base (Bajo, sin arreglar: tarea 16).** Lo que el informe daba a entender, que se
+perdieran las filas que solo están en el WAL, **no pasa**: se copian (500 de 500 en la sonda, con y sin
+`-shm`). El fallo está después. `encryptInPlace` pone la base cifrada en el sitio de la vieja y **luego**
+borra el `-wal` de la vieja, que sigue entero. Si el proceso muere entre las dos cosas:
+
+1. En el siguiente arranque la base ya consta como cifrada, así que nadie borra ese `-wal`.
+2. SQLite lo toma por suyo y **vuelca sus páginas en claro sobre la base cifrada**.
+3. La base queda dañada para siempre. No hay otra copia del historial, y de los contactos solo la del
+   `.krbk`, si se hizo. Lo que pasa después depende de qué páginas llevara el `-wal`. En la sonda salieron dos casos:
+   - **Todas** (base pequeña): no abre («file is not a database») y su contenido vuelve a estar en claro. En
+     el segundo arranque parece una base sin convertir, el SQLite del sistema la da por corrupta y **la
+     borra**. El tercero crea una vacía: la app quedaría sin contactos ni mensajes, y sin ningún aviso.
+   - **Una parte**: abre, pero leer los mensajes falla («database disk image is malformed») en todos los
+     arranques.
+
+Reproducido en el TECNO con una sonda en el paquete de pruebas de `:data`, reponiendo el `-wal` para simular
+el corte. Que ese `-wal` sigue ahí en ese momento se comprobó aparte.
+
+**A quién afecta:** solo a quien pase de la 1.5 o anterior a la 1.6 o posterior, una vez, y si el corte cae
+en ese instante. No se sabe de ningún caso, y la ventana no se midió. Quien ya tiene la base cifrada no
+corre este riesgo.
+
+**Arreglo propuesto:** vaciar el WAL de la base vieja (`wal_checkpoint(TRUNCATE)`) antes de copiarla, y no
+seguir si no se puede. Con eso, el mismo corte dejó la base abriendo con sus 500 filas.
 
 ### E-7 (Medio, mecanismo confirmado) — R2 destruye la clave efímera con una cabecera sin autenticar
 
@@ -325,6 +356,10 @@ tocar el estado») no se cumpliera. La alcanza `RatchetPropertyTest`, por ejempl
 **Confirmado el 23 dic 2026:** M2b solo modela relevos hacia un linaje estrictamente mayor. No cubre el
 mismo linaje, ni bajar cuando nadie contesta, ni las sesiones aparcadas. Está dicho en
 [formal/README.md](formal/README.md); el modelo no se ha ampliado.
+
+**Cerrado con la tarea 15 (23 dic 2026).** Ese alcance faltaba donde se cita el resultado sin abrir el
+README de los modelos: la especificación (§5.7, en los dos idiomas), [DISENO-ratchet.md](DISENO-ratchet.md)
+§1.13 y el dosier técnico. Además, el plan de privacidad decía aún que no había nada modelado.
 
 ### E-10 (Medio, parcial) — Atomicidad
 
@@ -753,6 +788,10 @@ Cada punto se corrige en la tarea de su hallazgo, en el mismo commit que el cód
 | ✅ Especificación (ES y EN), W-6 | Arreglada en v4 por R2 | El reloj adelantado y la misma época, confirmados y arreglados | E-7, E-12 |
 | ✅ Especificación (ES y EN), §5.10 | Las hermanas de la época 0 se abren sin tocar el estado | Nada: es lo que hace el código en el linaje vigente (E-9) | E-8, E-9 |
 | ✅ `formal/README.md` | — | Que M2b solo modela linajes estrictamente crecientes | E-9 |
+| ✅ Especificación (ES y EN) §5.7, `DISENO-ratchet.md` §1.13 y dosier técnico | Citan M2b sin su alcance | Lo mismo que `formal/README.md` | E-9 |
+| ✅ `PLAN-privacidad-y-confianza.md` §3 | «Nada modelado todavía» | Que M1, M2 y M2b existen desde el 11 oct 2026, y qué falta | E-9 |
+| ✅ Especificación (ES y EN) §2 | — | Que un PeerID que no sea Ed25519 no tiene `S` y se rechaza | E-6 |
+| ✅ `security-model.md` §7 | La conversión de la base solo sustituye tras comprobar la copia | Que un corte justo después puede destruirla, hasta la tarea 16 | E-6 |
 
 ---
 
@@ -784,7 +823,8 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
   7. **E-7:** R2 como sesión candidata que no destruye nada hasta abrir un sobre autenticado.
      Es condición previa al trabajo post-cuántico.
   8. **E-8 y E-10:** `past`/`PN`/`bound` en `SkippedKey`; `sincePrune`; efectos después del commit.
-- **Oleada 3:** E-2/E-3 (tarea 12), E-11, E-14, E-18 (tarea 13), E-4, E-5/E-21 (tarea 14), y la documentación de E-6/E-9.
+- **Oleada 3:** E-2/E-3 (tarea 12), E-11, E-14, E-18 (tarea 13), E-4, E-5/E-21 (tarea 14), la documentación de E-6/E-9 (tarea 15) y el corte al
+  cifrar la base (tarea 16, hallado en la 15).
 - **Cierre:** versionCode 11 con todo lo que toque el AAR; actualizar `PLAY-STORE.md` y
   `PRUEBAS-PENDIENTES.md`.
 
@@ -812,4 +852,6 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 13 | Concurrencia en el puente y en el bucle WAN, E-18 | ✅ 23 dic 2026 (código y tests; AAR regenerado desde `4d721ca`; la base no cambia). Sonda en vivo contra los dos nodos y arranque en el TECNO, bien. Falta con dos móviles: PRUEBAS-PENDIENTES §30. Llega a los usuarios con el versionCode 11 |
 | 13b | Sin host, «conectado» y «enviado» (hallado en la 13) | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Comprobado en el TECNO con un fallo inyectado. Llega a los usuarios con el versionCode 11 |
 | 14 | Claves que se quedaban en memoria, E-5/E-21 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Arranque comprobado en el TECNO. Falta una llamada entre dos móviles: PRUEBAS-PENDIENTES §23. Llega a los usuarios con el versionCode 11 |
-| — | Resto de la oleada 3 (documentación de E-6/E-9) y cierre | Pendiente |
+| 15 | Documentación de E-6 y E-9 | ✅ 23 dic 2026 (solo documentos; los cinco puntos de E-6 comprobados, dos con sondas que no se quedan en el repo) |
+| 16 | Un corte al cifrar la base vieja la destruye (hallado en la 15; parte de E-6) | Pendiente. Reproducido, y el arreglo propuesto probado en la sonda |
+| — | Cierre (versionCode 11) | Pendiente |

@@ -555,7 +555,8 @@ lo que se añade es que también reinicia la sesión.
   **suponiendo** un lema auxiliar que no consigue cerrar. Verifica también el tope. Las trazas de
   recuperación no terminaron, y las cubren los tests. Su primera versión encontró una **reflexión**:
   sin el sentido en la clave de la época 0, un sobre devuelto al emisor se abría. Krypta ya lleva el
-  sentido; el modelo no lo llevaba.
+  sentido; el modelo no lo llevaba. Solo modela relevos hacia un linaje **estrictamente mayor**: el mismo
+  linaje, bajar y las sesiones aparcadas (§1.14), que llegaron después, los cubren solo los tests.
 - **Sesiones hermanas.** `RatchetPropertyTest`, con relojes atrasados y linajes forjados, encontró
   un bloqueo permanente con la semilla 506. Tras perder el estado, un segundo relevo puede caer en
   el **mismo** linaje que uno anterior (cabecera + 1, si el otro sigue en la suya). Las dos sesiones

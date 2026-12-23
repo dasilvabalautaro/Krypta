@@ -81,6 +81,9 @@ Outside the model: code running **inside** the process, or with root, while the 
   negotiated, does not expire and is not stored on disk (it is derived when the contact is read,
   database v6). Whoever holds **either** identity can recompute it. Almost every property in §12 and
   almost every limit in §13 follows from this fact.
+- **Ed25519 only.** A PeerID of any other key type (RSA, ECDSA, secp256k1) has no `S`: the derivation
+  fails and the contact is not added. The type of one's **own** identity is not checked; Krypta only
+  generates Ed25519, and another type could only come in through a `.krbk`.
 - There is no online key agreement and no prekeys: adding a contact means pasting their PeerID.
 
 ---
@@ -358,7 +361,8 @@ with v4 is in §5.10.
   lineage. Until 23 Dec 2026 it only looked at the epoch at that moment, and stayed silent right after a
   relay.
 - Design and cost in [DISENO-ratchet.md](DISENO-ratchet.md) §1.13 (Spanish); model M2b in
-  [formal/](formal/README.md).
+  [formal/](formal/README.md). The model only covers relays to a **strictly higher** lineage: the same
+  lineage, going down and parked sessions are covered by the tests alone.
 
 ### 5.8 Limits
 

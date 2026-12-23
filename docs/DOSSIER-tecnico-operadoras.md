@@ -469,7 +469,8 @@ El detalle completo está en [security-model.md](security-model.md) §9.
     WebSocket, transporte que rechaza bytes manipulados y relay que no ve el contenido.
 - **Modelos formales (Tamarin)** del ratchet y del linaje. Su valor está en que **encuentran por sí
   solos los fallos ya conocidos** de la versión anterior y verifican que la v4 cierra el de la
-  época vigente. Cualquiera puede ejecutarlos ([formal/](formal/README.md)).
+  época vigente. Cualquiera puede ejecutarlos ([formal/](formal/README.md)). No cubren todo el
+  protocolo: qué queda fuera, y qué lema se verifica con un supuesto, está en ese mismo documento.
 - **Sondas contra los nodos en producción** (buzón, aviso, relay, fuga de IP).
 - **Pruebas en vivo con dos móviles** registradas en
   [PRUEBAS-PENDIENTES.md](PRUEBAS-PENDIENTES.md), que también lista lo que falta: los casos límite

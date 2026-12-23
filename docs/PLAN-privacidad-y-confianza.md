@@ -234,7 +234,9 @@ también le pasa a Signal.
      modelando lo que creemos.
    - **Lo que no verá**: la carrera de H-0, porque trata cada paso como atómico.
 
-   Nada modelado todavía, y Tamarin no está instalado.
+   **Hecho en parte el 11 oct 2026** ([formal/](formal/README.md)): M1 (núcleo, dos mensajes), M2 (linaje;
+   encuentra H-4 solo) y M2b (la regla nueva, con un lema que Tamarin no cierra). M2b solo cubre relevos
+   hacia un linaje estrictamente mayor. **Faltan** capacidades y llamadas.
 
 ---
 

@@ -2149,3 +2149,15 @@ and mostly declined: gomobile leaves its own unwiped copy of whatever crosses th
 passphrase starts life as a Compose `String`. One case would have been harmful: the shared secret in the
 cache is the same array every `Contact` in use carries, so zeroing it on delete could send a message
 encrypted under a key of zeros.
+
+**23 Dec 2026 — the harmless item that was not (E-6).** E-6 was five "hardening" notes marked not exploitable,
+and the task was only to write them down. Four deserved that. The fifth said that encrypting an old plaintext
+database does not checkpoint its WAL, which suggests that rows living only in the WAL get lost. They do not:
+the probe copied all 500. The damage comes one step later. The encrypted file replaces the old one and only then
+is the old `-wal` deleted, so a process death in between leaves a plaintext journal next to an encrypted
+database, and SQLite applies it. We first wrote that the database would simply never open again, because the
+probe repeated only the opening. Checking one word of that sentence, "plaintext", showed the header had turned
+into `SQLite format 3`, and with whole restarts the ending was different: the second start took it for an
+unconverted database, the system SQLite declared it corrupt and deleted it, and the third created an empty one.
+Only upgrades from 1.5 or earlier can hit it, once, in a very short window, and we know of no case. A
+`wal_checkpoint(TRUNCATE)` before copying avoids it; that is task 16.

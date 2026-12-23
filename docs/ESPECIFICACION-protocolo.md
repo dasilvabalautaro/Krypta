@@ -78,6 +78,9 @@ Fuera del modelo: código ejecutándose **dentro** del proceso, o con root, mien
   caduca y no se guarda en disco (se deriva al leer el contacto, base v6). Quien tenga
   **cualquiera** de las dos identidades lo recalcula. De este hecho salen casi todas las
   propiedades de §12 y casi todos los límites de §13.
+- **Solo Ed25519.** Con un PeerID de otro tipo de clave (RSA, ECDSA, secp256k1) no hay `S`: la derivación
+  falla y el contacto no se añade. El tipo de la identidad **propia** no se comprueba; Krypta solo genera
+  Ed25519, y otra solo podría entrar por un `.krbk`.
 - No hay acuerdo de claves en línea ni prekeys: añadir un contacto es pegar su PeerID.
 
 ---
@@ -355,7 +358,8 @@ Lo que cambia con la v4 está en §5.10.
   (`ChatService.SESSION_RESTART_TEXT`), una por linaje. Hasta el 23 dic 2026 solo miraba la época de ese
   momento, y callaba justo después de un relevo.
 - Diseño y coste en [DISENO-ratchet.md](DISENO-ratchet.md) §1.13; modelo M2b en
-  [formal/](formal/README.md).
+  [formal/](formal/README.md). El modelo solo cubre relevos hacia un linaje **estrictamente mayor**: el
+  mismo linaje, bajar y las sesiones aparcadas los cubren solo los tests.
 
 ### 5.8 Límites
 
