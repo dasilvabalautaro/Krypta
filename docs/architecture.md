@@ -410,7 +410,8 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
 
   Deduplica por huella del ciphertext **antes** de descifrar y **dentro del cerrojo** (una
   reentrega legítima es indistinguible de una repetición), y un estado ilegible reengancha la
-  conversación en la época 0 en vez de romperla. Cubierto por `RatchetSessionsTest`, que desde esa
+  conversación en la época 0 en vez de romperla. Al borrar el contacto se va todo menos las huellas
+  de la época 0, que quedan sin PeerID ni fecha (E-12). Cubierto por `RatchetSessionsTest`, que desde esa
   fecha incluye carreras reales con un almacén que suspende entre leer y guardar.
 - **Transporte v1 + v2 conviviendo** — `ChatService.onReceived` acepta las dos formas:
   `openRatchet` (v2) con **caída a `openLegacy`** (v1, clave estática). El byte de versión es

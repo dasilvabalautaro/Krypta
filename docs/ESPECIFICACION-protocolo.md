@@ -340,10 +340,14 @@ receive(C, wire, persistir):
 - **Deduplicación**: huella SHA-256 del sobre de red. Se conserva si tiene menos de **8 días**
   (margen sobre los 7 de TTL del buzón) **o** está entre las **500** más recientes de la
   conversación; se poda una de cada 64 inserciones. **Las huellas de sobres de la época 0 no se
-  podan nunca** (columna `pinned`, base v10, desde el 11 oct 2026). Es una **pieza de seguridad**:
-  es lo único que impide reproducir un sobre de la época 0 (W-2).
+  podan nunca** ni gastan cupo de las 500 (columna `pinned`, base v10, desde el 11 oct 2026). Es una
+  **pieza de seguridad**: es lo único que impide reproducir un sobre de la época 0 (W-2).
 - **Estado ilegible** → sesión nueva en la época 0 con `L` = ahora (la conversación se reengancha
   sola). **Borrar el contacto** olvida la sesión; **vaciar el chat** no.
+- **Al borrar el contacto** se borran sus huellas, salvo las de la época 0: `S` será la misma si se le
+  vuelve a añadir. Esas se conservan sin el contacto ni la fecha (`conversationId` vacío, `seenAt` 0),
+  y `visto(C, h)` mira también entre ellas (desde el 23 dic 2026, E-12 de
+  [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md)).
 
 ### 5.10 Protocolo v4: raíz separada y época 0 atada (desde el 11 oct 2026)
 
@@ -596,7 +600,7 @@ este protocolo tiene todavía análisis formal ni revisión externa** (ver
 | **P4** | Secreto hacia adelante para mensajes de época ≥ 1: comprometer identidad y estado en *t* no abre lo entregado antes de *t* | A5 | Afirmada, **con excepciones**: la época 0 (W-1), **la época vigente del dispositivo comprometido con un contacto que aún va por v3** (W-15; cerrada en v4) y las claves saltadas y cadenas retiradas que sigan guardadas en *t*. «No se guarda» quiere decir que no está en el estado lógico; el borrado físico (memoria, páginas libres de la base) no se garantiza | `RatchetCompromisoTest` fija W-15 en v3 y comprueba que v4 la cierra; el compromiso en *t* en general es la primera cosa que debe cubrir el modelo formal |
 | **P5** | Recuperación tras un compromiso frente a un atacante **pasivo**: tras una ronda de DH que no ha visto, vuelve a no leer | A5 pasivo | Afirmada, no probada. Exige privadas efímeras nuevas, que el atacante no conozca, **en los dos lados** | Ídem |
 | **P6** | Recuperación tras un compromiso frente a un atacante **activo** | A4, A5 activos | **No se cumple** | W-3, W-4 (`RatchetTest`: «un linaje forjado secuestra la sesión») |
-| **P7** | Un sobre genuino se entrega como mucho una vez **dentro de la ventana de deduplicación** (8 días ∪ 500); fuera de ella, la época 0 se puede reproducir (W-2) | A1 | Probada | `RatchetSessionsTest`, `RatchetSeenPruneSqlTest`, `ChatServiceTest` |
+| **P7** | Un sobre genuino **del ratchet** se entrega como mucho una vez, también después de borrar y volver a añadir al contacto: en las épocas ≥ 1 porque su clave se gasta, y en la época 0 porque su huella no se borra. Excepciones, en W-2 | A1 | Probada | `RatchetSessionsTest` (60 semillas con borrados por medio), `RatchetSeenPruneSqlTest`, `RoomRatchetStoreForgetTest`, `ChatServiceTest` |
 | **P8** | Una conversación nunca queda rota del todo porque un extremo pierda el estado, borre y vuelva a añadir el contacto o importe un `.krbk` | — | Probada, **condicionada** a W-6 | `RatchetPropertyTest` (también con relojes atrasados, linajes forjados y relevo: 80 semillas), `ChatServiceTest` (re-añadir, `.krbk`, relevo). Con contactos v3, condicionada a W-6 |
 | **P9** | La red no puede degradar a v1 una pareja **cuya versión ya está aprendida**, y una copia vieja del contacto tampoco. **La primera negociación es oportunista**: un nodo que suprima los anuncios `V` iniciales (en v1 se distinguen por el tamaño) mantiene a la pareja en v1 mientras no llegue nada v2 | A1, A2 (y A4 por el camino del anuncio) | Probada desde el 14 sep 2026, con ese alcance | `ContactUpsertSqlTest`, `ChatServiceTest` |
 | **P10** | El avance del ratchet y la persistencia del mensaje se confirman juntos | — | Probada | `RatchetSessionsTest`, `ChatServiceTest` |
@@ -614,7 +618,7 @@ este protocolo tiene todavía análisis formal ni revisión externa** (ver
 | Id | Qué | Frente a | Dónde se trata |
 |---|---|---|---|
 | **W-1** | La **época 0** no tiene secreto hacia adelante, y si el primer mensaje del usuario sale en ella **depende de los relojes** | A4 | DISENO-ratchet §1.8.4 |
-| **W-2** | Un sobre de época 0 **reproducido** fuera de la ventana de deduplicación (8 días ∪ 500) se vuelve a entregar | A1 | DISENO-ratchet §1.9 |
+| **W-2** | **Reproducción de un sobre guardado.** Uno de la época 0 se vuelve a entregar si su huella no está: tras restaurar un `.krbk` en otra instalación (no las lleva), o si se recibió antes de la base v10, cuando aún se podaban. Hasta el versionCode 10 incluido, también tras borrar y volver a añadir al contacto (E-12). Y uno **v1** no tiene huella: solo lo para el id del mensaje en el historial, así que vuelve a entrar tras **vaciar el chat**, borrar al contacto o restaurar | A1 | DISENO-ratchet §1.9; E-12 y E-14 de AUDITORIA-2026-12-18 |
 | **W-3** | **La autenticación del origen es la de `S`**. Quien tenga *cualquiera* de las dos identidades puede inyectar como el otro por tres vías: v1, época 0 de un linaje ajeno (se abre sin adoptarlo) y un linaje nuevo. Con el depósito ciego eso incluye **suplantar a cualquier contacto ante quien perdió su propia clave** (KCI). **La resistencia a KCI no se promete** (decisión del 15 sep 2026, hasta la revisión externa). Por el buzón **con PeerID** esa variante solo entra si el nodo miente sobre el remitente | A4 | H-5 de la revisión; fijado en `ChatServiceTest` (buzón ciego, PeerID con nodo honrado y con nodo que miente) |
 | **W-4** | **Secuestro por linaje**: un sobre de época 0 con un linaje forjado muy alto es adoptado, el receptor avanza con la propuesta del atacante y le escribe con material que este conoce; el extremo legítimo queda fuera **sin vuelta atrás** hasta borrar la sesión | A4 activo | H-4. **Acotado el 11 oct 2026**: R1 impide el linaje fuera del tope (`Long.MAX_VALUE`), y con contactos v4 el relevo (R2) devuelve la sesión al extremo legítimo, así que el secuestro dura lo que el atacante siga interviniendo; R3 lo hace visible. Con contactos v3, sin relevo. Fijado en `RatchetTest` y `ChatServiceTest` |
 | **W-5** | La recepción v1 se acepta siempre, de cualquier contacto, aunque la pareja ya use v2 | A4 | Ligado a W-3: cerrar solo esta vía no compra nada |
@@ -665,7 +669,7 @@ este protocolo tiene todavía análisis formal ni revisión externa** (ver
    recuperación tras perder el estado? ¿Y el tope de 10 min es el compromiso correcto entre el
    desfase de relojes que se tolera y lo que dura un secuestro?
 3. **Época 0 derivable** (W-1, W-2): ¿es aceptable que la protección contra reproducciones dependa de
-   una tabla de deduplicación con ventana, o conviene rechazar la época 0 de un linaje que ya no es
+   una tabla de huellas que no viaja en el `.krbk`, o conviene rechazar la época 0 de un linaje que ya no es
    el vigente?
 4. **Autenticación a nivel de `S`** (W-3, W-5): ¿vale la pena firmar los sobres con la identidad
    (resistencia a KCI) a cambio de perder la negación, que Krypta no promete? ¿Cuándo debería dejar

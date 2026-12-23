@@ -149,7 +149,10 @@ class RatchetSessions @Inject constructor(
             lineage
         }
 
-    /** Olvida la sesión (al borrar el contacto). Volver a añadirlo arranca un linaje nuevo. */
+    /**
+     * Olvida la sesión (al borrar el contacto). Volver a añadirlo arranca un linaje nuevo. Las huellas
+     * de la época 0 se quedan, sin nombre: `S` será la misma y podrían reproducirse (E-12).
+     */
     suspend fun forget(contact: Contact) = lockFor(contact.id).withLock { store.deleteSession(contact.id) }
 
     /**

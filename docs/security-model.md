@@ -530,16 +530,18 @@ deja sin buzón a los demás que entren por ahí.
 8. **Quiénes son tus contactos, frente al operador del nodo** (§5): los dos lados de cada
    pareja anuncian la misma clave de rendezvous, así que los nodos tienen el grafo de parejas
    activas de cada día. Es el hueco que el depósito ciego **no** cierra.
-9. **La reproducción de un mensaje muy viejo** (10 sep 2026): quien haya capturado un sobre
-   genuino de la **época 0** de una conversación puede hacer que se entregue otra vez, porque esa
-   época se re-deriva del secreto compartido. Lo para la deduplicación previa, que desde el 10 sep
-   2026 conserva una huella si es de los **últimos 8 días** (margen sobre el TTL de 7 del buzón)
-   **o** está entre las **500 últimas**: antes solo lo segundo, que en una conversación muy activa
-   podía ser medio día. Más allá de esa ventana, el mensaje se volvería a mostrar (repetido, con
-   la fecha del original). No permite falsificar nada, solo repetir algo que ya se dijo. Lo
-   encontró la prueba de propiedades del ratchet; el detalle está en
-   [DISENO-ratchet.md](DISENO-ratchet.md) §1.9, incluido por qué la poda no corre en cada mensaje
-   (hacerlo tumbaba el proceso con una ráfaga de archivo troceado).
+9. **La reproducción de un mensaje muy viejo**. Quien haya guardado un sobre genuino (el operador
+   del nodo, o quien mire la red) puede intentar que se entregue otra vez. No permite falsificar
+   nada, solo repetir algo que ya se dijo, con la fecha del original. Lo encontró la prueba de
+   propiedades del ratchet ([DISENO-ratchet.md](DISENO-ratchet.md) §1.9). Hay dos casos:
+   - **Ratchet, época 0.** Esa época se rederiva del secreto compartido, así que solo la para la
+     huella del sobre. Desde el 11 oct 2026 esas huellas no se podan, y desde el versionCode 11
+     tampoco se van al borrar el contacto (E-12): se quedan sin su PeerID ni la fecha. Siguen
+     abiertos dos huecos: restaurar un `.krbk` en otra instalación, porque la copia no lleva las
+     huellas, y lo recibido antes de la base v10.
+   - **Mensajes v1** (clave estática, de cuando uno de los dos tenía una versión sin ratchet). No
+     tienen huella: solo los para el id del mensaje en el historial. **Si vacías el chat**, borras el
+     contacto o restauras, un sobre v1 guardado vuelve a mostrarse. Sin arreglar (E-14).
 10. **Un adversario cuántico futuro que haya grabado tu tráfico hoy** (*harvest now, decrypt
     later*). **Krypta no tiene nada post-cuántico**, y encaja peor que en otros sistemas: el
     **PeerID *es* la clave pública**, así que no hay que robar nada para tenerla; `S` se deriva de

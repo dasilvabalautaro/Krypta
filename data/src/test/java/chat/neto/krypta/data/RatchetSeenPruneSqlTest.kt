@@ -166,4 +166,20 @@ class RatchetSeenPruneSqlTest {
         assertTrue("la de la época 0 se queda", existe("epoca-0-vieja"))
         assertFalse("la normal, igual de vieja, se va", existe("normal-vieja"))
     }
+
+    /**
+     * Las fijadas no gastan cupo de las 500 (E-12). Antes la subconsulta las contaba, y una
+     * conversación con muchas huellas de la época 0 recientes perdía las normales que le tocaban.
+     */
+    @Test
+    fun `las huellas fijadas no gastan cupo de las normales`() {
+        val ahora = System.currentTimeMillis()
+        repeat(keep) { i -> marcar("epoca-0-$i", ahora - i * 1000L, permanente = true) }
+        repeat(10) { i -> marcar("normal-$i", ahora - 30 * day - i * 1000L) }
+
+        podar(ahora - retention)
+
+        assertTrue("solo hay 10 normales: caben todas en el cupo", (0 until 10).all { existe("normal-$it") })
+        assertEquals(keep + 10, cuantas())
+    }
 }

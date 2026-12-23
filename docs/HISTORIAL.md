@@ -2008,3 +2008,13 @@ the coroutine it is running in. Everything after that line died at its first sus
 answered, the hangup was never sent and the missed call was never saved. No test had ever let the timer
 run out, and the fakes never suspended, so cancellation had nowhere to show; the new tests `yield()` in
 the fakes, as the network and the database do.
+
+**23 Dec 2026 — keeping a digest without keeping the contact (E-12).** In October epoch-0 digests became
+permanent, because that epoch is derived from `S` again and only the digest stops a replay. Deleting the
+contact still deleted them, and `S` is the same when the contact is added back: a stored envelope brought
+a deleted message back to the screen. The planned fix was to skip the pinned rows when deleting. But
+their `conversationId` is the contact's PeerID, so "delete contact" would have left that person named in
+the database for good. The digest is needed; whose it was is not. On deletion they now move to a common
+bucket, with an empty id and no date. Writing the test raised the same question for v1 envelopes, which
+have no digest at all: clearing the chat is enough to replay one. That is older, it is confirmed, and it
+is written down under E-14 instead of being slipped into this task.

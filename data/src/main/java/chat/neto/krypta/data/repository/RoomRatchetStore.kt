@@ -19,10 +19,7 @@ class RoomRatchetStore @Inject constructor(
     override suspend fun save(conversationId: String, state: ByteArray) =
         dao.upsertSession(RatchetSessionEntity(conversationId, state, System.currentTimeMillis()))
 
-    override suspend fun deleteSession(conversationId: String) {
-        dao.deleteSession(conversationId)
-        dao.deleteSeen(conversationId)
-    }
+    override suspend fun deleteSession(conversationId: String) = dao.forget(conversationId)
 
     override suspend fun seen(conversationId: String, digest: String): Boolean =
         dao.countSeen(conversationId, digest) > 0

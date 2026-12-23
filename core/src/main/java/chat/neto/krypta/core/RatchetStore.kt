@@ -20,7 +20,13 @@ interface RatchetStore {
     /** Guarda el estado. Debe ir en la misma transacción que el mensaje al que corresponde. */
     suspend fun save(conversationId: String, state: ByteArray)
 
-    /** Olvida la sesión y sus huellas (al borrar el contacto). Reencontrarse arranca de cero. */
+    /**
+     * Olvida la sesión y sus huellas (al borrar el contacto). Reencontrarse arranca de cero.
+     *
+     * **Menos las permanentes** (E-12): el secreto compartido es el mismo si se le vuelve a añadir,
+     * así que un sobre viejo de la época 0 se abriría otra vez. Esas se conservan sin decir de quién
+     * eran ni cuándo llegaron, y [seen] las sigue reconociendo.
+     */
     suspend fun deleteSession(conversationId: String)
 
     /** ¿Se procesó ya este ciphertext? Se consulta **antes** de descifrar. */

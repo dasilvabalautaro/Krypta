@@ -200,15 +200,70 @@ class RatchetSessionsTest {
         assertEquals("salieron: $ternas", ternas.size, ternas.toSet().size)
     }
 
+    /**
+     * Olvidar borra el estado y las huellas, **menos las de la época 0** (E-12): esa época se
+     * rederiva de S, que no cambia al volver a añadir al contacto. Lo que queda no dice de quién era.
+     */
     @Test
-    fun `olvidar la sesion borra estado y huellas`() = runTest {
+    fun `olvidar la sesion conserva solo las huellas de la epoca 0, sin decir de quien`() = runTest {
         val (a, b) = endpoints()
-        val wire = a.sessions.send(a.contact, "hola".toByteArray()) { it }
-        b.sessions.receive(b.contact, wire) { String(it) }
-        assertTrue(b.store.sessions.isNotEmpty() && b.store.seen.isNotEmpty())
+        val cero = a.sessions.send(a.contact, "época 0".toByteArray()) { it }
+        b.sessions.receive(b.contact, cero) { }
+        a.sessions.receive(a.contact, b.sessions.send(b.contact, "vuelta".toByteArray()) { it }) { }
+        val uno = a.sessions.send(a.contact, "época posterior".toByteArray()) { it }
+        b.sessions.receive(b.contact, uno) { }
+        assertTrue(!Ratchet.isEpochZero(uno))
 
         b.sessions.forget(b.contact)
-        assertTrue(b.store.sessions.isEmpty() && b.store.seen.isEmpty())
+
+        assertTrue("el estado se va", b.store.sessions.isEmpty())
+        assertEquals("solo queda la de la época 0", 1, b.store.seen.size)
+        assertTrue("y no nombra al contacto", b.store.seen.none { it.first == b.contact.id })
+        assertEquals(
+            RatchetSessions.Received.Duplicate,
+            b.sessions.receive(b.contact, cero) { error("no debe volver a guardarse") },
+        )
+    }
+
+    /**
+     * P7 con borrados por medio: en secuencias al azar de envíos, entregas desordenadas,
+     * repeticiones y olvidos, ningún sobre se guarda dos veces.
+     */
+    @Test
+    fun `ningun sobre se entrega dos veces aunque se borre y se vuelva a anadir al contacto`() = runTest {
+        var repetidos = 0
+        var olvidos = 0
+        for (seed in 0 until 60) {
+            val rnd = kotlin.random.Random(seed)
+            val (a, b) = endpoints()
+            val wires = mutableListOf<Pair<Boolean, ByteArray>>() // (¿lo manda A?, bytes)
+            val entregas = mutableMapOf<Int, Int>()
+            repeat(80) { paso ->
+                val deA = rnd.nextBoolean()
+                val quien = if (deA) a else b
+                when (rnd.nextInt(10)) {
+                    in 0..3 -> wires += deA to quien.sessions.send(quien.contact, "m$paso".toByteArray(), v4 = true) { it }
+                    in 4..8 -> if (wires.isNotEmpty()) {
+                        val i = rnd.nextInt(wires.size)
+                        val destino = if (wires[i].first) b else a
+                        if ((entregas[i] ?: 0) > 0) repetidos++
+                        try {
+                            destino.sessions.receive(destino.contact, wires[i].second, v4 = true) {
+                                entregas.merge(i, 1, Int::plus)
+                            }
+                        } catch (_: RatchetException) {
+                            // No abrir es legítimo; abrir dos veces, no.
+                        }
+                    }
+                    else -> { quien.sessions.forget(quien.contact); olvidos++ }
+                }
+            }
+            val dobles = entregas.filterValues { it > 1 }.keys.map { i ->
+                Ratchet.Header.decode(wires[i].second)!!.let { "sobre $i (época ${it.epoch})" }
+            }
+            assertTrue("semilla $seed: entregados más de una vez: $dobles", dobles.isEmpty())
+        }
+        assertTrue("el sorteo tiene que ejercitar el caso", repetidos > 100 && olvidos > 100)
     }
 
     /**

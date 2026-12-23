@@ -208,7 +208,7 @@ La severidad queda pendiente del test de propiedades.
 **Confirmado:** P7 y W-2 dicen que fuera de la ventana de 8 días ∪ 500 la época 0 se puede
 reproducir. Desde la base v10, las huellas de la época 0 se fijan para siempre (`pinned`), salvo
 al borrar el contacto (E-12) o al migrar con `.krbk`. La especificación va por detrás del código
-y se corrige con E-12, en los dos idiomas.
+y se corrige con E-12, en los dos idiomas (hecho el 23 dic 2026).
 
 **Sin verificar:** que `openDetachedZero` sea inalcanzable, lo que haría que §5.10 («sin tocar el
 estado») no se cumpla, y las abstracciones de los modelos Tamarin (M2b no modela el disparo de R2
@@ -256,6 +256,23 @@ recupera va más de 10 min **adelantado** (lo contrario de W-6). Otro, dos sesio
 misma época. **Arreglo:** conservar las fijadas al borrar, corregir la subconsulta, test JVM con
 sqlite-jdbc. Los bloqueos van con E-7.
 
+**Hecho el 23 dic 2026 (tarea 5).** Reproducido antes de arreglar: con el código anterior, Bob borra a
+Ana, la vuelve a añadir, se le reentrega el primer sobre y el mensaje borrado reaparece
+(`ChatServiceTest`); al azar pasa ya con la primera semilla, y siempre con la época 0
+(`RatchetSessionsTest`). Ahora:
+
+- Al borrar, las huellas fijadas pasan a `conversationId` vacío y `seenAt` 0, y `COUNT_SEEN_SQL` mira
+  también ahí. Conservarlas tal cual habría dejado en la base el PeerID de alguien a quien el usuario
+  acaba de borrar. No cambia el esquema: la base sigue en v10.
+- Todo el borrado va en una transacción (`RatchetDao.forget`).
+- La subconsulta de la poda ya no cuenta las fijadas.
+- `RoomRatchetStoreForgetTest` prueba el almacén de verdad sobre SQLite con las cadenas del DAO. Si
+  no se conservan las fijadas fallan sus cuatro tests; con la subconsulta anterior, el nuevo de
+  `RatchetSeenPruneSqlTest`.
+
+**Queda abierto** (W-2 de la especificación): el `.krbk` no lleva huellas, y las anteriores a la base v10
+no están fijadas. El caso v1, que se encontró al hacer esto, está en E-14.
+
 ### E-13 (Medio, confirmado) — Un anuncio suprimido congela la versión
 
 `announceCapabilities` marca `announcedProtocol = 4` en cuanto el `V` sale, sin esperar a que el
@@ -267,6 +284,13 @@ supresión solo dura mientras dura el ataque. Además, `UPSERT_SQL` no aplica `M
 (con espera creciente) hasta que el par confirme, y poner `MAX` en el SQL con su test.
 
 ### E-14 (Bajo) — Metadatos y validación de sobres
+
+**Confirmado el 23 dic 2026, al trabajar en E-12:** un sobre v1 guardado se reproduce con solo
+**vaciar el chat**. El camino v1 no apunta huellas; lo único que lo para es el id del mensaje en el
+historial, y vaciar lo borra. Comprobado con una sonda en la JVM (recibir, vaciar, volver a entregar:
+reaparece). Afecta a los mensajes que se cruzaron sin ratchet, y a cualquiera que hubiera guardado uno,
+porque v1 se acepta siempre (W-5). **Arreglo posible:** apuntar también la huella de los sobres v1,
+fijada. Va con el resto de E-14.
 
 Sin verificar todavía:
 
@@ -452,7 +476,7 @@ Cada punto se corrige en la tarea de su hallazgo, en el mismo commit que el cód
 | `security-model.md` §7 | La identidad está envuelta por el Keystore | Que cae a claro si el Keystore falla, y que el Diagnóstico lo muestra | E-4 |
 | ✅ `security-model.md` §5 (vector 2) | Los bloqueados quedan fuera del filtro y no pueden sacar la IP | Que hoy conservan la conexión ya abierta y que `FindPeers` conecta sin filtro, hasta que se arregle E-15 | E-15 |
 | ✅ `HelpContent.kt` y `MANUAL.md` §2.11 (bloquear) | Para el bloqueado es «igual que si tuvieras el móvil apagado» | Que hoy puede saber cuándo te conectas, hasta que se arregle E-16. Revisar el texto tras el arreglo (`HelpContentTest`: 40..600 caracteres) | E-16 |
-| Especificación (ES y EN), P7 y W-2 | La época 0 se reproduce fuera de la ventana | Las huellas fijadas, y sus dos excepciones (borrar el contacto, `.krbk`) | E-12 |
+| ✅ Especificación (ES y EN), P7 y W-2 | La época 0 se reproduce fuera de la ventana | Las huellas fijadas, y sus dos excepciones (borrar el contacto, `.krbk`) | E-12 |
 | Especificación (ES y EN), P9 | La supresión del `V` dura lo que dura el ataque | Lo que pasa tras arreglar E-13 | E-13 |
 | Especificación (ES y EN), W-6 | Arreglada en v4 por R2 | El reloj adelantado y la misma época, si se confirman | E-7, E-12 |
 | Especificación (ES y EN), §5.10 | Las hermanas de la época 0 se abren sin tocar el estado | Lo que haga el código tras E-8/E-9 | E-8, E-9 |
@@ -504,5 +528,6 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 2b | Despliegue en los dos VPS | ✅ 23 dic 2026. Sonda de E-16 en vivo: fallaba en São Paulo antes de desplegar; pasa en los dos nodos, por TCP y `wss` |
 | 3 | Cliente, E-15/E-16 | ✅ 23 dic 2026 (código y tests; AAR regenerado desde `b9423a5`). Sonda en vivo del puente, desde el Mac y con dos identidades efímeras: DHT, relay, rendezvous, mensaje directo, buzón y wake (140 s) van bien contra los dos nodos con el filtro puesto, y al salir de la lista se corta la conexión. Falta en móvil: PRUEBAS-PENDIENTES §15. Llega a los usuarios con el versionCode 11 |
 | 4 | Llamadas, E-19/E-20 | ✅ 23 dic 2026 (código y tests; AAR regenerado desde `03c6682`). Falta en móvil: PRUEBAS-PENDIENTES §23. Llega a los usuarios con el versionCode 11 |
-| 5–8 | Oleada 2 | Pendiente |
+| 5 | Huellas de la época 0, E-12 | ✅ 23 dic 2026 (código y tests; solo Kotlin, el AAR no cambia). Los dos bloqueos de linaje sin verificar van con la tarea 7. Llega a los usuarios con el versionCode 11 |
+| 6–8 | Oleada 2 | Pendiente |
 | — | Oleada 3 y cierre | Pendiente |

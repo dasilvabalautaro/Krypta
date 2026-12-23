@@ -282,6 +282,12 @@ mensaje**, con el motivo real (`device not found`) escondido en `system-err`— 
 el proceso en el dispositivo. La lección, más allá de este caso: **si la lógica es SQL, se prueba
 donde se pueda repetir**.
 
+**La ventana dejó de existir para la época 0 el 11 oct 2026** (base v10): sus huellas se marcan
+`pinned` y no se podan. Pero borrar el contacto se las llevaba, y `S` es la misma al volver a
+añadirlo, así que un sobre guardado volvía a entrar (E-12). Desde el 23 dic 2026 sobreviven al
+borrado, en un cajón común con el `conversationId` vacío y sin fecha: la huella hace falta, saber de
+quién era no, y el `conversationId` es el PeerID de alguien a quien el usuario acaba de borrar.
+
 Queda sin hacer la otra salida posible: rechazar de plano los sobres de época 0 cuyo linaje ya no
 es el vigente y que llegan cuando la sesión lleva épocas avanzadas.
 

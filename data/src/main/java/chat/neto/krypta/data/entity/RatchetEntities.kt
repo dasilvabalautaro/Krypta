@@ -52,6 +52,7 @@ data class RatchetSeenEntity(
      * época se rederiva del secreto compartido, así que pasada la ventana de poda el ratchet
      * volvería a abrir un sobre reproducido (W-2; A-05 de la auditoría interna). El tráfico
      * honrado en la época 0 es poco, porque se sale de ella con el primer mensaje recibido.
+     * Tampoco se va al borrar el contacto: se queda con [conversationId] vacío y [seenAt] a 0 (E-12).
      */
     @ColumnInfo(defaultValue = "0") val pinned: Boolean = false,
 )

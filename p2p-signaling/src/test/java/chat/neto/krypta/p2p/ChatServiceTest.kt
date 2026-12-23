@@ -2870,6 +2870,31 @@ class ChatServiceTest {
     }
 
     /**
+     * **E-12.** La época 0 se rederiva de S, y S es la misma al borrar y volver a añadir a alguien.
+     * Quien haya guardado un sobre de esa época (el nodo, o quien mire la red) no puede volver a
+     * entregarlo después: lo único que lo impide es la huella, así que tiene que sobrevivir al borrado.
+     */
+    @Test
+    fun `un sobre de la epoca 0 no se puede reproducir tras borrar y volver a anadir al contacto`() = runTest {
+        conRatchet {
+            val p = Pareja()
+            kotlinx.coroutines.runBlocking {
+                p.conversar()
+                val capturado = p.sigAna.sentAll.first()
+                assertTrue("el primero va en la época 0", Ratchet.isEpochZero(capturado))
+                assertTrue("y llegó una vez", "hola" in p.textosDeBob())
+
+                p.bob.deleteContact(p.anaVistaPorBob())
+                p.bob.addContact("Ana", p.anaDeBob.peerId)
+                assertTrue("borrar vacía el chat", p.textosDeBob().isEmpty())
+
+                p.bob.onReceived(p.anaDeBob.peerId, capturado)
+            }
+            assertEquals("un mensaje borrado no vuelve · ${p.logs()}", emptyList<String>(), p.textosDeBob())
+        }
+    }
+
+    /**
      * **H-1, el otro camino**: Bob estrena móvil e importa su `.krbk`. La identidad es la misma,
      * pero el contacto llega sin la versión de Ana y sin sesión —el respaldo no lleva ninguna de
      * las dos—, que para el protocolo es exactamente borrar y volver a añadir. Es el punto 5 de

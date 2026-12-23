@@ -73,8 +73,8 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   severities and a numbered plan (§6). Agreed order: task 2 (node, E-16/E-17; **done and deployed to
   both VPS 23 Dec**) and task 1 (E-1, **done 23 Dec**; ships with versionCode 11, so Play's 1.8 still
   has the bug), then back to D-1/D-2 and §13 (**(a) measured 23 Dec, fails**), then the rest: task 3
-  (client, E-15/E-16) and task 4 (calls, E-19/E-20) **done 23 Dec**, also for versionCode 11; next,
-  wave 2, task 5 (E-12). Never call it independent or external.
+  (client, E-15/E-16), task 4 (calls, E-19/E-20) and task 5 (epoch-0 digests, E-12) **done 23 Dec**,
+  also for versionCode 11; next, wave 2, task 6 (E-13). Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
@@ -146,7 +146,10 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   undoes what the user did meanwhile (H-2, O-3).
 - Lineages must be monotonic per identity: a "virgin" session must not adopt a lower lineage
   (`RatchetPropertyTest` seed 102). Relay is v4-only (seed 504).
-- Epoch-0 dedup digests are pinned, never pruned (W-2); the rest are kept 8 days or newest 500.
+- Epoch-0 dedup digests are pinned: never pruned (W-2), and **not deleted with the contact**, because
+  `S` is the same if they are re-added (E-12). They stay with an empty `conversationId` and no date, so
+  the deleted contact's PeerID does not. The rest are kept 8 days or newest 500. v1 envelopes have no
+  digest: a stored one can be replayed after clearing the chat (E-14, open).
 - ML-KEM is implicit-rejection (a tampered ciphertext gives another secret, no exception), and
   "hybrid hides bugs": a known-answer test is mandatory before any PQ code ships.
 - Code wins over the spec; fix the spec (both languages) in the same change.

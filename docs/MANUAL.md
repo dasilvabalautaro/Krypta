@@ -424,7 +424,9 @@ Fase 8, sin cambios de protocolo (todo ocurre en el dispositivo):
   hace falta ninguna cirugía en el bucle WAN: `announceAndFind` relee los contactos de Room
   en cada ciclo, así que el *rendezvous* de ese contacto se detiene solo. Volver a añadirlo
   por su PeerID re-deriva el mismo secreto compartido, pero la verificación hay que
-  rehacerla.
+  rehacerla. Lo único que queda en la base son los resúmenes SHA-256 de unos pocos mensajes ya
+  recibidos (los de la época 0 del ratchet), sin PeerID, fecha ni contenido: sin ellos, quien
+  hubiera guardado uno de esos mensajes cifrados podría hacerlo aparecer otra vez.
 - UI: mantener pulsada una conversación abre un diálogo de acciones; el menú **⋮** de la
   cabecera del chat ofrece lo mismo; ambas pasan por un `ConfirmDeleteDialog` destructivo.
   Eliminar desde el propio chat navega hacia atrás y cancela la notificación pendiente de

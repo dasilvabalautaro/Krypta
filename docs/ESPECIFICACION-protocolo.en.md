@@ -342,11 +342,15 @@ receive(C, wire, persist):
   14 Dec 2026, D-3 of [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md)).
 - **Deduplication**: SHA-256 fingerprint of the wire envelope. Kept if younger than **8 days**
   (margin over the mailbox's 7-day TTL) **or** among the conversation's **500** most recent; pruned
-  once every 64 inserts. **Fingerprints of epoch-0 envelopes are never pruned** (`pinned` column,
-  database v10, since 11 Oct 2026). It is a **security component**: it is the only thing preventing
-  the replay of an epoch-0 envelope (W-2).
+  once every 64 inserts. **Fingerprints of epoch-0 envelopes are never pruned**, nor do they count
+  towards the 500 (`pinned` column, database v10, since 11 Oct 2026). It is a **security component**:
+  it is the only thing preventing the replay of an epoch-0 envelope (W-2).
 - **Unreadable state** → new session in epoch 0 with `L` = now (the conversation rehooks by
   itself). **Deleting the contact** forgets the session; **clearing the chat** does not.
+- **Deleting the contact** deletes its fingerprints, except the epoch-0 ones: `S` will be the same if
+  the contact is added again. Those are kept without the contact or the date (empty `conversationId`,
+  `seenAt` 0), and `seen(C, h)` looks among them too (since 23 Dec 2026, E-12 of
+  [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md), Spanish).
 
 ### 5.10 Protocol v4: separate root and bound epoch 0 (since 11 Oct 2026)
 
@@ -605,7 +609,7 @@ protocol has yet had formal analysis or external review** (see
 | **P4** | Forward secrecy for messages of epoch ≥ 1: compromising identity and state at *t* does not open what was delivered before *t* | A5 | Claimed, **with exceptions**: epoch 0 (W-1), **the compromised device's current epoch with a contact still on v3** (W-15; closed in v4) and skipped keys and retired chains still stored at *t*. "Not kept" means not in the logical state; physical erasure (memory, free database pages) is not guaranteed | `RatchetCompromisoTest` pins W-15 on v3 and checks that v4 closes it; compromise at *t* in general is the first thing the formal model must cover |
 | **P5** | Post-compromise recovery against a **passive** attacker: after a DH round it did not see, it can no longer read | A5 passive | Claimed, not tested. Requires fresh ephemeral private keys, unknown to the attacker, **on both sides** | Same |
 | **P6** | Post-compromise recovery against an **active** attacker | A4, A5 active | **Does not hold** | W-3, W-4 (`RatchetTest`: "a forged lineage hijacks the session") |
-| **P7** | A genuine envelope is delivered at most once **within the deduplication window** (8 days ∪ 500); outside it, epoch 0 can be replayed (W-2) | A1 | Tested | `RatchetSessionsTest`, `RatchetSeenPruneSqlTest`, `ChatServiceTest` |
+| **P7** | A genuine **ratchet** envelope is delivered at most once, also after deleting and re-adding the contact: in epochs ≥ 1 because its key is spent, and in epoch 0 because its fingerprint is not deleted. Exceptions in W-2 | A1 | Tested | `RatchetSessionsTest` (60 seeds with deletions in between), `RatchetSeenPruneSqlTest`, `RoomRatchetStoreForgetTest`, `ChatServiceTest` |
 | **P8** | A conversation is never permanently broken because one end loses its state, deletes and re-adds the contact, or imports a `.krbk` | — | Tested, **conditional** on W-6 | `RatchetPropertyTest` (also with clocks behind, forged lineages and relay: 80 seeds), `ChatServiceTest` (re-add, `.krbk`, relay). With v3 contacts, conditional on W-6 |
 | **P9** | The network cannot downgrade to v1 a pair **whose version has already been learned**, nor can a stale copy of the contact. **The first negotiation is opportunistic**: a node that suppresses the initial `V` announcements (in v1 they stand out by size) keeps the pair on v1 until something v2 gets through | A1, A2 (and A4 via the announcement path) | Tested since 14 Sep 2026, with that scope | `ContactUpsertSqlTest`, `ChatServiceTest` |
 | **P10** | The ratchet advance and the persistence of the message commit together | — | Tested | `RatchetSessionsTest`, `ChatServiceTest` |
@@ -623,7 +627,7 @@ protocol has yet had formal analysis or external review** (see
 | Id | What | Against | Where it is treated |
 |---|---|---|---|
 | **W-1** | **Epoch 0** has no forward secrecy, and whether the user's first message goes out in it **depends on the clocks** | A4 | DISENO-ratchet §1.8.4 |
-| **W-2** | An epoch-0 envelope **replayed** outside the deduplication window (8 days ∪ 500) is delivered again | A1 | DISENO-ratchet §1.9 |
+| **W-2** | **Replay of a stored envelope.** An epoch-0 one is delivered again if its fingerprint is missing: after restoring a `.krbk` on another installation (it does not carry them), or if it was received before database v10, when they were still pruned. Up to and including versionCode 10, also after deleting and re-adding the contact (E-12). And a **v1** one has no fingerprint: only the message id in the history stops it, so it gets in again after **clearing the chat**, deleting the contact or restoring | A1 | DISENO-ratchet §1.9; E-12 and E-14 of AUDITORIA-2026-12-18 |
 | **W-3** | **Origin authentication is that of `S`**. Whoever holds *either* identity can inject as the other in three ways: v1, epoch 0 of a foreign lineage (opened without adopting it) and a new lineage. With blind deposit that includes **impersonating any contact to someone who lost their own key** (KCI). **KCI resistance is not promised** (decision of 15 Sep 2026, until the external review). Through the **PeerID** mailbox that variant only gets in if the node lies about the sender | A4 | H-5 of the review; pinned in `ChatServiceTest` (blind mailbox; PeerID mailbox with an honest node and with a lying node) |
 | **W-4** | **Lineage hijack**: an epoch-0 envelope with a forged, very high lineage is adopted, the receiver advances with the attacker's proposal and writes to them with material the attacker knows; the legitimate end is locked out **with no way back** until the session is deleted | A4 active | H-4. **Bounded on 11 Oct 2026**: R1 rules out lineages beyond the cap (`Long.MAX_VALUE`), and with v4 contacts the relay (R2) hands the session back to the legitimate end, so the hijack lasts only while the attacker keeps intervening; R3 makes it visible. With v3 contacts, no relay. Pinned in `RatchetTest` and `ChatServiceTest` |
 | **W-5** | v1 reception is always accepted, from any contact, even when the pair already uses v2 | A4 | Tied to W-3: closing only this path buys nothing |
@@ -676,7 +680,7 @@ Test names are mostly in Spanish, as is most of the code's commentary.
    recovery after state loss? And is a 10-min cap the right trade-off between the clock skew
    tolerated and how long a hijack lasts?
 3. **Derivable epoch 0** (W-1, W-2): is it acceptable for replay protection to depend on a
-   deduplication table with a window, or should epoch 0 of a lineage that is no longer current be
+   fingerprint table that does not travel in the `.krbk`, or should epoch 0 of a lineage that is no longer current be
    rejected?
 4. **`S`-level authentication** (W-3, W-5): is it worth signing envelopes with the identity (KCI
    resistance) at the cost of losing deniability, which Krypta does not promise? When should v1 stop

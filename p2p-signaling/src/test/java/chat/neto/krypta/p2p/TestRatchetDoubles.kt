@@ -19,11 +19,16 @@ class FakeRatchetStore : RatchetStore {
 
     override suspend fun deleteSession(conversationId: String) {
         sessions.remove(conversationId)
+        // Las permanentes pasan al cajón sin nombre, como `RatchetDao.KEEP_PINNED_SQL`.
+        val fijadas = permanent.filter { it.first == conversationId }.map { "" to it.second }
         seen.removeAll { it.first == conversationId }
+        permanent.removeAll { it.first == conversationId }
+        seen += fijadas
+        permanent += fijadas
     }
 
     override suspend fun seen(conversationId: String, digest: String) =
-        (conversationId to digest) in seen
+        (conversationId to digest) in seen || ("" to digest) in seen
 
     override suspend fun markSeen(conversationId: String, digest: String, at: Long, permanent: Boolean) {
         seen += conversationId to digest
@@ -39,9 +44,11 @@ class RollbackTransactionRunner(private val store: FakeRatchetStore) : Transacti
     override suspend fun <T> inTransaction(block: suspend () -> T): T {
         val sessions = store.sessions.toMap()
         val seen = store.seen.toSet()
+        val permanent = store.permanent.toSet()
         return runCatching { block() }.getOrElse {
             store.sessions.clear(); store.sessions.putAll(sessions)
             store.seen.clear(); store.seen.addAll(seen)
+            store.permanent.clear(); store.permanent.addAll(permanent)
             throw it
         }
     }
