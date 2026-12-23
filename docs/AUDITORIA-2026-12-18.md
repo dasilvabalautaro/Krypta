@@ -503,6 +503,6 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 2 | Nodo, E-16/E-17 (código y tests) | ✅ 23 dic 2026 (la parte del nodo) |
 | 2b | Despliegue en los dos VPS | ✅ 23 dic 2026. Sonda de E-16 en vivo: fallaba en São Paulo antes de desplegar; pasa en los dos nodos, por TCP y `wss` |
 | 3 | Cliente, E-15/E-16 | ✅ 23 dic 2026 (código y tests; AAR regenerado desde `b9423a5`). Sonda en vivo del puente, desde el Mac y con dos identidades efímeras: DHT, relay, rendezvous, mensaje directo, buzón y wake (140 s) van bien contra los dos nodos con el filtro puesto, y al salir de la lista se corta la conexión. Falta en móvil: PRUEBAS-PENDIENTES §15. Llega a los usuarios con el versionCode 11 |
-| 4 | Llamadas, E-19/E-20 | ✅ 23 dic 2026 (código y tests). Falta en móvil: PRUEBAS-PENDIENTES §23. Llega a los usuarios con el versionCode 11 |
+| 4 | Llamadas, E-19/E-20 | ✅ 23 dic 2026 (código y tests; AAR regenerado desde `03c6682`). Falta en móvil: PRUEBAS-PENDIENTES §23. Llega a los usuarios con el versionCode 11 |
 | 5–8 | Oleada 2 | Pendiente |
 | — | Oleada 3 y cierre | Pendiente |
