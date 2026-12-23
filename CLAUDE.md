@@ -74,13 +74,12 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   both VPS 23 Dec**) and task 1 (E-1, **done 23 Dec**; ships with versionCode 11, so Play's 1.8 still
   has the bug), then back to D-1/D-2 and §13 (**(a) measured 23 Dec, fails**), then the rest: task 3
   (client, E-15/E-16), task 4 (calls, E-19/E-20), task 5 (epoch-0 digests, E-12) and task 6 (E-13, the
-  `V` announcement; DB v11) **done 23 Dec**, also for versionCode 11; next, task 7 (E-7). Open, found on
-  the way: a retry cut by its deadline leaves the message in `PENDING` for good (E-13 section). Never
-  call it independent or external.
+  `V` announcement; DB v11) **done 23 Dec**, also for versionCode 11, as is 6b (messages stuck in
+  `PENDING` for good, found on the way); next, task 7 (E-7). Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
-  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20, §23, §24.
+  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20, §23, §24 (and §25, one phone).
 
 ## Rules learned the hard way
 
@@ -131,6 +130,9 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   and a deadline that expires meanwhile cancels the mailbox deposit behind it (E-13). Launch it in the
   `scope`, guarded against overlap. A fake for the bridge must call `ensureActive()` on entry, as
   `withContext(IO)` does, or the test cannot see this.
+- **`PENDING` in the database does not mean someone is sending it** (23 Dec 2026): the process may have
+  died or the screen that asked may be gone. Whoever sends a stored message claims its id in `InFlight`
+  **before** saving the row or setting `PENDING`; `recoverInterrupted` turns unclaimed ones into `FAILED`.
 
 **Calls (`CallService`)**
 - **A coroutine must not cancel the job it runs in**: everything after it dies at the first

@@ -2032,3 +2032,13 @@ the step had 8 s for something that can block for 30, so a contact with no route
 copy, nor did anyone behind them in the list. The fake bridge hid that one until it checked for
 cancellation on entry, as the real one does. The message retry has the same flaw and it is worse there; it
 is written down, not fixed here.
+
+**23 Dec 2026 — the message that said "sending…" for good.** Found while doing E-13, the same flaw one
+step earlier: the retry had 30 s, and a direct send with no route blocks for 30 s, so the deadline fell
+in the middle, the mailbox copy never left and the message stayed in `PENDING`. Nothing looked at
+`PENDING`: the retry reads `FAILED`, and only a `FAILED` bubble can be tapped. Removing the deadline was
+half of it. The state itself was the trap, because a process killed mid-send leaves the same row, and so
+does closing the screen that was sending, which nobody had listed. The row cannot tell "being sent" from
+"abandoned", so something in memory has to: each send now claims its id before the row exists, and a
+`PENDING` that nobody claims becomes `FAILED`, at startup and on every cycle. The order matters. Claiming
+after saving, as files did, left a gap in which a cycle could take a live send for a dead one.

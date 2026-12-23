@@ -21,7 +21,6 @@ object Budgets {
     const val MAILBOX_BUDGET_MS = 45_000L
     const val RELAY_BUDGET_MS = 30_000L
     const val RENDEZVOUS_BUDGET_MS = 45_000L
-    const val RETRY_BUDGET_MS = 30_000L
     const val CYCLE_BUDGET_MS = 150_000L
 
     // Latido (O-5): la suma cabe en [POLL_BUDGET_MS], y ese en el wake lock del receptor

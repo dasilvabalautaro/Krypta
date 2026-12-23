@@ -1772,6 +1772,162 @@ class ChatServiceTest {
         assertTrue("a un bloqueado no se le manda nada", signaling.sentAll.isEmpty())
     }
 
+    // --- Mensajes que se quedaban en «enviando…» para siempre (23 dic 2026) ---
+
+    private fun servicio(signaling: FakeSignaling, messages: FakeMessages, scope: CoroutineScope, contacts: FakeContacts = FakeContacts(listOf(contact))) =
+        ChatService(signaling, cipher, messages, contacts, FakeKeyExchange(), RendezvousService(), FakeFileStore(), scope, testSessions(FakeKeyExchange()))
+
+    private fun propio(id: String, status: MessageStatus, haceMs: Long = 60_000L) = Message(
+        id = id, conversationId = contact.id, senderId = "self",
+        payload = MessageEnvelope.encodeText(id, "hola".toByteArray()),
+        timestamp = System.currentTimeMillis() - haceMs, status = status,
+    )
+
+    /**
+     * Un directo sin ruta bloquea 30 s, lo mismo que duraba el paso de reintentos: el plazo vencía
+     * durante el envío, el mensaje no llegaba al buzón y se quedaba en PENDING, que nadie miraba.
+     */
+    @Test
+    fun `un reintento cuyo directo tarda llega al buzon y no se queda enviando`() = runTest {
+        val signaling = FakeSignaling().apply { duringSend = { blockLikeTheBridge(30_000L) } }
+        val messages = FakeMessages().apply { save(propio("m1", MessageStatus.FAILED)) }
+        val chat = servicio(signaling, messages, backgroundScope)
+        chat.setBootstrap(validAddr)
+        kotlinx.coroutines.delay(100_000L)
+
+        assertEquals("log=${chat.log.value}", MessageStatus.SENT, messages.findById("m1")!!.status)
+        assertEquals("log=${chat.log.value}", 1, signaling.mailboxDeposits.count { idDe(it.second) == "m1" })
+        chat.setBootstrap("")
+    }
+
+    private fun idDe(wire: ByteArray): String? =
+        (MessageEnvelope.decode(cipher.decrypt(secret, wire)) as? MessageEnvelope.Decoded.Text)?.id
+
+    /** El proceso murió entre guardar el mensaje y enviarlo: al volver, sale solo. */
+    @Test
+    fun `un mensaje a medias de un proceso anterior se reenvia al conectar`() = runTest {
+        val signaling = FakeSignaling().apply { bootstrapAddr = validAddr }
+        val messages = FakeMessages().apply { save(propio("m1", MessageStatus.PENDING)) }
+        val chat = servicio(signaling, messages, backgroundScope)
+        chat.start()
+        kotlinx.coroutines.delay(10_000L)
+
+        assertEquals("log=${chat.log.value}", MessageStatus.SENT, messages.findById("m1")!!.status)
+        chat.setBootstrap("")
+    }
+
+    /** Sin conexión, o si es viejo, no se reenvía solo, pero el usuario puede tocarlo. */
+    @Test
+    fun `sin conexion o si es antiguo un mensaje a medias pasa a no enviado`() = runTest {
+        val sinRed = FakeSignaling().apply { bootstrapAddr = validAddr; failOnConnect = true }
+        val m1 = FakeMessages().apply { save(propio("m1", MessageStatus.PENDING)) }
+        val chat1 = servicio(sinRed, m1, backgroundScope)
+        chat1.start()
+        kotlinx.coroutines.delay(10_000L)
+        assertEquals("log=${chat1.log.value}", MessageStatus.FAILED, m1.findById("m1")!!.status)
+        chat1.setBootstrap("")
+
+        // Con la WAN apagada no hay ciclos: lo recoge el arranque.
+        val soloLan = FakeMessages().apply { save(propio("m2", MessageStatus.PENDING)) }
+        servicio(FakeSignaling(), soloLan, backgroundScope).start()
+        kotlinx.coroutines.delay(1_000L)
+        assertEquals(MessageStatus.FAILED, soloLan.findById("m2")!!.status)
+
+        val conRed = FakeSignaling().apply { bootstrapAddr = validAddr }
+        val viejo = FakeMessages().apply { save(propio("m3", MessageStatus.PENDING, haceMs = 3L * 24 * 60 * 60 * 1000)) }
+        val chat3 = servicio(conRed, viejo, backgroundScope)
+        chat3.start()
+        kotlinx.coroutines.delay(10_000L)
+        assertEquals("log=${chat3.log.value}", MessageStatus.FAILED, viejo.findById("m3")!!.status)
+        assertTrue("un mensaje de hace tres días no sale solo", conRed.sentAll.none { idDe(it) == "m3" })
+        chat3.setBootstrap("")
+    }
+
+    /** La pantalla que enviaba se cierra (su `viewModelScope` se cancela) con el envío en marcha. */
+    @Test
+    fun `un envio cancelado por quien lo pidio se recupera en el ciclo siguiente`() = runTest {
+        val signaling = FakeSignaling().apply { duringSend = { blockLikeTheBridge(30_000L) } }
+        val messages = FakeMessages()
+        val chat = servicio(signaling, messages, backgroundScope)
+        val pantalla = launch { chat.send(contact, "hola".toByteArray()) }
+        kotlinx.coroutines.delay(1_000L)
+        pantalla.cancel()
+        pantalla.join()
+        val id = messages.saved.single().id
+        assertEquals("la cancelación lo dejó a medias", MessageStatus.PENDING, messages.findById(id)!!.status)
+
+        // Sin conexión no sale, pero deja de estar «enviando…» y se puede tocar.
+        signaling.duringSend = null
+        signaling.failOnConnect = true
+        chat.setBootstrap(validAddr)
+        kotlinx.coroutines.delay(10_000L)
+        assertEquals("log=${chat.log.value}", MessageStatus.FAILED, messages.findById(id)!!.status)
+        assertTrue(signaling.sentAll.isEmpty())
+
+        signaling.failOnConnect = false
+        kotlinx.coroutines.delay(ChatService.REDISCOVER_MS)
+        assertEquals("log=${chat.log.value}", MessageStatus.SENT, messages.findById(id)!!.status)
+        chat.setBootstrap("")
+    }
+
+    /** Lo que se está enviando ahora también está en PENDING: ni se da por fallido ni sale dos veces. */
+    @Test
+    fun `un envio en marcha no se toma por un mensaje a medias`() = runTest {
+        val signaling = FakeSignaling().apply { duringSend = { kotlinx.coroutines.delay(20_000L) } }
+        val messages = FakeMessages()
+        val chat = servicio(signaling, messages, backgroundScope)
+        val texto = launch { chat.send(contact, "hola".toByteArray()) }
+        val archivo = launch { chat.sendFile(contact, "a.bin", "application/octet-stream", ByteArray(1024)) }
+        kotlinx.coroutines.delay(1_000L)
+        assertEquals(2, messages.saved.size)
+
+        chat.retryFailed()
+        assertTrue("log=${chat.log.value}", messages.saved.all { it.status == MessageStatus.PENDING })
+
+        texto.join()
+        archivo.join()
+        assertTrue(messages.saved.all { it.status == MessageStatus.SENT })
+        assertEquals("un texto, una meta y un trozo", 3, signaling.sentAll.size)
+    }
+
+    /** Dos pasadas a la vez, o una pasada y un toque del usuario, no envían el mismo mensaje dos veces. */
+    @Test
+    fun `dos reintentos a la vez no envian el mensaje dos veces`() = runTest {
+        val signaling = FakeSignaling().apply { duringSend = { kotlinx.coroutines.delay(20_000L) } }
+        val messages = FakeMessages().apply { save(propio("m1", MessageStatus.FAILED)) }
+        val chat = servicio(signaling, messages, backgroundScope)
+        val pasada = launch { chat.retryFailed() }
+        kotlinx.coroutines.delay(1_000L)
+        val toque = launch { chat.retry(contact, "m1") }
+        val otra = launch { chat.retryFailed() }
+        listOf(pasada, toque, otra).forEach { it.join() }
+
+        assertEquals("log=${chat.log.value}", 1, signaling.sentAll.size)
+        assertEquals(MessageStatus.SENT, messages.findById("m1")!!.status)
+    }
+
+    /** Un mensaje que no se puede cifrar no deja sin reintento a los que van detrás. */
+    @Test
+    fun `un mensaje que falla al preparar no bloquea a los demas ni se queda enviando`() = runTest {
+        val signaling = FakeSignaling()
+        val messages = FakeMessages().apply {
+            save(propio("m1", MessageStatus.FAILED, haceMs = 120_000L))
+            save(propio("malo", MessageStatus.FAILED, haceMs = 60_000L)) // el más reciente va primero
+        }
+        val contacts = FakeContacts(listOf(contact))
+        val cifradorRoto = object : chat.neto.krypta.core.MessageCipher by cipher {
+            override fun encrypt(sharedSecret: ByteArray, plaintext: ByteArray): ByteArray {
+                if ((MessageEnvelope.decode(plaintext) as? MessageEnvelope.Decoded.Text)?.id == "malo") error("no se puede cifrar")
+                return cipher.encrypt(sharedSecret, plaintext)
+            }
+        }
+        val chat = ChatService(signaling, cifradorRoto, messages, contacts, FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+        chat.retryFailed()
+
+        assertEquals("log=${chat.log.value}", MessageStatus.SENT, messages.findById("m1")!!.status)
+        assertEquals(MessageStatus.FAILED, messages.findById("malo")!!.status)
+    }
+
     // --- fase 6: el envío con ratchet, encendido contacto a contacto ---
 
     /**

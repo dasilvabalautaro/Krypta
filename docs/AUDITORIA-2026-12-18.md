@@ -226,8 +226,10 @@ por linaje igual). Se revisan con E-8.
 - **Matizado:** `sincePrune` es un mapa sin sincronizar, pero solo se toca dentro de la
   transacción de Room, que ya serializa a los escritores. Con el código actual la carrera
   probablemente no se da. Es frágil y se arregla igual.
-- **Sin verificar:** la carrera entre borrar un contacto y recibir de él (deja filas huérfanas),
-  y los mensajes que quedan en `PENDING` para siempre si el proceso muere a mitad de envío.
+- **Sin verificar:** la carrera entre borrar un contacto y recibir de él (dejaría
+  filas huérfanas).
+- **Confirmado y arreglado el 23 dic 2026:** los mensajes que quedaban en `PENDING` para siempre si el
+  proceso moría a mitad de envío. Ver el final de E-13.
 
 ### E-11 (Medio, confirmado) — Nombres remotos en el almacén de archivos
 
@@ -302,12 +304,29 @@ la pareja se cruza 40 mensajes directos y sigue en la clave estática. Ahora:
 Tests: diez en `ChatServiceTest`, uno en `MessageEnvelopeTest`, cuatro en `ContactUpsertSqlTest` y la
 migración en `MigrationTest`. Quitando cada pieza del arreglo falla al menos uno.
 
-**Hallazgo aparte, confirmado con una sonda y sin arreglar:** `retryFailed` tiene el mismo defecto, y
-ahí cuesta un mensaje. Su plazo es de 30 s, lo mismo que puede bloquear un directo. Si el plazo vence
+**Hallazgo aparte (tarea 6b, arreglado el 23 dic 2026):** `retryFailed` tenía el mismo defecto, y
+ahí costaba un mensaje. Su plazo era de 30 s, lo mismo que puede bloquear un directo. Si el plazo vence
 durante ese envío, el mensaje ya está en `PENDING`, no llega al buzón y no vuelve a `FAILED`, que es lo
 único que mira el reintento. Se queda en «enviando…» para siempre, y el usuario tampoco puede
 rescatarlo: tocar la burbuja solo reintenta los que están en `FAILED`. Nada recupera un `PENDING`, así
-que por lectura del código pasaría lo mismo si el proceso muere a mitad de un envío (sin comprobar).
+que por lectura del código pasaría lo mismo si el proceso muere a mitad de un envío.
+
+Reproducido con tests antes de arreglarlo, por tres caminos: el plazo, un proceso que muere a mitad y
+**una pantalla que se cierra** mientras envía (el envío corre en su `viewModelScope`; este no estaba
+visto). Ahora:
+
+- Los reintentos van lanzados y sin plazo, como el anuncio, y una pasada no se solapa con otra.
+- Al arrancar y en cada ciclo WAN, con o sin conexión, un `PENDING` que nadie está enviando pasa a
+  `FAILED`. Si es de las últimas 24 h se reenvía solo; si es más viejo, se puede tocar. Los que ya
+  estuvieran atascados se recuperan al actualizar.
+- Para no confundirlo con un envío en curso, que en la base está igual, cada envío reserva su id en
+  memoria antes de guardarse (`InFlight`). De paso, un toque del usuario y una pasada ya no mandan el
+  mismo mensaje dos veces.
+- Un mensaje que no se puede cifrar ya no corta la pasada: antes dejaba sin reintento a los de detrás, y
+  a él en `PENDING`.
+
+Siete tests en `ChatServiceTest`; quitando cada pieza principal falla al menos uno. Falta verlo en un
+móvil: PRUEBAS-PENDIENTES §25.
 
 ### E-14 (Bajo) — Metadatos y validación de sobres
 
@@ -557,5 +576,6 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 4 | Llamadas, E-19/E-20 | ✅ 23 dic 2026 (código y tests; AAR regenerado desde `03c6682`). Falta en móvil: PRUEBAS-PENDIENTES §23. Llega a los usuarios con el versionCode 11 |
 | 5 | Huellas de la época 0, E-12 | ✅ 23 dic 2026 (código y tests; solo Kotlin, el AAR no cambia). Los dos bloqueos de linaje sin verificar van con la tarea 7. Llega a los usuarios con el versionCode 11 |
 | 6 | Anuncio hasta confirmar, E-13 | ✅ 23 dic 2026 (código y tests; solo Kotlin, el AAR no cambia; **base v11**). Falta en móvil: PRUEBAS-PENDIENTES §24. Llega a los usuarios con el versionCode 11 |
+| 6b | Mensajes en «enviando…» para siempre (hallado en la 6; parte de E-10) | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Falta en móvil: PRUEBAS-PENDIENTES §25. Llega a los usuarios con el versionCode 11 |
 | 7–8 | Oleada 2 | Pendiente |
 | — | Oleada 3 y cierre | Pendiente |

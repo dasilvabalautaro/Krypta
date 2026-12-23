@@ -296,7 +296,8 @@ por un stream libp2p.
 > su ciphertext ya persistido. WorkManager sobraba: el bucle WAN ya se despierta al cambiar de
 > red (`kickWan`) y por el latido de AlarmManager, que es más fino que las restricciones de
 > WorkManager para este caso. Hasta ahora un FAILED se quedaba así para siempre salvo que el
-> usuario tocara la burbuja (auditoría A-7).
+> usuario tocara la burbuja (auditoría A-7). Desde el 23 dic 2026 la pasada va lanzada, sin plazo, y
+> recoge también lo que se quedó en `PENDING` a medio enviar.
 
 ### Fase 5 — Wake end-to-end
 - A envía con B offline → Mailbox notifica al wake-server → push silencioso (UnifiedPush)

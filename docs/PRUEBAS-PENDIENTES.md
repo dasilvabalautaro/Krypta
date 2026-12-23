@@ -1372,6 +1372,20 @@ Ajustes → Diagnóstico.
      verificación de B vuelve a decir que la conversación va por el ratchet, y los mensajes llegan en los
      dos sentidos.
 
+## 25. Mensajes que se quedaban en «enviando…» — **PENDIENTE (basta un móvil)**
+
+Arreglado el 23 dic 2026 y cubierto por tests; detalle en
+[AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md) §4, al final de E-13.
+
+1. - [ ] **Proceso muerto a mitad.** Con un contacto desconectado, enviar un texto y, mientras pone
+     «enviando…», forzar la detención de Krypta. Al abrirla otra vez pasa a «enviado» en el primer
+     ciclo (unos segundos con conexión), y el Diagnóstico dice «se quedaron a medio enviar».
+2. - [ ] **Lo mismo en modo avión.** Al reabrir pone «No enviado · toca para reintentar». Al quitar el
+     modo avión sale solo.
+3. - [ ] **Con un archivo** de varios MB, igual que en 1: sale entero y el otro lo abre, una sola vez.
+4. - [ ] **Los que ya estaban atascados** antes de actualizar: los de las últimas 24 h salen solos; los más
+     viejos quedan en «No enviado» y se pueden tocar.
+
 ## 10. DCUtR directo en celular (gate de NAT) — **BLOQUEADO por hardware**
 Requiere **2 SIMs de operadoras distintas** (CGNAT real). Medir si la conexión sube a
 directa (DCUtR) o se queda en relay.

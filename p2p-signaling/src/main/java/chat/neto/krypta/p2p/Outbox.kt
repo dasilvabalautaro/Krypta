@@ -32,6 +32,9 @@ internal class Outbox(
 ) {
     private fun logLine(msg: String) = log.line(msg)
 
+    /** Lo que se está enviando ahora, para no confundirlo con lo que se quedó a medias. */
+    val inFlight = InFlight()
+
     /**
      * Salvaguarda de dominio: a un contacto bloqueado no se le envía **nada** (mensajes,
      * trozos de archivo o señales de llamada). La UI ya lo impide, pero el corte vive aquí

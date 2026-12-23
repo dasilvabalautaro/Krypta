@@ -7,7 +7,6 @@ import chat.neto.krypta.p2p.Budgets.MAILBOX_BUDGET_MS
 import chat.neto.krypta.p2p.Budgets.REDISCOVER_MS
 import chat.neto.krypta.p2p.Budgets.RELAY_BUDGET_MS
 import chat.neto.krypta.p2p.Budgets.RENDEZVOUS_BUDGET_MS
-import chat.neto.krypta.p2p.Budgets.RETRY_BUDGET_MS
 import chat.neto.krypta.p2p.Budgets.WAKE_IDLE_MS
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -25,7 +24,11 @@ internal interface WanSteps {
     suspend fun fetchMailbox(budgetMs: Long)
     suspend fun logRelayStatus()
     suspend fun announceAndFind()
-    suspend fun retryFailed()
+    /**
+     * No espera a la red, como [announceCapabilities]. Sin conexión no reintenta nada, pero sí
+     * recoge lo que se quedó a medio enviar, para que el usuario lo vea y pueda tocarlo.
+     */
+    fun retryFailed(connected: Boolean)
     /** No espera a la red: lanza la pasada, y si la anterior sigue en marcha no hace nada. */
     fun announceCapabilities()
 }
@@ -159,9 +162,9 @@ internal class WanLoop(
         if (connected) {
             step("relay", RELAY_BUDGET_MS) { steps.logRelayStatus() }
             step("rendezvous", RENDEZVOUS_BUDGET_MS) { steps.announceAndFind() }
-            step("reintentos", RETRY_BUDGET_MS) { steps.retryFailed() }
-            steps.announceCapabilities()
         }
+        steps.retryFailed(connected)
+        if (connected) steps.announceCapabilities()
     }
 
     /**

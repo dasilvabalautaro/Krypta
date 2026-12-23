@@ -127,10 +127,14 @@ class ChatService @Inject constructor(
             override suspend fun fetchMailbox(budgetMs: Long) = this@ChatService.fetchMailbox(budgetMs)
             override suspend fun logRelayStatus() = this@ChatService.logRelayStatus()
             override suspend fun announceAndFind() = this@ChatService.announceAndFind()
-            override suspend fun retryFailed() = this@ChatService.retryFailed()
-            // Lanzado y sin plazo de paso: un directo sin ruta puede bloquear 30 s, y con los 8 s
-            // que tenía el paso se cortaba antes de llegar al buzón, así que a ese contacto no le
-            // salía nunca y a los de detrás tampoco (E-13).
+            // Los dos, lanzados y sin plazo de paso: un directo sin ruta puede bloquear 30 s, y un
+            // plazo que vence mientras tanto se lleva por delante el depósito en el buzón que iba
+            // detrás. Al anuncio lo dejaba sin salir (E-13); al mensaje, en «enviando…» para siempre.
+            override fun retryFailed(connected: Boolean) {
+                scope.launch {
+                    runSuspendCatching { if (connected) this@ChatService.retryFailed() else recoverInterrupted() }
+                }
+            }
             override fun announceCapabilities() {
                 scope.launch { runSuspendCatching { caps.announceCapabilities() } }
             }
@@ -311,6 +315,9 @@ class ChatService @Inject constructor(
         runCatching { signaling.start() }.onFailure { logLine("host/mDNS: ${it.message ?: it}") }
         // Cuanto antes, para acortar la ventana en la que el filtro está abierto.
         runCatching { refreshAllowedPeers() }
+        // Antes del bucle WAN, para que el primer ciclo ya los reintente; y aquí, porque con la WAN
+        // apagada no hay ciclos.
+        runSuspendCatching { recoverInterrupted() }
         runCatching { signaling.bootstrap() }.getOrNull()
             ?.takeIf { it.isNotBlank() }
             ?.let(wan::start)
@@ -387,9 +394,24 @@ class ChatService @Inject constructor(
      *
      * Va al final del ciclo y con tope ([MAX_RETRIES_PER_CYCLE]) a propósito: reintentar no
      * debe competir por el presupuesto con lo que entrega mensajes (el buzón). Reusa
-     * [transmit], así que no duplica ids ni vuelve a cifrar.
+     * [Outbox.transmit] y el mismo id, así que el receptor no lo duplica.
+     *
+     * El ciclo la **lanza**, sin plazo: con contactos sin ruta una pasada dura minutos. Si la
+     * anterior sigue en marcha, esta no hace nada.
      */
     internal suspend fun retryFailed() {
+        if (!retrying.tryLock()) return
+        try {
+            recoverInterrupted()
+            retryRecentFailed()
+        } finally {
+            retrying.unlock()
+        }
+    }
+
+    private val retrying = Mutex()
+
+    private suspend fun retryRecentFailed() {
         val cutoff = System.currentTimeMillis() - RETRY_MAX_AGE_MS
         val failed = runSuspendCatching { messages.findByStatus(MessageStatus.FAILED, MAX_RETRIES_PER_CYCLE) }
             .getOrDefault(emptyList())
@@ -400,16 +422,55 @@ class ChatService @Inject constructor(
         if (failed.isEmpty()) return
         var sent = 0
         for (message in failed) {
-            val contact = contacts.findById(message.conversationId) ?: continue
-            if (contact.blocked || contact.sharedSecret == null) continue
-            // Un archivo son muchos envíos y no cabe en el presupuesto del paso: va aparte, en
-            // el scope, y solo si tiene copia y no se está enviando ya.
-            if (files.resendInBackground(contact, message)) continue
-            messages.updateStatus(message.id, MessageStatus.PENDING)
-            val result = outbox.transmit(contact, message.copy(status = MessageStatus.PENDING), outbox.wireBytes(contact, message))
-            if (result.status == MessageStatus.SENT) sent++
+            // Uno que no se pueda preparar no deja sin reintento a los de detrás.
+            runSuspendCatching {
+                val contact = contacts.findById(message.conversationId) ?: return@runSuspendCatching
+                if (contact.blocked || contact.sharedSecret == null) return@runSuspendCatching
+                // Un archivo son muchos envíos: va aparte, en el scope, y solo si tiene copia y no
+                // se está enviando ya.
+                if (files.resendInBackground(contact, message)) return@runSuspendCatching
+                outbox.inFlight.hold(message.id, busy = Unit) {
+                    // Releído: la pasada dura, y entretanto el usuario ha podido reintentarlo
+                    // tocándolo o vaciar el chat.
+                    val current = messages.findById(message.id)
+                    if (current?.status == MessageStatus.FAILED &&
+                        resend(contact, current).status == MessageStatus.SENT
+                    ) sent++
+                }
+            }.onFailure { logLine("↻ reintento de un mensaje sin hacer: ${(it.message ?: "$it").take(60)}") }
         }
         if (sent > 0) logLine("↻ reenviados $sent de ${failed.size} mensaje(s) pendientes")
+    }
+
+    /** Reenvía un mensaje guardado que no es un archivo. Quien llama lo tiene reservado. */
+    private suspend fun resend(contact: Contact, message: Message): Message {
+        // Cifrar antes de tocar el estado: si falla, la fila sigue en FAILED y se puede tocar.
+        val wire = outbox.wireBytes(contact, message)
+        messages.updateStatus(message.id, MessageStatus.PENDING)
+        return outbox.transmit(contact, message.copy(status = MessageStatus.PENDING), wire)
+    }
+
+    /**
+     * Pasa a FALLIDO lo que se quedó en `PENDING` sin nadie que lo esté enviando: el proceso murió a
+     * mitad, o se canceló a quien lo pidió (la pantalla se cerró). Nada más mira un `PENDING`, y la
+     * burbuja solo se puede tocar en FALLIDO, así que esos mensajes se quedaban en «enviando…» para
+     * siempre (23 dic 2026). Sin mirar la edad: lo viejo no se reenvía solo, pero se puede tocar.
+     *
+     * Puede que alguno sí llegara y solo faltara apuntarlo; se reenvía con el mismo id y el receptor
+     * lo descarta.
+     */
+    internal suspend fun recoverInterrupted() {
+        var recovered = 0
+        for (message in messages.findByStatus(MessageStatus.PENDING, RECOVER_BATCH)) {
+            outbox.inFlight.hold(message.id, busy = Unit) {
+                // Releído con la reserva en la mano: ha podido terminar desde la consulta.
+                if (messages.findById(message.id)?.status == MessageStatus.PENDING) {
+                    messages.updateStatus(message.id, MessageStatus.FAILED)
+                    recovered++
+                }
+            }
+        }
+        if (recovered > 0) logLine("↻ $recovered mensaje(s) se quedaron a medio enviar: pasan a pendientes de reintento")
     }
 
     /**
@@ -676,20 +737,27 @@ class ChatService @Inject constructor(
         // va envuelto en uno de cita, que solo lleva el id del mensaje citado.
         val msgId = UUID.randomUUID().toString()
         val envelope = MessageEnvelope.wrapReply(replyTo, MessageEnvelope.encodeText(msgId, plaintext))
-        val out = outbox.sealAndPersist(contact, envelope) {
-            Message(
-                id = msgId,
-                conversationId = contact.id,
-                senderId = SELF,
-                // Se guarda el **sobre en claro**, no lo que va por la red: ver [Message]. Lo
-                // que protege el historial es el cifrado de la base.
-                payload = envelope,
-                timestamp = System.currentTimeMillis(),
-                status = MessageStatus.PENDING,
-            )
-        }
-        return outbox.transmit(contact, out.message, out.wire)
+        return sendNew(contact, msgId, envelope)
     }
+
+    /** Guarda [envelope] como mensaje propio nuevo y lo envía. */
+    private suspend fun sendNew(contact: Contact, msgId: String, envelope: ByteArray): Message =
+        // Reservado antes de guardarlo: si no, un ciclo WAN podía verlo en PENDING sin dueño.
+        outbox.inFlight.holdNew(msgId) {
+            val out = outbox.sealAndPersist(contact, envelope) {
+                Message(
+                    id = msgId,
+                    conversationId = contact.id,
+                    senderId = SELF,
+                    // Se guarda el **sobre en claro**, no lo que va por la red: ver [Message]. Lo
+                    // que protege el historial es el cifrado de la base.
+                    payload = envelope,
+                    timestamp = System.currentTimeMillis(),
+                    status = MessageStatus.PENDING,
+                )
+            }
+            outbox.transmit(contact, out.message, out.wire)
+        }
 
     /**
      * Envía una **imagen** (JPEG ya comprimido, ≤ límite del buzón) a [contact]. Igual que
@@ -701,17 +769,7 @@ class ChatService @Inject constructor(
         requireNotNull(contact.sharedSecret) { "contact ${contact.id} has no shared secret" }
         val msgId = UUID.randomUUID().toString()
         val envelope = MessageEnvelope.wrapReply(replyTo, MessageEnvelope.encodeImage(msgId, jpeg))
-        val out = outbox.sealAndPersist(contact, envelope) {
-            Message(
-                id = msgId,
-                conversationId = contact.id,
-                senderId = SELF,
-                payload = envelope,
-                timestamp = System.currentTimeMillis(),
-                status = MessageStatus.PENDING,
-            )
-        }
-        return outbox.transmit(contact, out.message, out.wire)
+        return sendNew(contact, msgId, envelope)
     }
 
     /**
@@ -812,9 +870,10 @@ class ChatService @Inject constructor(
         val message = messages.findById(messageId) ?: return null
         // Un archivo no se reintenta reenviando su fila: la fila es el descriptor local.
         files.retry(contact, message)?.let { return it }
-        messages.updateStatus(messageId, MessageStatus.PENDING)
-        logLine("↻ reintentando a ${short(contact.peerId)}")
-        return outbox.transmit(contact, message.copy(status = MessageStatus.PENDING), outbox.wireBytes(contact, message))
+        return outbox.inFlight.hold(messageId, busy = message) { // ocupado: ya se está enviando
+            logLine("↻ reintentando a ${short(contact.peerId)}")
+            resend(contact, message)
+        }
     }
 
     /**
@@ -1233,7 +1292,6 @@ class ChatService @Inject constructor(
         const val MAILBOX_BUDGET_MS = Budgets.MAILBOX_BUDGET_MS
         const val RELAY_BUDGET_MS = Budgets.RELAY_BUDGET_MS
         const val RENDEZVOUS_BUDGET_MS = Budgets.RENDEZVOUS_BUDGET_MS
-        const val RETRY_BUDGET_MS = Budgets.RETRY_BUDGET_MS
         const val CYCLE_BUDGET_MS = Budgets.CYCLE_BUDGET_MS
         const val POLL_START_BUDGET_MS = Budgets.POLL_START_BUDGET_MS
         const val POLL_CONNECT_BUDGET_MS = Budgets.POLL_CONNECT_BUDGET_MS
@@ -1293,6 +1351,8 @@ class ChatService @Inject constructor(
         // Reintentos de FALLIDOS por ciclo: suficiente para vaciar una racha corta sin
         // convertir el ciclo en una tormenta de envíos tras una caída larga.
         const val MAX_RETRIES_PER_CYCLE = 10
+        /** Mensajes a medias que se recuperan por pasada; si hay más, van en la siguiente. */
+        const val RECOVER_BATCH = 50
         /** Mensajes por lote al convertir el historial a sobre en claro (ver `unsealHistory`). */
         const val UNSEAL_BATCH = 200
 

@@ -522,9 +522,13 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   **mismo id** (por ahí deduplica el receptor): desde la v8 vuelve a cifrar el sobre guardado,
   y una fila anterior —que aún guarda su ciphertext— se reenvía tal cual. **Un archivo propio
   no se reintenta así** (21 sep 2026): su fila es el descriptor local, así que `retry` (y
-  `retryFailed`, lanzado en el `scope` porque no cabe en el presupuesto del paso) lo reenvía
+  `retryFailed`, que lo lanza aparte porque son muchos envíos) lo reenvía
   entero —meta + todos los trozos, mismo `fileId`— desde la copia local; sin copia, lanza un
-  aviso ("vuelve a adjuntarlo") en vez de mandar nada. **Borrado local (17 jul 2026)**:
+  aviso ("vuelve a adjuntarlo") en vez de mandar nada. **Ningún mensaje se queda en PENDING**
+  (23 dic 2026): cada envío reserva su id en `InFlight` antes de guardarse, y `recoverInterrupted`
+  (al arrancar y en cada ciclo WAN) pasa a FAILED el PENDING que nadie tenga reservado, o sea, el de
+  un proceso muerto o una pantalla cerrada a mitad. `retryFailed` va lanzado y sin plazo: con uno, un
+  directo de 30 s impedía llegar al buzón. **Borrado local (17 jul 2026)**:
   `clearConversation(contact)` vacía el chat **solo en este dispositivo** — borra los
   mensajes de Room y, para cada burbuja de archivo, pide `FileStore.deleteLocal(fileId,
   localPath)` (staging pendiente + ensamblado + copia propia, p. ej. la nota de voz en

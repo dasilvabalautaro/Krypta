@@ -67,17 +67,12 @@ internal class FileTransfer(
             timestamp = System.currentTimeMillis(),
             status = MessageStatus.PENDING,
         )
-        messages.save(message)
-        filesInFlight.add(fileId)
-        try {
-            return transmitFile(contact, message, name, mime, bytes, replyTo)
-        } finally {
-            filesInFlight.remove(fileId)
+        // Reservado antes de guardarlo: si no, un ciclo WAN podía verlo en PENDING sin dueño.
+        return outbox.inFlight.holdNew(fileId) {
+            messages.save(message)
+            transmitFile(contact, message, name, mime, bytes, replyTo)
         }
     }
-
-    /** Archivos que se están enviando ahora mismo: un reintento no debe solaparse con ellos. */
-    private val filesInFlight: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /** Archivos fallidos sin copia local: reintentarlos solos en cada ciclo no sirve de nada. */
     private val filesWithoutCopy: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
@@ -178,13 +173,10 @@ internal class FileTransfer(
             logLine("✗ no se puede reenviar ${file.name}: no hay copia local")
             throw IllegalStateException("No se guardó copia de «${file.name}»: vuelve a adjuntarlo")
         }
-        if (!filesInFlight.add(message.id)) return message // ya se está enviando
-        try {
+        return outbox.inFlight.hold(message.id, busy = message) { // ocupado: ya se está enviando
             messages.updateStatus(message.id, MessageStatus.PENDING)
             logLine("↻ reenviando ${file.name} a ${short(contact.peerId)}")
-            return transmitFile(contact, message.copy(status = MessageStatus.PENDING), file.name, file.mime, bytes, replyTo)
-        } finally {
-            filesInFlight.remove(message.id)
+            transmitFile(contact, message.copy(status = MessageStatus.PENDING), file.name, file.mime, bytes, replyTo)
         }
     }
 
@@ -195,7 +187,7 @@ internal class FileTransfer(
      */
     fun resendInBackground(contact: Contact, message: Message): Boolean {
         val file = ownFileOf(contact, message) ?: return false
-        if (message.id !in filesWithoutCopy && message.id !in filesInFlight) {
+        if (message.id !in filesWithoutCopy && message.id !in outbox.inFlight) {
             scope.launch { runCatching { resendFile(contact, message, file.first, file.second) } }
         }
         return true
