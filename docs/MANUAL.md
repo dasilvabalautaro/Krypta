@@ -218,6 +218,10 @@ recuperar tu PeerID ni de que tus contactos te reconozcan como el mismo interloc
   apenas tiene nada, porque la copia no lleva mensajes) y tendréis que volver a verificaros.
 - Guarda ese archivo en un sitio seguro (gestor de contraseñas, almacenamiento cifrado) —
   quien lo tenga y sepa la contraseña puede suplantarte.
+- **Si en Ajustes → Tu identidad sale un aviso en rojo**, ha fallado el almacén de claves del móvil.
+  Si dice que tu identidad está **sin cifrar**, Krypta funciona igual y vuelve a intentar protegerla cada
+  vez que arranca; haz una copia de seguridad. Si dice que **no puede abrirla**, reinicia el móvil y, si
+  sigue igual, importa tu copia ahí mismo: recuperas el mismo PeerID.
 
 ### 2.9 Bloqueo de la app
 
@@ -346,7 +350,7 @@ vía Hilt. Detalle completo en [architecture.md](architecture.md).
 
 | Elemento | Mecanismo |
 |---|---|
-| Identidad de dispositivo | Par Ed25519 persistente, guardado cifrado con una clave AES del Android Keystore (`IdentityStore` + `KeystoreKeyWrapper`, desde el 8 sep 2026; antes estaba en claro en SharedPreferences y se migra sola); el `PeerID` es la clave pública |
+| Identidad de dispositivo | Par Ed25519 persistente, guardado cifrado con una clave AES del Android Keystore (`IdentityStore` + `KeystoreKeyWrapper`, desde el 8 sep 2026; antes estaba en claro en SharedPreferences y se migra sola; si el Keystore falla queda en claro y se avisa); el `PeerID` es la clave pública |
 | Secreto compartido por par | X25519 ECDH entre tu clave privada y la pública embebida en el PeerID del contacto (`KeyExchange` / `Bridge.sharedSecretFor`) — **no requiere intercambio de claves manual**, solo conocer el PeerID |
 | Cifrado de payload | AES-256-GCM. Entre clientes actualizados, clave **por mensaje** de un doble trinquete por épocas (`Ratchet`, activo desde el 10 sep 2026); con un contacto que aún no lo anuncia, clave estática derivada por HKDF del secreto compartido (`MessageCipher`) |
 | Rendezvous (descubrimiento) | `HKDF(secreto_compartido, fecha)` → punto de encuentro diario en la DHT, no enumerable sin el secreto |

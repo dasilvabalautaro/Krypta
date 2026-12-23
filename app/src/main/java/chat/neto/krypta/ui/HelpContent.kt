@@ -190,7 +190,8 @@ object HelpContent {
             question = "Si alguien consigue mi móvil, ¿puede leer mis conversaciones?",
             answer = "Tu identidad, la base de datos de los chats y los archivos que recibes se " +
                 "guardan cifrados con una clave del almacén seguro del sistema: copiar los " +
-                "ficheros de la app desde fuera no basta para abrirlos. Pero quien tenga tu " +
+                "ficheros de la app desde fuera no basta para abrirlos. Si ese almacén falla, " +
+                "tu identidad queda sin cifrar y Ajustes te avisa. Pero quien tenga tu " +
                 "móvil desbloqueado sí puede leer los chats. Activa el bloqueo de la app y el " +
                 "del móvil, y guarda bien tu copia de seguridad. Y ojo: abrir un archivo con " +
                 "otra aplicación le deja una copia sin cifrar, fuera de Krypta.",

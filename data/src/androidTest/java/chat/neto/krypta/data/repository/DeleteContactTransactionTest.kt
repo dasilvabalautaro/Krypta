@@ -45,6 +45,7 @@ class DeleteContactTransactionTest {
             object : KeyExchange {
                 override fun localPeerId() = "yo"
                 override fun sharedSecretWith(peerId: String) = ByteArray(32)
+                override fun identityStorage() = chat.neto.krypta.core.IdentityStorage(wrapped = true)
             },
         )
         ratchets = RoomRatchetStore(db.ratchetDao())

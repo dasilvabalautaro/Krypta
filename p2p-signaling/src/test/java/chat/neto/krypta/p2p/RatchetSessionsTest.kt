@@ -30,6 +30,7 @@ class RatchetSessionsTest {
             keyExchange = object : KeyExchange {
                 override fun localPeerId() = me
                 override fun sharedSecretWith(peerId: String) = secret
+                override fun identityStorage() = chat.neto.krypta.core.IdentityStorage(wrapped = true)
             },
             store = store,
         )
@@ -137,6 +138,7 @@ class RatchetSessionsTest {
             keyExchange = object : KeyExchange {
                 override fun localPeerId() = alice
                 override fun sharedSecretWith(peerId: String) = secret
+                override fun identityStorage() = chat.neto.krypta.core.IdentityStorage(wrapped = true)
             },
             contacts = EverybodyKnown,
         )
@@ -187,6 +189,7 @@ class RatchetSessionsTest {
             keyExchange = object : KeyExchange {
                 override fun localPeerId() = bob
                 override fun sharedSecretWith(peerId: String) = secret
+                override fun identityStorage() = chat.neto.krypta.core.IdentityStorage(wrapped = true)
             },
             contacts = EverybodyKnown,
         )

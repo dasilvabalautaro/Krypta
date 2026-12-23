@@ -223,6 +223,7 @@ class CallServiceTest {
     private class FakeKeyExchange(val peerId: String) : KeyExchange {
         override fun localPeerId() = peerId
         override fun sharedSecretWith(peerId: String) = ByteArray(32) { 7 }
+        override fun identityStorage() = chat.neto.krypta.core.IdentityStorage(wrapped = true)
     }
 
     private class FakeFileStore : chat.neto.krypta.core.FileStore {

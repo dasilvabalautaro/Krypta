@@ -1,5 +1,6 @@
 package chat.neto.krypta.nativebridge
 
+import chat.neto.krypta.core.IdentityStorage
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -18,8 +19,13 @@ class IdentityStoreTest {
     private class FakePrefs(initial: Map<String, String> = emptyMap()) : IdentityPrefs {
         val values = initial.toMutableMap()
         override fun get(key: String): String? = values[key]
-        override fun put(key: String, value: String) { values[key] = value }
-        override fun remove(key: String) { values.remove(key) }
+
+        /** Lo que había en disco tras cada escritura: lo que ve quien arranque tras un corte. */
+        val writes = mutableListOf<Map<String, String>>()
+        override fun replace(key: String, value: String, drop: String) {
+            values[key] = value; values.remove(drop); writes += values.toMap()
+        }
+        override fun remove(key: String) { values.remove(key); writes += values.toMap() }
     }
 
     /** Envoltura falsa pero real en forma: invertir los bytes con un prefijo reconocible. */
@@ -133,5 +139,100 @@ class IdentityStoreTest {
             "el mensaje debe orientar a restaurar el respaldo",
             error!!.message!!.contains(".krbk"),
         )
+    }
+
+    // --- E-4: quedarse en claro no puede ser mudo -------------------------------------------
+
+    private fun b64(bytes: ByteArray) = java.util.Base64.getEncoder().encodeToString(bytes)
+
+    private val other = ByteArray(32) { (100 + it).toByte() }
+
+    @Test
+    fun `una identidad envuelta se declara envuelta`() {
+        val store = IdentityStore(FakePrefs(), FakeWrapper(), generate = { identity })
+        store.load()
+        assertEquals(IdentityStorage(wrapped = true), store.storage())
+    }
+
+    @Test
+    fun `si el almacen falla lo dice, y con el motivo`() {
+        val store = IdentityStore(FakePrefs(), FakeWrapper(fail = true), generate = { identity })
+        store.load()
+        assertEquals(IdentityStorage(wrapped = false, failure = "IllegalStateException"), store.storage())
+    }
+
+    @Test
+    fun `el siguiente arranque con el almacen sano la envuelve y deja de avisar`() {
+        val prefs = FakePrefs()
+        IdentityStore(prefs, FakeWrapper(fail = true), generate = { identity }).load()
+
+        val next = IdentityStore(prefs, FakeWrapper(), generate = { error("no debía generar otra") })
+
+        assertArrayEquals(identity, next.load())
+        assertEquals(IdentityStorage(wrapped = true), next.storage())
+        assertNull(prefs.values[IdentityStore.KEY_PLAIN])
+    }
+
+    @Test
+    fun `importar con el almacen caido avisa de que la anterior si estaba envuelta`() {
+        val prefs = FakePrefs()
+        IdentityStore(prefs, FakeWrapper(), generate = { identity }).load()
+        val logs = mutableListOf<String>()
+        val store = IdentityStore(prefs, FakeWrapper(fail = true), generate = { error("no") }, log = { logs += it })
+
+        store.save(other)
+
+        assertEquals(false, store.storage().wrapped)
+        assertTrue(logs.toString(), logs.single().contains("la que sustituye sí estaba envuelta"))
+        assertArrayEquals(other, IdentityStore(prefs, FakeWrapper(), generate = { error("no") }).load())
+    }
+
+    @Test
+    fun `ningun corte deja dos copias ni vuelve a la identidad anterior`() {
+        // Cada escritura se trata como la última antes de que muera el proceso.
+        fun check(initial: Map<String, String>, wrapper: FakeWrapper, expected: ByteArray, change: (IdentityStore) -> Unit) {
+            val prefs = FakePrefs(initial)
+            change(IdentityStore(prefs, wrapper, generate = { error("no") }))
+            assertTrue("no ha escrito nada", prefs.writes.isNotEmpty())
+            for (disk in prefs.writes) {
+                assertEquals("una sola copia: ${disk.keys}", 1, disk.size)
+                assertArrayEquals(expected, IdentityStore(FakePrefs(disk), FakeWrapper(), generate = { error("no") }).load())
+            }
+        }
+        val wrapped = mapOf(IdentityStore.KEY_WRAPPED to b64(FakeWrapper().wrap(identity)))
+        val plain = mapOf(IdentityStore.KEY_PLAIN to b64(identity))
+        check(plain, FakeWrapper(), identity) { it.load() }
+        check(plain, FakeWrapper(), other) { it.save(other) }
+        check(wrapped, FakeWrapper(fail = true), other) { it.save(other) }
+    }
+
+    @Test
+    fun `la copia en claro que dejo un corte de una version anterior se retira`() {
+        val prefs = FakePrefs(
+            mapOf(
+                IdentityStore.KEY_WRAPPED to b64(FakeWrapper().wrap(identity)),
+                IdentityStore.KEY_PLAIN to b64(identity),
+            ),
+        )
+        val store = IdentityStore(prefs, FakeWrapper(), generate = { error("no debía generar otra") })
+
+        assertArrayEquals(identity, store.load())
+        assertNull(prefs.values[IdentityStore.KEY_PLAIN])
+        assertTrue(store.storage().wrapped)
+    }
+
+    @Test
+    fun `si la copia en claro es otra identidad no se borra y se sigue avisando`() {
+        val prefs = FakePrefs(
+            mapOf(
+                IdentityStore.KEY_WRAPPED to b64(FakeWrapper().wrap(identity)),
+                IdentityStore.KEY_PLAIN to b64(other),
+            ),
+        )
+        val store = IdentityStore(prefs, FakeWrapper(), generate = { error("no debía generar otra") })
+
+        assertArrayEquals(identity, store.load())
+        assertEquals(b64(other), prefs.values[IdentityStore.KEY_PLAIN])
+        assertEquals(false, store.storage().wrapped)
     }
 }

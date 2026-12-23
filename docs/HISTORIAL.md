@@ -2102,3 +2102,13 @@ version was needed. The worse defect had been found on the way to E-12: a v1 env
 clearing a chat was enough for a recorded one to come back. The list had one item that was not a defect
 (4096 is not a multiple of 160, and nothing depends on it); it is now a test and a sentence, so that nobody
 has to work it out again.
+
+**23 Dec 2026 — the way out that was locked (E-4).** The finding was about a silence: if the phone's Keystore
+fails, the identity is saved unencrypted, on purpose, and only logcat knew. Saying it in Settings and in the
+diagnostics was the easy part. The other half of the same decision is what happens when the identity *was*
+wrapped and can no longer be opened: Krypta refuses to invent a new one and tells the user to restore the
+`.krbk`. That had a test, and the test was right. But the exception came out of the `init` of
+`SettingsViewModel`, which exists from the moment the app opens, so Krypta died on every launch and nobody
+could have reached the button the message was pointing at. It showed up by reading who calls `myPeerId()`, and
+then in an emulator by damaging the stored key. The third defect was two writes where one was needed: a
+process killed between them left the unencrypted copy behind for good, next to the wrapped one.

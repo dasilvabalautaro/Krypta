@@ -83,7 +83,7 @@ del §6.
 | E-1 | `VideoStream.ReadFrame` lee la longitud con un `int` con signo: panic en 32 bits | Alta | **Medio** | Reproducido y arreglado | 1 ✅ |
 | E-2 | Carrera al crear la clave de adjuntos (`FileVault`/`KeystoreVault`) | Media | **Informativo** | No alcanzable hoy | Oleada 3 |
 | E-3 | Claves raíz guardadas con `.apply()`; `exitProcess(0)` tras importar `.krbk` | Media | **Bajo-Medio** | En el código; probabilidad sin medir | Oleada 3 |
-| E-4 | La identidad cae a claro si falla el Keystore, sin avisar | Baja | Bajo | Código confirmado; el modelo de seguridad no lo dice | Oleada 3 |
+| E-4 | La identidad cae a claro si falla el Keystore, sin avisar | Baja | Bajo | Confirmado y arreglado, con dos defectos más que salieron al reproducirlo | 11 |
 | E-5 | Secretos sin borrar de memoria; caché de `S` sin desalojo | Baja | Bajo | Sin verificar | Oleada 3 |
 | E-6 | Endurecimientos: arranque del nodo sin cerrojo, tipo Ed25519, tope de HKDF | Inform. | Informativo | Sin verificar | Oleada 3 |
 | E-7 | R2 reinicia la sesión con una cabecera sin autenticar y destruye `nextPriv` | Media | Medio | ✅ Pérdida reproducida y arreglada (23 dic 2026) | 7 |
@@ -156,6 +156,30 @@ identidad). Lo que no se sostiene es la documentación: `security-model.md` §7 
 que la identidad está «envuelta con una clave AES del Android Keystore». **Arreglo:** reflejar la
 caída en el Diagnóstico y en el modelo de seguridad, y avisar si se sobrescribe una identidad
 que sí estaba envuelta.
+
+**Hecho el 23 dic 2026 (tarea 11).** Caer a claro sigue siendo la decisión, pero ya no es muda:
+
+- El Diagnóstico dice en cada arranque cómo está guardada la identidad, también cuando está bien, y con
+  el tipo de excepción si el Keystore falló. Ajustes → «Tu identidad» muestra un aviso fijo, y el diálogo
+  de «Identidad restaurada» lo repite si la importada ha quedado sin cifrar.
+- Se avisa siempre que la importada quede en claro, no solo si la anterior estaba envuelta. Que lo
+  estuviera se apunta en logcat.
+
+**Y dos defectos que el informe no vio**, reproducidos con el código anterior:
+
+- **Con la identidad ilegible, Krypta se cerraba al abrirla.** Si el Keystore pierde su clave, la app falla
+  a la vista y pide restaurar el `.krbk`, pero la excepción salía del `init` de `SettingsViewModel`, que se
+  crea al arrancar: no había app desde la que restaurar. Visto en un emulador (Android 14), estropeando la
+  envuelta. Ahora abre, lo explica en Ajustes e importar la copia recupera el mismo PeerID.
+- **Una copia en claro podía quedarse para siempre.** Pasar de claro a envuelta eran dos escrituras. Un corte
+  entre ellas dejaba las dos copias, y `load()` abría la envuelta sin mirar la otra. En sentido contrario,
+  importar con el Keystore caído podía acabar con la identidad anterior. Ahora es una sola escritura, y la
+  copia que sobre se retira si es la misma identidad; si es otra se conserva y se avisa.
+
+Tests: siete en `IdentityStoreTest`, uno en `ChatServiceTest` y cuatro en `SettingsViewModelTest`. En el
+emulador se comprobó también, con el Keystore de verdad, que una identidad en claro se envuelve al arrancar
+y que la copia sobrante desaparece. **Sin comprobar en un dispositivo:** el aviso de «sin cifrar», porque no
+hay manera de hacer fallar el Keystore de un móvil sano.
 
 ### E-5 y E-21 (Bajo) — Secretos en memoria
 
@@ -622,7 +646,7 @@ Cada punto se corrige en la tarea de su hallazgo, en el mismo commit que el cód
 
 | Documento | Qué dice | Qué hay que decir | Con |
 |---|---|---|---|
-| `security-model.md` §7 | La identidad está envuelta por el Keystore | Que cae a claro si el Keystore falla, y que el Diagnóstico lo muestra | E-4 |
+| ✅ `security-model.md` §7 | La identidad está envuelta por el Keystore | Que cae a claro si el Keystore falla, y que el Diagnóstico lo muestra | E-4 |
 | ✅ `security-model.md` §5 (vector 2) | Los bloqueados quedan fuera del filtro y no pueden sacar la IP | Que hoy conservan la conexión ya abierta y que `FindPeers` conecta sin filtro, hasta que se arregle E-15 | E-15 |
 | ✅ `HelpContent.kt` y `MANUAL.md` §2.11 (bloquear) | Para el bloqueado es «igual que si tuvieras el móvil apagado» | Que hoy puede saber cuándo te conectas, hasta que se arregle E-16. Revisar el texto tras el arreglo (`HelpContentTest`: 40..600 caracteres) | E-16 |
 | ✅ Especificación (ES y EN), P7 y W-2 | La época 0 se reproduce fuera de la ventana | Las huellas fijadas, y sus dos excepciones (borrar el contacto, `.krbk`) | E-12 |
@@ -661,7 +685,7 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
   7. **E-7:** R2 como sesión candidata que no destruye nada hasta abrir un sobre autenticado.
      Es condición previa al trabajo post-cuántico.
   8. **E-8 y E-10:** `past`/`PN`/`bound` en `SkippedKey`; `sincePrune`; efectos después del commit.
-- **Oleada 3:** E-2/E-3, E-11, E-14, E-18, E-4/E-5/E-21, y la documentación de E-6/E-9.
+- **Oleada 3:** E-2/E-3, E-11, E-14, E-18, E-4, E-5/E-21, y la documentación de E-6/E-9.
 - **Cierre:** versionCode 11 con todo lo que toque el AAR; actualizar `PLAY-STORE.md` y
   `PRUEBAS-PENDIENTES.md`.
 
@@ -684,4 +708,5 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 8 | Lo que queda de E-8, y E-10 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian; estado del ratchet en formato 4). Falta en móvil: PRUEBAS-PENDIENTES §27. Llega a los usuarios con el versionCode 11 |
 | 9 | Nombres del almacén de archivos, E-11 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Falta en móvil: PRUEBAS-PENDIENTES §28. Llega a los usuarios con el versionCode 11 |
 | 10 | Tamaños, validación y reproducción por v1, E-14 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Falta en móvil: PRUEBAS-PENDIENTES §29. Llega a los usuarios con el versionCode 11 |
-| — | Resto de la oleada 3 (E-2/E-3, E-18, E-4/E-5/E-21, documentación de E-6/E-9) y cierre | Pendiente |
+| 11 | La identidad en claro se avisa, y una ilegible no cierra la app, E-4 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Comprobado en un emulador, salvo el aviso de «sin cifrar». Llega a los usuarios con el versionCode 11 |
+| — | Resto de la oleada 3 (E-2/E-3, E-18, E-5/E-21, documentación de E-6/E-9) y cierre | Pendiente |

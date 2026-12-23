@@ -297,6 +297,8 @@ class ChatServiceTest {
     private class FakeKeyExchange(private val me: String = "12D3KooWSelf") : KeyExchange {
         override fun localPeerId() = me
         override fun sharedSecretWith(peerId: String) = ByteArray(32) { 7 }
+        var storage: () -> chat.neto.krypta.core.IdentityStorage = { chat.neto.krypta.core.IdentityStorage(wrapped = true) }
+        override fun identityStorage() = storage()
     }
 
     /** Reensambla en memoria (sin disco), para probar el troceado de archivos. */
@@ -930,6 +932,23 @@ class ChatServiceTest {
     }
 
     /** kickWan() (p. ej. cambio de red) adelanta el ciclo WAN sin esperar los 30 s. */
+    /** E-4 de docs/AUDITORIA-2026-12-18.md: en claro, ilegible o bien, el Diagnóstico lo dice. */
+    @Test
+    fun `el arranque dice como esta guardada la identidad`() = runTest {
+        suspend fun linea(storage: () -> chat.neto.krypta.core.IdentityStorage): String {
+            val keys = FakeKeyExchange().apply { this.storage = storage }
+            val chat = ChatService(FakeSignaling(), cipher, FakeMessages(), FakeContacts(emptyList()), keys, RendezvousService(), FakeFileStore(), backgroundScope, testSessions(keys))
+            chat.start()
+            return chat.log.value.single { "identidad: " in it }
+        }
+        val bien = linea { chat.neto.krypta.core.IdentityStorage(wrapped = true) }
+        assertTrue(bien, "cifrada" in bien && "⚠" !in bien)
+        val enClaro = linea { chat.neto.krypta.core.IdentityStorage(wrapped = false, failure = "KeyStoreException") }
+        assertTrue(enClaro, "⚠" in enClaro && "SIN cifrar" in enClaro && "KeyStoreException" in enClaro)
+        val ilegible = linea { error("no se puede abrir") }
+        assertTrue(ilegible, "⚠" in ilegible && "no se puede abrir" in ilegible)
+    }
+
     @Test
     fun `kickWan runs the next WAN cycle immediately`() = runTest {
         val signaling = FakeSignaling()

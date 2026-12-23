@@ -11,4 +11,12 @@ interface KeyExchange {
 
     /** Secreto compartido (32 B) con el contacto identificado por [peerId]. */
     fun sharedSecretWith(peerId: String): ByteArray
+
+    /**
+     * Cómo está guardada nuestra identidad. Lanza si está guardada y no se puede abrir.
+     *
+     * Sin cuerpo por defecto a propósito: una implementación que lo olvidara diría que todo va
+     * bien, que es justo lo que E-4 vino a corregir.
+     */
+    fun identityStorage(): IdentityStorage
 }

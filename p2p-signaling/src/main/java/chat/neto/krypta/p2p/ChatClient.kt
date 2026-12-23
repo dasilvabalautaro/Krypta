@@ -1,5 +1,6 @@
 package chat.neto.krypta.p2p
 
+import chat.neto.krypta.core.IdentityStorage
 import chat.neto.krypta.core.model.Contact
 import chat.neto.krypta.core.model.DecodedMessage
 import chat.neto.krypta.core.model.Message
@@ -85,6 +86,9 @@ interface ChatClient {
     // --- Contactos ---------------------------------------------------------------------------
 
     fun myPeerId(): String
+
+    /** Cómo está guardada nuestra identidad. Lanza, como [myPeerId], si no se puede abrir. */
+    fun identityStorage(): IdentityStorage
 
     suspend fun findContact(peerId: String): Contact?
 

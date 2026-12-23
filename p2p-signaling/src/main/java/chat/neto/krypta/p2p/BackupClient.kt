@@ -8,8 +8,11 @@ package chat.neto.krypta.p2p
  */
 interface BackupClient {
 
-    /** PeerID de la identidad importada (efectiva al reiniciar) y cuántos contactos traía. */
-    class ImportResult(val peerId: String, val contactCount: Int)
+    /**
+     * PeerID de la identidad importada (efectiva al reiniciar) y cuántos contactos traía.
+     * [identityWrapped] es false si el almacén de claves falló y ha quedado sin cifrar (E-4).
+     */
+    class ImportResult(val peerId: String, val contactCount: Int, val identityWrapped: Boolean)
 
     /** Identidad + contactos cifrados con [passphrase], en el formato de [IdentityBackup]. */
     suspend fun export(passphrase: CharArray): ByteArray

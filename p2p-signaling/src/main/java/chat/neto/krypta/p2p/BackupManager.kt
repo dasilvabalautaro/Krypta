@@ -60,6 +60,6 @@ class BackupManager @Inject constructor(
                 ),
             )
         }
-        return BackupClient.ImportResult(peerId, data.contacts.size)
+        return BackupClient.ImportResult(peerId, data.contacts.size, node.identityStorage().wrapped)
     }
 }

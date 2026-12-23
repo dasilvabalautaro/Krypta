@@ -2,6 +2,7 @@ package chat.neto.krypta.p2p
 
 import chat.neto.krypta.core.FileStore
 import chat.neto.krypta.core.ISignalingService
+import chat.neto.krypta.core.IdentityStorage
 import chat.neto.krypta.core.KeyExchange
 import chat.neto.krypta.core.MessageCipher
 import chat.neto.krypta.core.SignalingEvent
@@ -313,6 +314,7 @@ class ChatService @Inject constructor(
         // Krypta. El bucle WAN es auto-reparable, así que reintentará `connectDht` si hiciera
         // falta. Por eso el WAN se arranca aunque `signaling.start()` haya lanzado.
         runCatching { signaling.start() }.onFailure { logLine("host/mDNS: ${it.message ?: it}") }
+        logIdentityStorage()
         // Cuanto antes, para acortar la ventana en la que el filtro está abierto.
         runCatching { refreshAllowedPeers() }
         // Antes del bucle WAN, para que el primer ciclo ya los reintente; y aquí, porque con la WAN
@@ -324,6 +326,22 @@ class ChatService @Inject constructor(
         // En segundo plano y sin bloquear el arranque: nada depende de que termine, porque el
         // historial se lee igual mientras esté a medias.
         scope.launch { runCatching { unsealHistory() } }
+    }
+
+    /**
+     * Dice cómo está guardada la identidad, también cuando está bien: el registro se manda a
+     * revisar, y ahí una línea que falta no distingue «envuelta» de «no se miró» (E-4 de
+     * docs/AUDITORIA-2026-12-18.md).
+     */
+    private fun logIdentityStorage() {
+        runCatching { keyExchange.identityStorage() }
+            .onSuccess {
+                logLine(
+                    if (it.wrapped) "identidad: cifrada con el almacén de claves del sistema"
+                    else "⚠ identidad: guardada SIN cifrar, falló el almacén de claves (${it.failure ?: "sin motivo"})",
+                )
+            }
+            .onFailure { logLine("⚠ identidad: ${it.message ?: it}") }
     }
 
     /**
@@ -1287,6 +1305,8 @@ class ChatService @Inject constructor(
 
     /** PeerID de este dispositivo (para compartir con quien te quiera añadir). */
     override fun myPeerId(): String = contactOps.myPeerId()
+
+    override fun identityStorage(): IdentityStorage = keyExchange.identityStorage()
 
     /** Contacto guardado con ese PeerID, si lo hay (el PeerID es la clave primaria). */
     override suspend fun findContact(peerId: String): Contact? = contactOps.findContact(peerId)

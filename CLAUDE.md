@@ -31,7 +31,7 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   FAILED and retried each WAN cycle. **Both paths ack only what was persisted**. A **wake** stream
   from the node triggers an immediate fetch; a foreground service (`specialUse`) and a heartbeat
   alarm keep it alive.
-- **Crypto**: Ed25519 identity, Keystore-wrapped; `S = X25519(identity, PeerID)` is derived, never
+- **Crypto**: Ed25519 identity, Keystore-wrapped (in the clear, with a warning, if the Keystore fails); `S = X25519(identity, PeerID)` is derived, never
   stored. v1 = static key AES-256-GCM; v2+ = **epoch double ratchet** (`RATCHET_SEND = true`, gated
   per contact by `peerProtocol`), v3 = size padding, v4 = independent-output root KDF + epoch 0 bound
   to the sender's proposal (`PROTOCOL_VERSION = 4`). Lineage rules R1 cap / R2 relay / R3 restart
@@ -77,7 +77,8 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   `V` announcement; DB v11) **done 23 Dec**, also for versionCode 11, as is 6b (messages stuck in
   `PENDING` for good, found on the way), task 7 (E-7 and two of the three E-8 defects) and task 8 (the
   rest of E-8, and E-10; ratchet state format 4), task 9 (E-11, the file store) and task 10 (E-14, sizes and
-  v1 replay); next, the rest of wave 3 of its §6 (E-2/E-3, E-18, E-4/E-5/E-21, docs of E-6/E-9). Never call it independent or external.
+  v1 replay) and task 11 (E-4, identity stored in the clear); next, the rest of wave 3 of its §6 (E-2/E-3,
+  E-18, E-5/E-21, docs of E-6/E-9). Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
@@ -190,6 +191,9 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
 - Code wins over the spec; fix the spec (both languages) in the same change.
 
 **Persistence and Android**
+- **"Fail visibly" needs a screen that survives the failure** (E-4, 23 Dec 2026): an unreadable identity threw
+  from the `init` of `SettingsViewModel`, created at launch, so the app that asked for a `.krbk` could not be
+  opened to import it. Moving a secret between two keys in prefs is **one** edit (`IdentityPrefs.replace`).
 - Every schema change = a `Migration` + version bump (DB is v11). A PRAGMA that returns a row goes
   through `query`, not `execSQL`. SQLCipher is only obtained through `SqlCipher.openHelperFactory`
   (it loads the native lib; forgetting it crashed every launch after the first).
@@ -223,6 +227,7 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   inline. A `Uri` can't be built (its constructor is private, the stubs throw) nor passed as
   null (Kotlin checks parameters): put the logic behind an internal overload that takes a lambda
   (or, for a `Surface`, a nullable one: `CallViewModel.onPreviewReady`).
+- A v1 envelope starts with a random nonce: 1 in 256 `looksLikeRatchet`. To assert "went over v1", decrypt it.
 - When an algorithm "doesn't exist", check which JVM runs the tests (an autodetected Temurin 21 once
   hid JDK 25's ML-KEM). An Android library under AGP 9 has no `java` plugin: use
   `serviceOf<JavaToolchainService>()`.

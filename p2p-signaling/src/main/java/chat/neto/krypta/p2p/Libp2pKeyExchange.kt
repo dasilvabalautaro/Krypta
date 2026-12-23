@@ -1,5 +1,6 @@
 package chat.neto.krypta.p2p
 
+import chat.neto.krypta.core.IdentityStorage
 import chat.neto.krypta.core.KeyExchange
 import chat.neto.krypta.nativebridge.Libp2pNode
 import java.util.concurrent.ConcurrentHashMap
@@ -28,4 +29,6 @@ class Libp2pKeyExchange @Inject constructor(
 
     override fun sharedSecretWith(peerId: String): ByteArray =
         secrets.getOrPut(peerId) { node.sharedSecretWith(peerId) }
+
+    override fun identityStorage(): IdentityStorage = node.identityStorage()
 }

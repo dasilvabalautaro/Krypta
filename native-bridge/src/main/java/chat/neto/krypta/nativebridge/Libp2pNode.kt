@@ -8,6 +8,7 @@ import chat.neto.krypta.bridge.MessageHandler
 import chat.neto.krypta.bridge.Node
 import chat.neto.krypta.bridge.PeerHandler
 import chat.neto.krypta.bridge.WakeHandler
+import chat.neto.krypta.core.IdentityStorage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -87,6 +88,12 @@ class Libp2pNode @Inject constructor(
 
     /** PeerID de este dispositivo (derivado de la identidad persistente). */
     fun localPeerId(): String = Bridge.peerIDForIdentity(identity)
+
+    /** Cómo está guardada la identidad: envuelta por el Keystore o, si este falló, en claro. */
+    fun identityStorage(): IdentityStorage {
+        identity // sin abrirla antes no hay nada guardado que mirar en un móvil recién estrenado
+        return identityStore.storage()
+    }
 
     /** Secreto compartido (ECDH X25519) con [peerId], a partir de nuestra identidad. */
     fun sharedSecretWith(peerId: String): ByteArray = Bridge.sharedSecretFor(identity, peerId)
@@ -485,7 +492,8 @@ private class SharedIdentityPrefs(
     private val prefs: android.content.SharedPreferences,
 ) : IdentityPrefs {
     override fun get(key: String): String? = prefs.getString(key, null)
-    override fun put(key: String, value: String) = prefs.edit().putString(key, value).apply()
+    override fun replace(key: String, value: String, drop: String) =
+        prefs.edit().putString(key, value).remove(drop).apply()
     override fun remove(key: String) = prefs.edit().remove(key).apply()
 }
 

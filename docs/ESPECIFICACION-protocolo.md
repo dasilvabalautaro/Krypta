@@ -63,7 +63,8 @@ Fuera del modelo: código ejecutándose **dentro** del proceso, o con root, mien
 
 - **Identidad**: par Ed25519 generado en el dispositivo. El **PeerID** es la identidad libp2p, que
   **embebe la clave pública**. La privada se guarda envuelta por una clave AES del Android Keystore
-  (`IdentityStore`).
+  (`IdentityStore`); si el Keystore falla se guarda en claro, con aviso al usuario
+  (security-model §7).
 - **Secreto compartido** con el contacto *C* (`Bridge.SharedSecretFor`):
 
   ```

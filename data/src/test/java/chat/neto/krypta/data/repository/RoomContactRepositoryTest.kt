@@ -74,6 +74,7 @@ class RoomContactRepositoryTest {
     private class FakeKeyExchange(val failFor: String? = null) : KeyExchange {
         var calls = 0
         override fun localPeerId() = "12D3KooWSelf"
+        override fun identityStorage() = chat.neto.krypta.core.IdentityStorage(wrapped = true)
         override fun sharedSecretWith(peerId: String): ByteArray {
             calls++
             if (peerId == failFor) error("PeerID ilegible")

@@ -1,5 +1,6 @@
 package chat.neto.krypta.nativebridge
 
+import chat.neto.krypta.core.IdentityStorage
 import java.util.Base64
 
 /**
@@ -15,7 +16,14 @@ interface KeyWrapper {
 /** Acceso mínimo a preferencias, para poder probar [IdentityStore] sin Android. */
 interface IdentityPrefs {
     fun get(key: String): String?
-    fun put(key: String, value: String)
+
+    /**
+     * Guarda [value] en [key] y borra [drop] **en una sola escritura**. En dos, un proceso que
+     * muriera en medio dejaba las dos copias: la de en claro para siempre, o la identidad anterior
+     * tapando a la recién importada (E-4 de docs/AUDITORIA-2026-12-18.md).
+     */
+    fun replace(key: String, value: String, drop: String)
+
     fun remove(key: String)
 }
 
@@ -37,6 +45,9 @@ interface IdentityPrefs {
  *  - si el Keystore no está o falla (OEM raro, clave invalidada), se sigue usando el
  *    almacenamiento en claro en vez de dejar al usuario sin identidad;
  *  - descifrar mal nunca genera una identidad nueva: se cae a la copia en claro si existe.
+ *
+ * Quedarse en claro es una decisión, pero **no puede ser muda** (E-4): [storage] lo dice, y de ahí
+ * sale al Diagnóstico y a Ajustes. Cada arranque vuelve a intentar envolverla.
  */
 class IdentityStore(
     private val prefs: IdentityPrefs,
@@ -45,9 +56,25 @@ class IdentityStore(
     private val log: (String) -> Unit = {},
 ) {
 
+    /** Por qué falló el último intento de envolver; null si salió bien o no ha habido. */
+    @Volatile
+    private var failure: String? = null
+
+    /**
+     * Cómo está guardada ahora mismo. Con cualquier copia en claro la respuesta es que no está
+     * envuelta, aunque también haya una que sí: basta con una para llevársela.
+     */
+    fun storage(): IdentityStorage {
+        val wrapped = prefs.get(KEY_WRAPPED) != null && prefs.get(KEY_PLAIN) == null
+        return IdentityStorage(wrapped, failure.takeUnless { wrapped })
+    }
+
     /** Identidad del dispositivo: la existente (migrándola si hace falta) o una nueva. */
     fun load(): ByteArray {
-        wrapped()?.let { return it }
+        wrapped()?.let { identity ->
+            dropLeftover(identity)
+            return identity
+        }
         legacy()?.let { plain ->
             migrate(plain)
             return plain
@@ -80,38 +107,59 @@ class IdentityStore(
     private fun legacy(): ByteArray? =
         prefs.get(KEY_PLAIN)?.let { runCatching { decode(it) }.getOrNull() }
 
+    /**
+     * Retira la copia en claro que dejó un cambio interrumpido, **solo si es la misma** identidad
+     * que se acaba de abrir. Si es otra no se sabe cuál quería el usuario, así que se conserva y
+     * [storage] sigue avisando.
+     */
+    private fun dropLeftover(identity: ByteArray) {
+        val plain = legacy() ?: return
+        if (plain.contentEquals(identity)) {
+            prefs.remove(KEY_PLAIN)
+            log("retirada una copia en claro que sobraba")
+        } else {
+            log("hay otra identidad guardada en claro; no se borra")
+        }
+    }
+
     /** Envuelve la identidad ya existente y **solo entonces** retira la copia en claro. */
     private fun migrate(plain: ByteArray) {
-        val w = wrapper ?: return
-        val ok = runCatching {
-            val blob = w.wrap(plain)
-            // Verificar antes de borrar nada: si el Keystore de este móvil se comporta de
-            // forma rara, más vale seguir en claro que quedarse sin identidad.
-            w.unwrap(blob).contentEquals(plain).also { if (it) prefs.put(KEY_WRAPPED, encode(blob)) }
-        }.getOrDefault(false)
-        if (ok) {
-            prefs.remove(KEY_PLAIN)
+        val blob = wrapVerified(plain)
+        if (blob != null) {
+            prefs.replace(KEY_WRAPPED, blob, drop = KEY_PLAIN)
             log("identidad migrada al almacén de claves del sistema")
         } else {
-            log("no se pudo envolver la identidad; se mantiene como estaba")
+            log("no se pudo envolver la identidad ($failure); se mantiene como estaba")
         }
     }
 
     private fun persist(identity: ByteArray) {
-        val w = wrapper
-        if (w != null) {
-            val ok = runCatching {
-                val blob = w.wrap(identity)
-                w.unwrap(blob).contentEquals(identity).also { if (it) prefs.put(KEY_WRAPPED, encode(blob)) }
-            }.getOrDefault(false)
-            if (ok) {
-                prefs.remove(KEY_PLAIN)
-                return
-            }
-            log("almacén de claves no disponible: la identidad queda en almacenamiento privado")
+        val blob = wrapVerified(identity)
+        if (blob != null) {
+            prefs.replace(KEY_WRAPPED, blob, drop = KEY_PLAIN)
+            return
         }
-        prefs.put(KEY_PLAIN, encode(identity))
-        prefs.remove(KEY_WRAPPED)
+        val before = if (prefs.get(KEY_WRAPPED) != null) "; la que sustituye sí estaba envuelta" else ""
+        log("almacén de claves no disponible ($failure): la identidad queda sin cifrar$before")
+        prefs.replace(KEY_PLAIN, encode(identity), drop = KEY_WRAPPED)
+    }
+
+    /**
+     * [identity] envuelta, o null si no se puede (y [failure] dice por qué). Se abre antes de darla
+     * por buena: si el Keystore de este móvil se comporta de forma rara, más vale seguir en claro
+     * que quedarse sin identidad.
+     */
+    private fun wrapVerified(identity: ByteArray): String? {
+        val result = runCatching {
+            val w = wrapper ?: error("sin almacén de claves")
+            val blob = w.wrap(identity)
+            check(w.unwrap(blob).contentEquals(identity)) { "no devuelve lo que guarda" }
+            encode(blob)
+        }
+        failure = result.exceptionOrNull()?.let { e ->
+            listOfNotNull(e, e.cause).joinToString(" ← ") { it.javaClass.simpleName }
+        }
+        return result.getOrNull()
     }
 
     // java.util.Base64 (no android.util) para que la clase corra en tests JVM. El alfabeto y

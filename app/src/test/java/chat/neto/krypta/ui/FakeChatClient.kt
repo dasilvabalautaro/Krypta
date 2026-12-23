@@ -1,5 +1,6 @@
 package chat.neto.krypta.ui
 
+import chat.neto.krypta.core.IdentityStorage
 import chat.neto.krypta.core.model.Contact
 import chat.neto.krypta.core.model.DecodedMessage
 import chat.neto.krypta.core.model.Message
@@ -115,7 +116,13 @@ class FakeChatClient : ChatClient {
 
     override suspend fun markConversationRead(contact: Contact) { actions += "read:${contact.id}" }
 
-    override fun myPeerId(): String = "yo"
+    /** Lo que lanza la identidad guardada cuando no se puede abrir. */
+    var identityError: Throwable? = null
+    var storage = IdentityStorage(wrapped = true)
+
+    override fun myPeerId(): String = identityError?.let { throw it } ?: "yo"
+
+    override fun identityStorage(): IdentityStorage = identityError?.let { throw it } ?: storage
 
     override suspend fun findContact(peerId: String): Contact? = contacts.value.firstOrNull { it.id == peerId }
 

@@ -160,9 +160,12 @@ fun KryptaApp(
             BackHandler { showSettings = false }
             val backupMessage by settingsViewModel.backupMessage.collectAsState()
             val restoredPeerId by settingsViewModel.restoredPeerId.collectAsState()
+            val restoredWarning by settingsViewModel.restoredWarning.collectAsState()
+            val identityWarning by settingsViewModel.identityWarning.collectAsState()
             val lanDiscovery by settingsViewModel.lanDiscovery.collectAsState()
             SettingsScreen(
                 myPeerId = myPeerId,
+                identityWarning = identityWarning,
                 bootstrap = bootstrap,
                 bootstrapError = bootstrapError,
                 wanStatus = wanStatus,
@@ -170,6 +173,7 @@ fun KryptaApp(
                 batteryLines = batteryLines,
                 backupMessage = backupMessage,
                 restoredPeerId = restoredPeerId,
+                restoredWarning = restoredWarning,
                 onBack = { showSettings = false },
                 onOpenHelp = { showHelp = true },
                 onSetBootstrap = settingsViewModel::setBootstrap,

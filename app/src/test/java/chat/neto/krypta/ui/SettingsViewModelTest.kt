@@ -3,6 +3,7 @@ package chat.neto.krypta.ui
 import android.net.Uri
 import chat.neto.krypta.BatteryLog
 import chat.neto.krypta.SettingsStore
+import chat.neto.krypta.core.IdentityStorage
 import chat.neto.krypta.data.crypto.KeyPrefs
 import chat.neto.krypta.p2p.BackupClient
 import chat.neto.krypta.p2p.BootstrapResult
@@ -84,6 +85,38 @@ class SettingsViewModelTest {
         val vm = newVm()
         chat.log.value = listOf("una línea")
         assertEquals(listOf("una línea"), vm.diagnostics.value)
+    }
+
+    // --- Identidad guardada (E-4) ------------------------------------------------------------
+
+    @Test
+    fun `con la identidad cifrada no hay aviso`() {
+        assertNull(newVm().identityWarning.value)
+    }
+
+    @Test
+    fun `una identidad sin cifrar se avisa`() {
+        chat.storage = IdentityStorage(wrapped = false, failure = "KeyStoreException")
+
+        val vm = newVm()
+
+        assertEquals("yo", vm.myPeerId.value)
+        assertEquals(SettingsViewModel.IDENTITY_IN_CLEAR, vm.identityWarning.value)
+    }
+
+    @Test
+    fun `una identidad ilegible no cierra la app y deja importar la copia`() {
+        // La excepción salía de `init`, o sea, al abrir Krypta: sin app no hay dónde importar.
+        chat.identityError = IllegalStateException("la identidad está guardada pero no se puede abrir")
+        chat.bootstrapAddr = "/dns4/nodo/tcp/443/wss/p2p/12D3KooWA"
+
+        val vm = newVm()
+
+        assertEquals(SettingsViewModel.IDENTITY_UNREADABLE, vm.identityWarning.value)
+        assertEquals("", vm.myPeerId.value)
+        assertEquals("el resto se carga igual", chat.bootstrapAddr, vm.bootstrap.value)
+        vm.importBackupFrom("pp") { FakeBackup.BLOB }
+        assertEquals("12D3KooWImportado", vm.restoredPeerId.value)
     }
 
     // --- Nodo bootstrap ----------------------------------------------------------------------
@@ -232,6 +265,18 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `si la importada queda sin cifrar el diálogo lo dice`() {
+        val vm = newVm()
+
+        vm.importBackupFrom("pp") { FakeBackup.BLOB }
+        assertNull(vm.restoredWarning.value)
+
+        backup.importWrapped = false
+        vm.importBackupFrom("pp") { FakeBackup.BLOB }
+        assertEquals(SettingsViewModel.IDENTITY_IN_CLEAR, vm.restoredWarning.value)
+    }
+
+    @Test
     fun `una passphrase incorrecta se distingue de los demás fallos`() {
         val vm = newVm()
         backup.importError = IdentityBackup.InvalidBackup("etiqueta GCM")
@@ -281,6 +326,7 @@ class SettingsViewModelTest {
         val imported: MutableList<ByteArray> = Collections.synchronizedList(mutableListOf())
         var exportError: Throwable? = null
         var importError: Throwable? = null
+        var importWrapped = true
 
         override suspend fun export(passphrase: CharArray): ByteArray {
             exportError?.let { throw it }
@@ -292,7 +338,7 @@ class SettingsViewModelTest {
             importError?.let { throw it }
             importPassphrases += String(passphrase)
             imported += blob
-            return BackupClient.ImportResult("12D3KooWImportado", contactCount = 2)
+            return BackupClient.ImportResult("12D3KooWImportado", contactCount = 2, identityWrapped = importWrapped)
         }
 
         companion object {

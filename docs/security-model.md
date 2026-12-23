@@ -389,7 +389,7 @@ VPS puede ver el tráfico de red de la máquina, esto solo evita que el nodo lo 
 
 | Dato | Dónde | Protección |
 |---|---|---|
-| Identidad Ed25519 | `krypta_identity` (prefs) | **Envuelta con una clave AES del Android Keystore** (TEE, no exportable). Desde el 8 sep 2026; antes estaba en claro. La migración es automática y solo borra la copia en claro tras verificar que la envuelta se recupera igual (`IdentityStore`) |
+| Identidad Ed25519 | `krypta_identity` (prefs) | **Envuelta con una clave AES del Android Keystore** (TEE, no exportable). Desde el 8 sep 2026; antes estaba en claro. La migración es automática y solo borra la copia en claro tras verificar que la envuelta se recupera igual (`IdentityStore`). **Si el Keystore falla, queda en claro** y la app lo avisa (nota de abajo) |
 | Mensajes y contactos | `krypta.db` (Room) | **Cifrada entera con SQLCipher** desde el 9 sep 2026; la frase-clave (32 bytes al azar) vive envuelta por el Keystore. La conversión de la base en claro anterior se hizo una sola vez, verificando tabla a tabla antes de sustituir el fichero |
 | Contenido de los mensajes | dentro de `krypta.db` | Desde la v8 (9 sep 2026) se guarda el **sobre en claro**, no el ciphertext de la red: con ratchet la clave de un mensaje se borra al usarla y lo guardado dejaría de poder abrirse. Lo que protege el historial es el cifrado de la base |
 | Adjuntos, notas de voz, GIF | `filesDir/krypta_files/` | **Cifrados** (AES-256-GCM, clave envuelta por el Keystore) desde el 9 sep 2026. Los que ya estaban en el móvil siguen en claro: se leen igual, pero no se convierten. Abrir uno con otra app le entrega una copia en claro (queda en la caché hasta el siguiente arranque) |
@@ -404,6 +404,12 @@ Notas:
   poder recibir mensajes y llamadas con el móvil bloqueado. Lo que protege es la **extracción
   en frío** (copiar el fichero de otro dispositivo, forense, malware sin uso del TEE), no a
   quien ya controla el móvil desbloqueado.
+- **Si el Keystore del móvil falla, la identidad se guarda sin cifrar.** Es a propósito: perderla deja a
+  todos los contactos escribiendo a un PeerID muerto. En ese estado, quien copie los ficheros de la app se
+  lleva la identidad. Ajustes → «Tu identidad» lo avisa, el Diagnóstico dice el motivo y cada arranque
+  vuelve a intentar envolverla (E-4 de [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md)). La base y los
+  adjuntos no tienen esa salida: sin Keystore no se crea su clave, y nada se guarda en claro. Si la identidad
+  estaba envuelta y ya no se puede abrir, no se genera otra: Krypta abre, lo dice y deja importar el `.krbk`.
 - **El bloqueo de app (`AppLock`) no cifra nada**: es una puerta de la interfaz, con
   `BiometricPrompt`. Útil contra quien coge el móvil un momento; inútil contra quien extrae los
   datos.

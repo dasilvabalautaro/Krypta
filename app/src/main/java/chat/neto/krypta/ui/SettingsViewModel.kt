@@ -52,6 +52,11 @@ class SettingsViewModel internal constructor(
     /** PeerID propio, para compartir con quien te quiera añadir. */
     val myPeerId: StateFlow<String> = _myPeerId.asStateFlow()
 
+    private val _identityWarning = MutableStateFlow<String?>(null)
+
+    /** Qué va mal con la identidad guardada: sin cifrar, o que no se puede abrir (null = nada). */
+    val identityWarning: StateFlow<String?> = _identityWarning.asStateFlow()
+
     private val _bootstrap = MutableStateFlow("")
 
     /** Multiaddr del nodo bootstrap WAN (vacío = solo LAN/mDNS). */
@@ -123,6 +128,11 @@ class SettingsViewModel internal constructor(
     /** PeerID recién importado, pendiente de reiniciar Krypta (dispara el diálogo). */
     val restoredPeerId: StateFlow<String?> = _restoredPeerId.asStateFlow()
 
+    private val _restoredWarning = MutableStateFlow<String?>(null)
+
+    /** Aviso para el mismo diálogo si la identidad importada ha quedado sin cifrar. */
+    val restoredWarning: StateFlow<String?> = _restoredWarning.asStateFlow()
+
     /** Cifra identidad + contactos con [passphrase] y lo escribe en [uri] (SAF). */
     fun exportBackup(passphrase: String, uri: Uri) =
         exportBackupTo(passphrase) { documents.write(uri, it) }
@@ -159,6 +169,8 @@ class SettingsViewModel internal constructor(
                 require(blob.size <= MAX_BACKUP_BYTES) { "demasiado grande para ser un respaldo" }
                 backup.import(passphrase.toCharArray(), blob)
             }.onSuccess { result ->
+                // Antes que el PeerID, que es lo que abre el diálogo.
+                _restoredWarning.value = IDENTITY_IN_CLEAR.takeUnless { result.identityWrapped }
                 _restoredPeerId.value = result.peerId
             }.onFailure {
                 _backupMessage.value =
@@ -173,13 +185,34 @@ class SettingsViewModel internal constructor(
 
     init {
         viewModelScope.launch(io) {
-            _myPeerId.value = chat.myPeerId()
+            loadIdentity()
             _bootstrap.value = chat.bootstrap().orEmpty()
             _lanDiscovery.value = chat.lanDiscovery()
         }
     }
 
+    /**
+     * Este ViewModel se crea al abrir la app. Si la identidad no se puede abrir, dejar pasar la
+     * excepción cerraba Krypta en cada arranque, y con ella el único sitio desde el que restaurar
+     * el `.krbk` (E-4 de docs/AUDITORIA-2026-12-18.md).
+     */
+    private fun loadIdentity() {
+        runCatching {
+            _myPeerId.value = chat.myPeerId()
+            _identityWarning.value = IDENTITY_IN_CLEAR.takeUnless { chat.identityStorage().wrapped }
+        }.onFailure { _identityWarning.value = IDENTITY_UNREADABLE }
+    }
+
     internal companion object {
+        const val IDENTITY_IN_CLEAR =
+            "El almacén de claves de este móvil ha fallado y tu identidad está guardada sin " +
+                "cifrar: quien copie los ficheros de Krypta podría hacerse pasar por ti. " +
+                "Krypta vuelve a intentar protegerla cada vez que arranca."
+        const val IDENTITY_UNREADABLE =
+            "Krypta no puede abrir tu identidad, porque el almacén de claves del móvil no " +
+                "responde. Reinicia el móvil y, si sigue igual, importa aquí tu copia de " +
+                "seguridad (.krbk)."
+
         /** Tope de un `.krbk`: identidad + contactos caben de sobra; más es otro archivo. */
         const val MAX_BACKUP_BYTES = 1_000_000
     }

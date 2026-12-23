@@ -76,6 +76,7 @@ import chat.neto.krypta.p2p.WanStatus
 @Composable
 fun SettingsScreen(
     myPeerId: String,
+    identityWarning: String?,
     bootstrap: String,
     bootstrapError: String?,
     wanStatus: WanStatus,
@@ -83,6 +84,7 @@ fun SettingsScreen(
     batteryLines: List<String>,
     backupMessage: String?,
     restoredPeerId: String?,
+    restoredWarning: String?,
     onBack: () -> Unit,
     onOpenHelp: () -> Unit,
     onSetBootstrap: (String) -> Unit,
@@ -181,6 +183,14 @@ fun SettingsScreen(
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                 )
+                identityWarning?.let {
+                    Text(
+                        "⚠ $it",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -550,7 +560,8 @@ fun SettingsScreen(
             text = {
                 Text(
                     "PeerID importado:\n$restoredPeerId\n\nKrypta debe reiniciarse para " +
-                        "usarla. Se cerrará ahora; vuelve a abrirla.",
+                        "usarla. Se cerrará ahora; vuelve a abrirla." +
+                        restoredWarning?.let { "\n\n⚠ $it" }.orEmpty(),
                 )
             },
             confirmButton = {

@@ -66,7 +66,8 @@ Outside the model: code running **inside** the process, or with root, while the 
 
 - **Identity**: an Ed25519 key pair generated on the device. The **PeerID** is the libp2p identity,
   which **embeds the public key**. The private key is stored wrapped by an Android Keystore AES key
-  (`IdentityStore`).
+  (`IdentityStore`); if the Keystore fails it is stored in the clear, and the user is warned
+  (security-model §7).
 - **Shared secret** with contact *C* (`Bridge.SharedSecretFor`):
 
   ```
