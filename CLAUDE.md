@@ -60,8 +60,8 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   all worked on 14 Dec (D-7 deployed to both VPS that day); see its §9.
   [docs/AUDITORIA-2026-12-18.md](docs/AUDITORIA-2026-12-18.md): an **internal AI-assisted review**
   of `52a36a2` (read-only, nothing executed), findings **E-1…E-21** with our spot checks, revised
-  severities and a numbered plan (§6). Agreed order: task 2 (node, E-16/E-17; **code done 23 Dec,
-  not deployed yet** = task 2b) and task 1 (E-1), then back to D-1/D-2 and §13, then the rest. Never call it independent or external.
+  severities and a numbered plan (§6). Agreed order: task 2 (node, E-16/E-17; **done and deployed to
+  both VPS 23 Dec**) and task 1 (E-1), then back to D-1/D-2 and §13, then the rest. Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).

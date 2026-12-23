@@ -235,6 +235,10 @@ cat ~/krypta/node.log     # ver el PeerID
 > **Redesplegado el 14 dic 2026** con los plazos de los streams del buzón (D-7, `95bfdc8`;
 > binario `626d6d63…`, Go 1.22.12): primero Dallas, comprobado, y luego São Paulo. Los dos
 > conservaron el PeerID, y `check-nodes.sh` dio verde en TCP y wss de cada nodo.
+>
+> **Redesplegado el 23 dic 2026** con los avisos aislados por peer y los topes por origen (E-16 y
+> E-17, `563053c`; binario `7f462e92…`, Go 1.22.12), en el mismo orden. Los dos conservaron el PeerID
+> y los sobres pendientes. Verde en `check-nodes.sh` y en una sonda de E-16 por TCP y wss.
 
 ### Por qué un VPS cambia las cosas (no es solo uptime)
 

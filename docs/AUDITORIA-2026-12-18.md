@@ -298,7 +298,7 @@ sí con el stream muerto. **Arreglo:** en el nodo, suscripciones por (peer, etiq
 la de otro peer, `SetReadDeadline` y tope por peer (tarea 2). En el cliente, sacar a los
 bloqueados de `inboxLabels` y poner plazos al stream (tarea 3).
 
-**Hecho el 23 dic 2026 (tarea 2, solo el nodo; sin desplegar todavía).** Reproducido antes con
+**Hecho el 23 dic 2026 (tarea 2, solo el nodo; desplegado el mismo día).** Reproducido antes con
 dos tests que fallaban. Varios peers conviven en una clave y ninguno afecta a los demás; solo una
 suscripción del **mismo** peer sustituye a la anterior, así que cada peer ocupa como mucho una
 plaza. Leer la petición tiene 30 s de plazo y escribir un aviso otros 30. Avisar ya no bloquea a
@@ -321,7 +321,7 @@ hasta 1024 etiquetas, que el cliente acumule los sobres sin tope y que `MailboxP
 `resp.OK`. **Arreglo (tarea 2):** contar los bytes en cada depósito, límites que no apaguen el
 buzón a todos en silencio y tope por peer. El lado del cliente va en la oleada 3.
 
-**Hecho el 23 dic 2026 (tarea 2; sin desplegar todavía).**
+**Hecho el 23 dic 2026 (tarea 2; desplegado el mismo día).**
 
 - **Disco.** El tope de 2 GiB se comprueba en cada depósito y, si está lleno, **se rechaza el que
   llega** en vez de borrar lo aceptado. El emisor recibe el error, prueba el otro nodo y si no
@@ -439,7 +439,7 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 0 | Este documento | ✅ 23 dic 2026 |
 | 1 | E-1 | Pendiente |
 | 2 | Nodo, E-16/E-17 (código y tests) | ✅ 23 dic 2026 (la parte del nodo) |
-| 2b | Despliegue en los dos VPS | Pendiente |
+| 2b | Despliegue en los dos VPS | ✅ 23 dic 2026. Sonda de E-16 en vivo: fallaba en São Paulo antes de desplegar; pasa en los dos nodos, por TCP y `wss` |
 | 3 | Cliente, E-15/E-16 | Pendiente |
 | 4 | Llamadas, E-19/E-20 | Pendiente |
 | 5–8 | Oleada 2 | Pendiente |

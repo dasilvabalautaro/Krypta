@@ -1935,4 +1935,6 @@ aggregate resources (fetches and disk) are now split by origin IP, with everythi
 sharing one bucket capped at half. Bytes are counted as disk blocks: a 100-byte envelope under an
 invented label really occupies 8 KiB. Found on the way and left alone: libp2p's default of 8
 connections per IP is in force on the nodes, so the ninth phone behind a carrier's CGNAT only gets in
-through `wss/443`.
+through `wss/443`. Deployed the same day, Dallas first. The usual probes can't tell the old binary
+from the new one, so a throwaway one did: two peers on one label coexisted in Dallas while São Paulo,
+still on the old binary, cut the first one; after its deploy it passed there too.
