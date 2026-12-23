@@ -298,8 +298,9 @@ The libp2p transport is written in Go (`native-bridge/libp2p/`, package `bridge`
 compiled to an AAR with gomobile. Kotlin calls it through generated classes
 `chat.neto.krypta.bridge.{Bridge, Node}`, wrapped by `Libp2pNode`.
 
-- **Toolchain:** Go 1.26.4 (Homebrew; pinned by `toolchain go1.26.4` in `go.mod`), NDK
-  26.1.10909125, JDK 25. `build-aar.sh` checks all three. It installs gomobile + gobind at the
+- **Toolchain:** Go 1.26.4 (pinned by `toolchain go1.26.4` in `go.mod`), NDK
+  26.1.10909125, JDK 25. `build-aar.sh` checks all three. Homebrew's Go is newer since Dec 2026
+  (1.27.4), so prefix the script and the Go tests with `GOTOOLCHAIN=go1.26.4`. It installs gomobile + gobind at the
   `golang.org/x/mobile` version pinned in `go.mod`, into `$TMPDIR/krypta-gomobile-<ver>-<go>`,
   because gomobile looks `gobind` up in `PATH`. `go` is not on PATH in this shell: use
   `export PATH="/usr/local/bin:$PATH"`.

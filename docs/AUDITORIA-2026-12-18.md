@@ -446,7 +446,7 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | # | Tarea | Estado |
 |---|---|---|
 | 0 | Este documento | ✅ 23 dic 2026 |
-| 1 | E-1 | ✅ 23 dic 2026 (código y test en 32 bits); llega a los usuarios con el versionCode 11 |
+| 1 | E-1 | ✅ 23 dic 2026 (código y test en 32 bits; AAR regenerado desde `a5f5e11`); llega a los usuarios con el versionCode 11 |
 | 2 | Nodo, E-16/E-17 (código y tests) | ✅ 23 dic 2026 (la parte del nodo) |
 | 2b | Despliegue en los dos VPS | ✅ 23 dic 2026. Sonda de E-16 en vivo: fallaba en São Paulo antes de desplegar; pasa en los dos nodos, por TCP y `wss` |
 | 3 | Cliente, E-15/E-16 | Pendiente |
