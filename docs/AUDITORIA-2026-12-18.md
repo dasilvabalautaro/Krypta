@@ -638,9 +638,22 @@ fallaba, menos los plazos del último punto, que se leyeron en el código.
   da 10 s a `start()`. Si vencían, moría a medias, constaba como hecho y el bucle WAN no se encendía ni
   al abrir la app. Ahora corre en el scope de la app, y quien llama solo espera.
 
-**Visto de paso, sin tocar.** Si el host nativo no llega a crearse, `Libp2pNode.startDht` no da error
-(`node?.`), así que la app pone «conectado» y nadie vuelve a intentar crearlo. Leído en el código, sin
-reproducir.
+**Visto de paso, y arreglado después (tarea 13b, 23 dic 2026): sin host, «conectado» y «enviado».** Si el
+host nativo no llegaba a crearse, `Libp2pNode.startDht` no daba error (`node?.`): la app ponía
+«conectado» y nadie volvía a intentar crearlo. Al ir a arreglarlo resultó peor, porque `sendMessage`
+hacía lo mismo y `Outbox` da por enviado lo que no lanza. El mensaje quedaba en **«enviado» sin haber
+salido ni ido al buzón**, y no se reintentaba. No hacía falta que el host fallara: bastaba con escribir
+antes de que terminara de crearse, algo menos de dos segundos en el TECNO. Está en el código desde la
+versión 1.3, así que la 1.8 de Play lo tiene. No se sabe si le ha pasado a alguien.
+
+- **Ahora** quien necesita el host lo pide a `HostHolder`: espera al que se esté creando, lo crea si
+  falta y lanza si no se puede. Cada ciclo WAN y cada envío son así un reintento, y el motivo sale en el
+  Diagnóstico («el nodo no arranca: …»).
+- **La lista de permitidos** también se perdía sin host, y uno creado después habría nacido con el filtro
+  abierto. Se guarda y se pone al crearlo.
+- **Comprobado en el TECNO** con la app de prueba y un fallo inyectado. La versión anterior: «conectado» y
+  «enviado». La nueva: «sin conexión» y «No enviado», y al crearse el host, a los 60 s, el mensaje salió
+  solo. Tests: `HostHolderTest` y uno en `ChatServiceTest`.
 
 **Comprobado.** Suite de Go con y sin `-race`. Sonda en vivo del puente contra los dos nodos, desde el
 Mac: dos identidades que nacen en «solo LAN» se conectan, reservan, se encuentran por rendezvous, cambian
@@ -771,4 +784,5 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 11 | La identidad en claro se avisa, y una ilegible no cierra la app, E-4 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Comprobado en un emulador, salvo el aviso de «sin cifrar». Llega a los usuarios con el versionCode 11 |
 | 12 | Claves en disco antes de usarse, E-3, y cerrojos, E-2 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Comprobado en el TECNO con la app de prueba, salvo disco lleno e importación. Llega a los usuarios con el versionCode 11 |
 | 13 | Concurrencia en el puente y en el bucle WAN, E-18 | ✅ 23 dic 2026 (código y tests; AAR regenerado desde `4d721ca`; la base no cambia). Sonda en vivo contra los dos nodos y arranque en el TECNO, bien. Falta con dos móviles: PRUEBAS-PENDIENTES §30. Llega a los usuarios con el versionCode 11 |
+| 13b | Sin host, «conectado» y «enviado» (hallado en la 13) | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Comprobado en el TECNO con un fallo inyectado. Llega a los usuarios con el versionCode 11 |
 | — | Resto de la oleada 3 (E-5/E-21, documentación de E-6/E-9) y cierre | Pendiente |

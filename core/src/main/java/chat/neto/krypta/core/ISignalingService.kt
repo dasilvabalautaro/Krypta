@@ -12,6 +12,13 @@ interface ISignalingService {
     /** Eventos entrantes (peers encontrados, mensajes recibidos, errores). */
     val events: Flow<SignalingEvent>
 
+    /**
+     * Crea el host de red. Lanza si no se puede, y entonces no hace falta volver a llamar: lo intenta
+     * de nuevo cada llamada que lo necesita.
+     *
+     * **Sin host, todo lo que usa la red lanza; nada vuelve como si hubiera ido bien.** Quien envía da
+     * por enviado lo que no lanza, así que un «no hice nada» silencioso es un mensaje perdido.
+     */
     suspend fun start()
 
     suspend fun stop()

@@ -2129,3 +2129,13 @@ which is why nobody noticed. The test for it passed at first: the fake did not r
 cancelled, as the real bridge call does, so the loop ran to the end long after its deadline. The other one was
 ours, from that same day: making `start()` recover interrupted messages gave it a point where the heartbeat's
 10-second limit could cut it, before switching the WAN on and after noting that it had already run.
+
+**23 Dec 2026 — "sent" without a network stack (task 13b).** The note left by E-18 said that if the native
+host failed to start, the app would show "conectado" and never try again. It was filed as a wrong label. The
+same `node?.` was in `sendMessage`, and the outbox marks as sent whatever does not throw, so a message
+written with no host was shown as sent, never left the phone, never went to the mailbox and was never
+retried. It did not even need a failure: writing before the host had finished starting was enough. It had been
+there since the first commit. With a host made to fail on purpose, the old build on the TECNO said
+"conectado" and "enviado"; the new one said "sin conexión" and "No enviado", and sent the message by itself
+once the host came up. Whether it ever happened to a real user is unknown, and nothing in the app could have
+told us.

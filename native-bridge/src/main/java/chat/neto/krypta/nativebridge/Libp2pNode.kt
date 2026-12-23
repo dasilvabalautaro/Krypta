@@ -137,8 +137,8 @@ class Libp2pNode @Inject constructor(
 
     // --- Host go-libp2p real -----------------------------------------------------
 
-    @Volatile
-    private var node: Node? = null
+    /** El host, que puede no existir todavía o no haber podido crearse. Ver [HostHolder]. */
+    private val host = HostHolder(create = ::createHost, applyPeers = Node::setAllowedPeers)
 
     /**
      * Procesador SÍNCRONO de los mensajes que llegan por stream directo (lo registra la capa de
@@ -191,35 +191,49 @@ class Libp2pNode @Inject constructor(
 
     /**
      * Crea y arranca el host libp2p (identidad persistente, transportes TCP + QUIC + relay).
-     * El nodo bootstrap guardado se pasa como **relay estático**: el host activa AutoRelay
-     * contra él (Circuit Relay v2), de modo que obtiene una reserva y una dirección
-     * `/p2p-circuit` para ser alcanzable tras NAT/CGNAT (+ DCUtR para intentar conexión directa).
+     * El nodo bootstrap guardado se pasa como **relay estático**: el host se anuncia con una
+     * dirección `/p2p-circuit` por él, para ser alcanzable tras NAT/CGNAT (+ DCUtR para intentar
+     * conexión directa).
+     */
+    private fun createHost(allowedPeers: String?): Node =
+        Bridge.newNodeWithIdentity(identity, savedBootstrap().orEmpty()).also {
+            // Lo primero: hasta que hay lista, el filtro está abierto.
+            allowedPeers?.let(it::setAllowedPeers)
+            it.setMessageHandler(messageHandler)
+            it.setPeerHandler(peerHandler)
+            it.setMailboxHandler(mailboxHandler)
+            // Streams de llamada entrantes → NodeEvent (los valida CallService con el hello).
+            it.setCallHandler { s ->
+                _events.trySend(NodeEvent.IncomingCall(s.remotePeer(), GoCallStream(s)))
+            }
+            // Streams de vídeo entrantes (Fase 7c): canal aparte del audio.
+            it.setVideoHandler { s ->
+                _events.trySend(NodeEvent.IncomingVideo(s.remotePeer(), GoVideoStream(s)))
+            }
+            // mDNS es solo un atajo de pruebas en LAN, **apagado de serie** desde el 10 sep 2026:
+            // anunciarse en la WiFi delata el PeerID a cualquiera que comparta la red. Si falla
+            // (p. ej. en datos móviles, sin interfaz multicast) NO debe impedir el host. Va aquí y no
+            // en [start] porque el host puede crearlo cualquiera que lo necesite.
+            if (lanDiscoveryEnabled()) runCatching { joinMdns(it) }
+        }
+
+    /**
+     * Crea el host si no lo hay. Lanza si no se puede; no hace falta reintentarlo, porque cada
+     * llamada que lo necesite lo vuelve a intentar. Idempotente.
      */
     suspend fun start() = withContext(Dispatchers.IO) {
-        if (node == null) {
-            node = Bridge.newNodeWithIdentity(identity, savedBootstrap().orEmpty()).also {
-                it.setMessageHandler(messageHandler)
-                it.setPeerHandler(peerHandler)
-                it.setMailboxHandler(mailboxHandler)
-                // Streams de llamada entrantes → NodeEvent (los valida CallService con el hello).
-                it.setCallHandler { s ->
-                    _events.trySend(NodeEvent.IncomingCall(s.remotePeer(), GoCallStream(s)))
-                }
-                // Streams de vídeo entrantes (Fase 7c): canal aparte del audio.
-                it.setVideoHandler { s ->
-                    _events.trySend(NodeEvent.IncomingVideo(s.remotePeer(), GoVideoStream(s)))
-                }
-            }
-        }
+        host.get()
         Unit
     }
 
     /**
      * Activa el descubrimiento en LAN por mDNS (SOLO para pruebas en la misma WiFi). El
      * descubrimiento real de Krypta es WAN por DHT + rendezvous; esto es un atajo de test.
-     * Requiere un MulticastLock o Android ignora el multicast de mDNS.
      */
-    suspend fun startMdns(serviceTag: String = "krypta-lan") = withContext(Dispatchers.IO) {
+    suspend fun startMdns() = withContext(Dispatchers.IO) { joinMdns(host.get()) }
+
+    /** Requiere un MulticastLock o Android ignora el multicast de mDNS. */
+    private fun joinMdns(node: Node) {
         if (multicastLock == null) {
             val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             multicastLock = wifi.createMulticastLock("krypta-mdns").apply {
@@ -227,8 +241,7 @@ class Libp2pNode @Inject constructor(
                 runCatching { acquire() }
             }
         }
-        node?.startMdns(serviceTag)
-        Unit
+        node.startMdns("krypta-lan")
     }
 
     /**
@@ -236,7 +249,7 @@ class Libp2pNode @Inject constructor(
      * tomado mientras viva el proceso (consumo de radio para nada).
      */
     suspend fun stopMdns() = withContext(Dispatchers.IO) {
-        runCatching { node?.stopMdns() }
+        runCatching { host.current?.stopMdns() }
         multicastLock?.let { runCatching { it.release() } }
         multicastLock = null
         Unit
@@ -244,22 +257,21 @@ class Libp2pNode @Inject constructor(
 
     /** Envía un blob a [peerId] abriendo un stream libp2p (lo descubre/conecta antes). */
     suspend fun sendMessage(peerId: String, data: ByteArray) = withContext(Dispatchers.IO) {
-        node?.sendMessage(peerId, data, SEND_TIMEOUT_MS)
+        host.get().sendMessage(peerId, data, SEND_TIMEOUT_MS)
         Unit
     }
 
     suspend fun stop() = withContext(Dispatchers.IO) {
-        node?.close()
-        node = null
+        host.take()?.close()
         multicastLock?.let { runCatching { it.release() } }
         multicastLock = null
     }
 
     /** PeerID del host activo, o cadena vacía si no se ha arrancado. */
-    fun peerId(): String = node?.peerID().orEmpty()
+    fun peerId(): String = host.current?.peerID().orEmpty()
 
     /** Multiaddrs de escucha del host activo (diagnóstico). */
-    fun listenAddrs(): String = node?.listenAddrs().orEmpty()
+    fun listenAddrs(): String = host.current?.listenAddrs().orEmpty()
 
     /**
      * Inicializa la DHT Kademlia y conecta a los bootstrap dados (multiaddrs separados por
@@ -273,8 +285,7 @@ class Libp2pNode @Inject constructor(
      * identify ni provoca el hole punching que le entregaría nuestra IP (security-model §5.1).
      */
     suspend fun setAllowedPeers(peers: String) = withContext(Dispatchers.IO) {
-        node?.setAllowedPeers(peers)
-        Unit
+        host.setAllowedPeers(peers)
     }
 
     /**
@@ -283,17 +294,17 @@ class Libp2pNode @Inject constructor(
      * sin adivinar (el 10 sep 2026 se perdió un rato con esa duda).
      */
     suspend fun gaterStats(): String = withContext(Dispatchers.IO) {
-        node?.gaterStats().orEmpty()
+        host.current?.gaterStats().orEmpty()
     }
 
     suspend fun startDht(bootstrap: String, server: Boolean = false, timeoutMs: Long = 0) = withContext(Dispatchers.IO) {
-        node?.startDHT(bootstrap, server, timeoutMs)
+        host.get().startDHT(bootstrap, server, timeoutMs)
         Unit
     }
 
     /** Reserva explícita de Circuit Relay v2 en [addrs]; el estado de cada uno. Plazo, en Go. */
     suspend fun reserveRelay(addrs: String, timeoutMs: Long = 0): String = withContext(Dispatchers.IO) {
-        node?.reserveRelay(addrs, timeoutMs) ?: "nodo no iniciado"
+        host.get().reserveRelay(addrs, timeoutMs)
     }
 
     /**
@@ -302,7 +313,7 @@ class Libp2pNode @Inject constructor(
      * "n=… min=… p50=… p95=… max=…". Lanza si el nodo no es alcanzable.
      */
     suspend fun pingProbe(count: Int = 50, intervalMs: Int = 20): String = withContext(Dispatchers.IO) {
-        checkNotNull(node) { "nodo no iniciado" }
+        host.get()
             .pingProbe(savedBootstrap().orEmpty(), count.toLong(), intervalMs.toLong())
     }
 
@@ -317,13 +328,13 @@ class Libp2pNode @Inject constructor(
      * rehace la suscripción.
      */
     suspend fun startWake(labels: String = "") = withContext(Dispatchers.IO) {
-        node?.startWake(savedBootstrap().orEmpty(), labels, wakeHandler)
+        host.get().startWake(savedBootstrap().orEmpty(), labels, wakeHandler)
         Unit
     }
 
     /** Corta el stream de wake (p. ej. al desactivar la WAN). */
     suspend fun stopWake() = withContext(Dispatchers.IO) {
-        node?.stopWake()
+        host.current?.stopWake()
         Unit
     }
 
@@ -333,7 +344,7 @@ class Libp2pNode @Inject constructor(
      * de reconexión o si el wake no corre.
      */
     suspend fun wakeOnline(): Boolean = withContext(Dispatchers.IO) {
-        node?.wakeOnline() ?: false
+        host.current?.wakeOnline() ?: false
     }
 
     /**
@@ -346,7 +357,7 @@ class Libp2pNode @Inject constructor(
      * camino de siempre solo contra los nodos que aún no entiendan v2.
      */
     suspend fun mailboxPut(to: String, data: ByteArray, label: String = "") = withContext(Dispatchers.IO) {
-        checkNotNull(node) { "nodo no iniciado" }
+        host.get()
             .mailboxPut(savedBootstrap().orEmpty(), to, label, data, MAILBOX_PUT_TIMEOUT_MS)
     }
 
@@ -361,19 +372,19 @@ class Libp2pNode @Inject constructor(
      * contacto sin actualizar sigue depositando por ahí.
      */
     suspend fun mailboxFetch(labels: String = "", timeoutMs: Long = 0): Long = withContext(Dispatchers.IO) {
-        node?.mailboxFetch(savedBootstrap().orEmpty(), labels, timeoutMs) ?: 0L
+        host.get().mailboxFetch(savedBootstrap().orEmpty(), labels, timeoutMs)
     }
 
     /** Anuncia este nodo bajo el rendezvous diario (bytes HKDF) en la DHT. */
     suspend fun advertise(rendezvous: ByteArray, timeoutMs: Long = 0) = withContext(Dispatchers.IO) {
-        node?.advertise(rendezvous.toHex(), timeoutMs)
+        host.get().advertise(rendezvous.toHex(), timeoutMs)
         Unit
     }
 
     /** Busca peers anunciados bajo el rendezvous; devuelve sus PeerID. */
     suspend fun findPeers(rendezvous: ByteArray, timeoutMs: Long = 0): List<String> =
         withContext(Dispatchers.IO) {
-            val res = node?.findPeers(rendezvous.toHex(), timeoutMs).orEmpty()
+            val res = host.get().findPeers(rendezvous.toHex(), timeoutMs)
             if (res.isEmpty()) emptyList() else res.split("\n").distinct()
         }
 
@@ -388,13 +399,13 @@ class Libp2pNode @Inject constructor(
      */
     suspend fun openCallStream(peerId: String, timeoutMs: Long = 0): chat.neto.krypta.core.CallStream =
         withContext(Dispatchers.IO) {
-            GoCallStream(checkNotNull(node) { "nodo no iniciado" }.openCallStream(peerId, timeoutMs))
+            GoCallStream(host.get().openCallStream(peerId, timeoutMs))
         }
 
     /** Abre un stream de vídeo (Fase 7c) hacia [peerId]; framing uint32 (frames ≤ 1 MiB). */
     suspend fun openVideoStream(peerId: String, timeoutMs: Long = 0): chat.neto.krypta.core.CallStream =
         withContext(Dispatchers.IO) {
-            GoVideoStream(checkNotNull(node) { "nodo no iniciado" }.openVideoStream(peerId, timeoutMs))
+            GoVideoStream(host.get().openVideoStream(peerId, timeoutMs))
         }
 
     /** Adapta el CallStream del AAR (lecturas bloqueantes JNI) a la interfaz de dominio. */

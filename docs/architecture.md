@@ -670,9 +670,8 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   pantalla apagada. Sin adaptación de bitrate ni pulido de orientación/espejo ni Telecom
   (`phoneCall` real) — resto de 7d.
 - `SignalingService` — implementa `ISignalingService`; orquesta `Libp2pNode` y
-  `RendezvousService`. `start()` arranca host + mDNS (LAN, pruebas); el arranque de mDNS es
-  **best-effort** (`runCatching`): si falla —p. ej. en datos móviles sin interfaz multicast— no
-  tumba el host ni el bucle WAN, que es el camino principal. `announce()` delega en
+  `RendezvousService`. `start()` crea el host. **Sin host, todo lo que usa la red lanza** (contrato de
+  `ISignalingService.start`), porque quien envía da por enviado lo que no lanza. `announce()` delega en
   `advertise()`; los entrantes (`StreamData`) → `MessageReceived` y las conexiones
   (`Connected`) → `PeerFound`. `send()` entrega al `contact.peerId`. Payload siempre cifrado.
 - `ChatService` (añadido): `start()` arranca host + mDNS y, como el **bootstrap** trae un
@@ -780,7 +779,7 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   que libp2p le mandara las direcciones públicas por hole punching, antes de que
   `ChatService.onReceived` pudiera descartarlo (está una capa por encima). Go `TestGater*`.
   **mDNS opt-in (10 sep 2026)**: el descubrimiento en LAN ya **no se arranca de serie**
-  (`SignalingService.start` lo consulta primero). Anunciarse por mDNS delata el PeerID y la
+  (`Libp2pNode` mira la preferencia al crear el host). Anunciarse por mDNS delata el PeerID y la
   dirección local a **toda** la WiFi, y el descubrimiento real de Krypta es WAN; era un atajo de
   pruebas encendido en producción. La preferencia (`lan_discovery` en `krypta_settings`, igual
   que el bootstrap) se cambia desde Ajustes → "Red local" y surte efecto **en el momento en los
@@ -803,8 +802,13 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   base y de los adjuntos, E-3), dando un PeerID estable. `sharedSecretFor(identity,
   peerID)` calcula el secreto por **ECDH X25519** (convierte la Ed25519 propia a X25519 y usa
   la pública embebida en el PeerID del contacto) — base del alta solo-con-PeerID.
+- `HostHolder` — el host nativo, que puede no existir (creándose, o porque falló). `get()` espera al que
+  se esté creando, lo crea si falta y lanza si no se puede, así que cada uso es un reintento. Guarda
+  además la lista de permitidos y la pone al crearlo, para que no nazca con el filtro abierto (23 dic
+  2026; antes, `node?.` daba por hecho lo que no se había hecho).
 - `Libp2pNode` — clase `@Singleton` inyectable (con `@ApplicationContext`). `start()` crea un
-  host go-libp2p (identidad persistente, TCP + QUIC) vía `newNodeWithIdentity`; `localPeerId()`
+  host go-libp2p (identidad persistente, TCP + QUIC) vía `newNodeWithIdentity` y, si está activado, el
+  mDNS, que es **best-effort**: si falla (en datos móviles no hay multicast) no tumba el host. `localPeerId()`
   y `sharedSecretWith(peerId)` exponen identidad/ECDH. `startMdns()` activa descubrimiento
   **mDNS en LAN (solo pruebas)** con auto-conexión + `MulticastLock`; las conexiones se
   notifican por `PeerHandler`→`NodeEvent.Connected`. **DHT/rendezvous (WAN, camino real)**:

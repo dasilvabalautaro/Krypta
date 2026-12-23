@@ -4381,6 +4381,38 @@ class ChatServiceTest {
         chat.setBootstrap("")
     }
 
+    /**
+     * Sin host nativo todo lo que usa la red lanza (contrato de `ISignalingService.start`). Antes no
+     * hacía nada y volvía bien: «conectado» sin red, y el mensaje como enviado sin haber salido.
+     */
+    @Test
+    fun `sin host no dice conectado ni enviado, y al crearse se recupera solo`() = runTest {
+        val signaling = FakeSignaling().apply {
+            bootstrapAddr = validAddr
+            failOnStart = true
+            failOnConnect = true
+            failOnSend = true
+            failOnMailbox = true
+        }
+        val messages = FakeMessages()
+        val chat = servicio(signaling, messages, backgroundScope)
+        chat.start()
+        testScheduler.runCurrent()
+        assertEquals("log=${chat.log.value}", WanStatus.ERROR, chat.wanStatus.value)
+        val sent = chat.send(contact, "hola".toByteArray())
+        assertEquals(MessageStatus.FAILED, sent.status)
+
+        // Nadie vuelve a llamar a `start()`: lo recupera el ciclo siguiente.
+        signaling.failOnConnect = false
+        signaling.failOnSend = false
+        signaling.failOnMailbox = false
+        testScheduler.advanceTimeBy(Budgets.REDISCOVER_MS + 1)
+        testScheduler.runCurrent()
+        assertEquals("log=${chat.log.value}", WanStatus.CONNECTED, chat.wanStatus.value)
+        assertEquals("log=${chat.log.value}", MessageStatus.SENT, messages.findById(sent.id)?.status)
+        chat.setBootstrap("")
+    }
+
     /** D-1 en los tres pasos que faltaban: el puente recibe un plazo, y menor que el del paso. */
     @Test
     fun `la reserva y el rendezvous tambien pasan su plazo al puente`() = runTest {

@@ -91,15 +91,8 @@ class SignalingService @Inject constructor(
     override suspend fun openVideoStream(contact: Contact, timeoutMs: Long): chat.neto.krypta.core.CallStream =
         node.openVideoStream(contact.peerId, timeoutMs)
 
-    override suspend fun start() {
-        node.start()
-        // mDNS es solo un atajo de pruebas en LAN; el descubrimiento WAN real es por DHT +
-        // rendezvous. Va **apagado de serie** desde el 10 sep 2026: anunciarse en la WiFi
-        // delata el PeerID a cualquiera que comparta la red. Si falla (p. ej. en datos
-        // móviles, sin interfaz multicast) NO debe impedir el host ni el arranque del bucle
-        // WAN, que es el camino principal de Krypta.
-        if (node.lanDiscoveryEnabled()) runCatching { node.startMdns() }
-    }
+    /** Con el descubrimiento en la red local activado, el nodo lo enciende al crearse. */
+    override suspend fun start() = node.start()
 
     override suspend fun lanDiscovery(): Boolean = node.lanDiscoveryEnabled()
 

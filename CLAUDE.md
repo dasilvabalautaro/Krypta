@@ -78,7 +78,7 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   `PENDING` for good, found on the way), task 7 (E-7 and two of the three E-8 defects) and task 8 (the
   rest of E-8, and E-10; ratchet state format 4), task 9 (E-11, the file store) and task 10 (E-14, sizes and
   v1 replay), task 11 (E-4, identity stored in the clear), task 12 (E-2/E-3, keys on disk before use) and
-  task 13 (E-18, bridge and WAN-loop concurrency); next, the rest of wave 3 of its §6 (E-5/E-21, docs of E-6/E-9). Never call it independent or external.
+  task 13 (E-18, bridge and WAN-loop concurrency) and 13b (no native host, yet "connected" and "sent"); next, the rest of wave 3 of its §6 (E-5/E-21, docs of E-6/E-9). Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
@@ -111,6 +111,10 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   name. Paths are a hash of (conversation, `fileId`); replacing slashes still let a file called `sent` land
   in the store's own folder. An id that already exists is checked **before** touching the disk: guarding only
   the row left the content replaceable.
+- **Not doing it must not look like having done it** (23 Dec 2026): a `node?.send(…)` with no native host
+  returned normally, so the message was marked sent and lost, and the app said "conectado". Whatever needs
+  the host asks `HostHolder.get()`, which waits, creates or throws; `host.current?.` is only for reading
+  state or switching something off.
 - Anything the receiver sends in reaction to an incoming envelope (rehook, hello) is **launched**,
   never awaited on the mailbox path, and rate-limited per contact.
 - Read receipts carry **only what just went from unread to read** (`markIncomingRead` returns it), in
