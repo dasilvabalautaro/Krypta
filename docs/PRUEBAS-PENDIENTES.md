@@ -785,8 +785,24 @@ seguidas ni otras marcas. Y es una regla de HiOS 2.0.6: el fabricante puede camb
   134 ms y máximo de 313 ms, una sola conexión sin cortes, 91 turnos con un hueco máximo de 13 ms entre
   ellos. Salió congelada en 1 de 1 800 muestras: HiOS intenta congelar cada 5 s y deshace el intento en
   milisegundos. La sonda gastó 5,2 s de CPU en total. Fue por USB, así que no dice nada de la batería.
-- [ ] Llevarla a Krypta y repetir la condición (a) con una build de Krypta, incluida una llamada.
-- [ ] Medir batería, desenchufado, con y sin guardia.
+- [x] **Llevarla a Krypta** (`DeliveryGuard`, solo en Transsion): hecho el 23 dic. HiOS no la congela.
+  Medido con «Krypta prueba» (`-PidPrueba`, otra identidad, sin contactos) junto a la 1.8 de Play en el
+  mismo TECNO, por USB y con la pantalla apagada:
+
+  | 14 min, 720 muestras | Congelada |
+  |---|---|
+  | Krypta prueba, con guardia | **0 de 720** |
+  | Krypta 1.8 de Play, sin guardia | 720 de 720 |
+
+  - **La guardia ocupa la cola de broadcasts de la app.** En la sonda, otro broadcast esperó 17 s. Contestar
+    y rechazar eran un broadcast, así que ahora van al servicio, que recibe la orden en ~0,15 s. Se probó
+    la entrega de la orden, sin una llamada sonando.
+  - **El latido también espera**: 10,6 s en las dos entregas miradas, por 0,4 s de trabajo. Mientras,
+    Android mantiene despierta la CPU por la alarma: 41,6 s en unos 16 min, con 4 latidos. Hay que mirarlo al
+    medir la batería. La guardia en sí no toma ningún wake lock.
+- [ ] **Repetir la condición (a) con esa build**: mensajes y una llamada desde otro móvil, con la app
+  cerrada, contestando y rechazando desde la notificación. Y horas seguidas, no minutos.
+- [ ] Medir batería, desenchufado, con y sin guardia, incluida la espera del latido.
 - [ ] Pedir a Transsion la inclusión en su lista blanca, como tiene Signal.
 
 ### DECISIÓN (2 sep 2026): se deja como está, a la espera de más móviles

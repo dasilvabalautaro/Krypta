@@ -47,7 +47,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
+        android:label="${appLabel}"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
@@ -55,7 +55,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:label="@string/app_name"
+            android:label="${appLabel}"
             android:launchMode="singleTop"
             android:theme="@style/Theme.Krypta"
             android:windowSoftInputMode="adjustResize">
@@ -90,15 +90,11 @@
             android:name=".HeartbeatReceiver"
             android:exported="false" />
 
-        <!-- Contestar/rechazar desde la notificación de llamada entrante. -->
+        <!-- La guardia: siempre uno abierto para que HiOS no congele la app (§13). Ocupa la cola
+             de broadcasts, así que contestar/rechazar llamadas van al servicio, no a un receptor. -->
         <receiver
-            android:name=".CallActionReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="chat.neto.krypta.CALL_ANSWER" />
-                <action android:name="chat.neto.krypta.CALL_DECLINE" />
-            </intent-filter>
-        </receiver>
+            android:name=".DeliveryGuard"
+            android:exported="false" />
 
         <!-- Para abrir archivos recibidos con otra app (visor de PDF, etc.) sin exponer rutas. -->
         <provider

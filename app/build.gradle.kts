@@ -41,6 +41,7 @@ android {
         versionName = "1.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
     }
 
     signingConfigs {
@@ -55,6 +56,14 @@ android {
     }
 
     buildTypes {
+        debug {
+            // `-PidPrueba`: otra app («Krypta prueba»), con su propia identidad, para medir en un
+            // móvil que tiene la Krypta de Play sin desinstalarla (eso borraría su identidad).
+            if (project.hasProperty("idPrueba")) {
+                applicationIdSuffix = ".prueba"
+                manifestPlaceholders["appLabel"] = "Krypta prueba"
+            }
+        }
         release {
             // R8 activo: -34% de APK y quita código muerto. Las clases del puente Go
             // (JNI por nombre) se preservan en proguard-rules.pro.

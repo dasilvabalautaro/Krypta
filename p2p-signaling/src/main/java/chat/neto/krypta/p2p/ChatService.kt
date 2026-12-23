@@ -108,6 +108,9 @@ class ChatService @Inject constructor(
 
     private fun logLine(msg: String) = diag.line(msg)
 
+    /** Apunta en el Diagnóstico algo que ocurre fuera de este módulo (la guardia de la app). */
+    fun note(msg: String) = diag.line(msg)
+
     private val outbox = Outbox(signaling, cipher, messages, keyExchange, sessions, cpu, diag)
     private val files = FileTransfer(outbox, messages, fileStore, scope, diag)
     private val receipts = ReadReceipts(messages, outbox)

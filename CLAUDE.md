@@ -59,7 +59,9 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   when), although a probe showed it works. The way forward is a **guard**: HiOS never freezes an app with an
   executing component, so a chain of own receivers (`goAsync()`, 20 s each) kept a probe reachable
   (42/42 alerts in ~0.1 s, 30 min screen-off included, vs 1/12 without; wake lock and FGS do not help, and all alarms are held).
-  Not yet in Krypta; battery, unplugged, libp2p, calls and (b), other brands, are still open. Publishing without the project's own conditions (a)/(b) is written down as a
+  In Krypta since 23 Dec (`DeliveryGuard`, Transsion only, unreleased): 0/720 samples frozen in 14 min
+  screen-off, vs 720/720 for Play's 1.8 beside it. Messages and a call between two phones, hours on end,
+  battery, unplugged and (b), other brands, are still open. Publishing without the project's own conditions (a)/(b) is written down as a
   decision in PLAY-STORE.md (D-4), **confirmed by the author as written on 14 Dec 2026**: it
   commits to fixing D-1/D-2 before re-measuring §13, then (a), (b), and §19/§20 before any new
   feature next time the second phone is available.
@@ -106,6 +108,10 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
 - The heartbeat schedules its next alarm **at the start** of `onReceive`, and every WAN cycle
   re-seeds it if it is >15 min overdue (D-2). On HiOS, `dumpsys alarm` **hides** held alarms
   from its pending list: read `Pending alarms per uid` and `dumpsys activity broadcasts history`.
+- **Android delivers an app's broadcasts one at a time**, and on Transsion phones `DeliveryGuard`
+  keeps one open for 20 s at a time, so any other receiver of ours can wait that long (17 s measured
+  23 Dec 2026). Nothing the user is waiting for may be a broadcast: the answer/decline buttons go to
+  `KryptaForegroundService`.
 - `isFrozen=false` in `dumpsys activity processes` does **not** mean the app is running: it is
   Android's freezer, and HiOS has its own, per uid. Read `/sys/fs/cgroup/uid_<uid>/cgroup.freeze`
   and `adb logcat -b all | grep Hiber/` (it gives the time and the reason). We got this wrong on
@@ -235,7 +241,7 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
                 KryptaForegroundService, IncomingNotifier (owns every user-facing alert; attached
                 from the Application), KryptaNotifications, SettingsStore (theme,
                 wallpaper, notification content; pure rules in NotificationPrivacy & co.),
-                CallActionReceiver, HeartbeatReceiver, BootReceiver, AppLock, DiskFileStore +
+                HeartbeatReceiver, DeliveryGuard (HiOS anti-freeze chain; rules in GuardPolicy), BootReceiver, AppLock, DiskFileStore +
                 FileVault, MediaCodec audio/video engines.
 :core           Pure domain: interfaces (ISignalingService, MessageRepository, ContactRepository,
                 MessageCipher, KeyExchange, FileStore, RatchetStore, TransactionRunner, Curve25519,
@@ -276,6 +282,9 @@ Use the Gradle wrapper (`./gradlew`).
   needs it.
 - Install on device/emulator: `./gradlew :app:installDebug`
 - All JVM unit tests: `./gradlew testDebugUnitTest`
+- Test app next to Play's Krypta: `./gradlew :app:assembleDebug -PslimAbi -PidPrueba` builds
+  `chat.neto.krypta.prueba` ("Krypta prueba", its own identity). The author's TECNO runs the Play
+  build, which `installDebug` cannot update; never uninstall it to get around that.
 - One module's unit tests: `./gradlew :p2p-signaling:testDebugUnitTest`
 - One test class/method: `./gradlew :p2p-signaling:testDebugUnitTest --tests "chat.neto.krypta.p2p.RendezvousServiceTest"`
 - Instrumented tests (needs device): `./gradlew :app:connectedDebugAndroidTest`

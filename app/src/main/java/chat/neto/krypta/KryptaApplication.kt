@@ -26,7 +26,12 @@ class KryptaApplication : Application() {
         // Cada ciclo WAN comprueba que el latido siga programado y lo resiembra si se perdió
         // (D-2 de docs/AUDITORIA-2026-12-14.md). Va aquí y no en el servicio por lo mismo que
         // el aviso: un proceso revivido solo por una alarma también pasa por la Application.
-        chatService.setWanCycleHook { HeartbeatReceiver.reseedIfOverdue(this) }
+        chatService.setWanCycleHook {
+            DeliveryGuard.restartIfStalled(this)
+            HeartbeatReceiver.reseedIfOverdue(this)
+        }
+        // Contra el congelado de HiOS (§13): también aquí, para que cubra cualquier arranque.
+        DeliveryGuard.start(this, chatService::note)
         // Copias en claro que quedaron de un "abrir con otra app" de una sesión anterior. Se
         // limpian al arrancar el proceso y no al volver a la app: si el usuario está viendo un
         // PDF en otro visor, quitarle el fichero de debajo sería peor que dejarlo un rato más.

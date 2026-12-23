@@ -153,6 +153,19 @@ desacoplados y testeables.
   estaba vencido…»). El margen es amplio porque HiOS retiene la alarma: el 14 dic se midieron
   26 min entre dos latidos con la cadena intacta.
 
+  **La guardia contra el congelado de HiOS (23 dic 2026, PRUEBAS §13).** HiOS congela el uid 5 s
+  después de pasar a segundo plano, y entonces no corre nada nuestro, tampoco el latido. Lo que
+  respeta es una app con un componente en ejecución. `DeliveryGuard` es una cadena de receptores
+  propios: cada uno sigue abierto 20 s (`goAsync()`) y encola el siguiente antes de cerrarse.
+  - La arranca `KryptaApplication`, solo en móviles de **Transsion** (`GuardPolicy.neededOn`).
+  - Cada ciclo WAN la reinicia si lleva más de 90 s sin turno (`GuardPolicy.isStalled`, en
+    `uptimeMillis`, que se para con la CPU dormida). Lo que le pase sale en el Diagnóstico
+    («guardia: …»), por `ChatService.note`.
+  - No toma wake lock ni usa la red.
+  - **Ocupa la cola de broadcasts del proceso**, que Android entrega de uno en uno: cualquier otro
+    receptor nuestro puede esperar hasta 20 s. Por eso contestar y rechazar una llamada son
+    `PendingIntent.getForegroundService` y no un receptor. El latido sí espera.
+
   **Cuándo se calla**: solo si tienes **esa misma** conversación delante
   (`IncomingNotifier.setVisibleConversation`, que fija `ChatScreen` con un `DisposableEffect`).
   Antes bastaba con tener la app abierta en cualquier pantalla (`if (uiVisible) return`), así
@@ -173,8 +186,9 @@ desacoplados y testeables.
 
   **Llamada entrante**: `Notification.CallStyle` (API 31+; en API 30, acciones sueltas) con
   **`setFullScreenIntent`** —sin él una llamada con la pantalla apagada solo dejaba un aviso
-  discreto en la bandeja— y acciones **contestar/rechazar** que van a `CallActionReceiver` sin
-  pasar por desbloquear la app. El timbre usa `AudioAttributes` de
+  discreto en la bandeja— y acciones **contestar/rechazar** que van a
+  `KryptaForegroundService.onStartCommand` (hasta el 23 dic 2026, a un receptor) sin pasar por
+  desbloquear la app. El timbre usa `AudioAttributes` de
   `USAGE_NOTIFICATION_RINGTONE` explícitos (si no puede salir por el stream de música) y va
   acompañado de **vibración en bucle**, para que en silencio también avise. Cubierto por
   `KryptaNotificationsTest` (instrumentado: `CallStyle` la rechaza el **sistema** en caliente
@@ -1036,8 +1050,9 @@ Lo hecho ya no se lista aquí: está en las secciones de arriba y en
 [PLAN-senalizacion-descentralizada.md](PLAN-senalizacion-descentralizada.md). Lo que queda, por
 orden:
 
-1. **Entrega en segundo plano en móviles que congelan procesos** (Transsion/HiOS): llevar a Krypta
-   la «guardia» de receptores propios que funcionó en una sonda, y volver a medir. Sin FCM
+1. **Entrega en segundo plano en móviles que congelan procesos** (Transsion/HiOS): la guardia ya
+   está en el código; falta repetir la condición (a) entre dos móviles, con una llamada, y medir la
+   batería. Sin FCM
    ([PRUEBAS-PENDIENTES.md](PRUEBAS-PENDIENTES.md) §13, [PLAY-STORE.md](PLAY-STORE.md)).
 2. **Pruebas con dos móviles** de lo que solo se ha visto en uno: ratchet en sus casos límite
    (§16), protocolo v4 (§19), los arreglos del 12 oct (§20).

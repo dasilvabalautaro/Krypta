@@ -240,8 +240,8 @@ object KryptaNotifications {
         // Una llamada no tiene texto que ocultar, pero el nombre sí: con "nada" no se dice quién.
         val shownName = if (content == NotificationContent.NOTHING) context.getString(R.string.app_name) else contactName
         val fullScreen = openAppIntent(context, contactId = null, requestCode = CALL_ID)
-        val answer = CallActionReceiver.pendingIntent(context, CallActionReceiver.ACTION_ANSWER)
-        val decline = CallActionReceiver.pendingIntent(context, CallActionReceiver.ACTION_DECLINE)
+        val answer = KryptaForegroundService.callAction(context, KryptaForegroundService.ACTION_ANSWER)
+        val decline = KryptaForegroundService.callAction(context, KryptaForegroundService.ACTION_DECLINE)
         val builder = Notification.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_stat_krypta)
             .setContentTitle("📞 Llamada entrante")

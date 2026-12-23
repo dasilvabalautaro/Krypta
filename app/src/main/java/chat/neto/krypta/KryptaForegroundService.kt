@@ -1,5 +1,6 @@
 package chat.neto.krypta
 
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -88,7 +89,30 @@ class KryptaForegroundService : Service() {
         HeartbeatReceiver.schedule(this)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    /**
+     * Además de arrancar, recibe **contestar / rechazar** desde la notificación de llamada, para
+     * no obligar a desbloquear y entrar en la app. Hasta el 23 dic 2026 iban a un
+     * `BroadcastReceiver`; con la guardia ([DeliveryGuard]) ese broadcast esperaría en la cola
+     * hasta 20 s, casi lo que dura una llamada sonando. Un servicio no pasa por esa cola.
+     *
+     * Contestar además intenta traer la pantalla de llamada al frente; si el sistema no lo
+     * permite, el audio ya está en marcha y la `CallScreen` aparece al abrir la app.
+     */
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_ANSWER -> {
+                scope.launch { runCatching { calls.accept() } }
+                runCatching {
+                    startActivity(
+                        Intent(this, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    )
+                }
+            }
+            ACTION_DECLINE -> scope.launch { runCatching { calls.reject() } }
+        }
+        return START_STICKY
+    }
 
     /**
      * El usuario quitó Krypta de **recientes** (en HiOS, el botón "Cerrar todo"). Eso mata el
@@ -160,5 +184,17 @@ class KryptaForegroundService : Service() {
         fun start(context: Context) {
             context.startForegroundService(Intent(context, KryptaForegroundService::class.java))
         }
+
+        const val ACTION_ANSWER = "chat.neto.krypta.CALL_ANSWER"
+        const val ACTION_DECLINE = "chat.neto.krypta.CALL_DECLINE"
+
+        /** Para los botones de la notificación de llamada. */
+        fun callAction(context: Context, action: String): PendingIntent =
+            PendingIntent.getForegroundService(
+                context,
+                action.hashCode(),
+                Intent(context, KryptaForegroundService::class.java).setAction(action),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
     }
 }

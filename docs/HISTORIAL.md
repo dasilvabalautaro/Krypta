@@ -1970,3 +1970,13 @@ while one of its receivers was still open. HiOS's own configuration says so too 
 So instead of being woken, the app can avoid being frozen: a chain of its own receivers, each open for
 20 s and queueing the next one before closing. With the screen off for 30 min the probe answered 30
 alerts out of 30.
+
+**23 Dec 2026 — the guard goes into Krypta, and what copying the probe would have broken.** The probe
+had a single receiver, so it never showed the catch: Android delivers an app's broadcasts one at a time,
+and a guard is by definition a broadcast that is always being delivered. Measured on the probe before
+porting it, a second broadcast waited 17 s. In Krypta that second broadcast was the Answer button of an
+incoming call. Answer and Decline now go to the foreground service, which does not use that queue, and
+`CallActionReceiver` is gone. The heartbeat still waits its turn. To measure on the author's phone, which
+runs the Play build, a debug build can now take another application id (`-PidPrueba`). With both side by
+side and the screen off for 14 min, HiOS kept Play's 1.8 frozen in all 720 samples and the guarded build
+in none.
