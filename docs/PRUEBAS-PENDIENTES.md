@@ -1337,6 +1337,26 @@ Se hace con un solo móvil si el chat ya tiene fotos (propias o recibidas) y alg
 6. - [ ] **Captura bloqueada**: con el visor abierto, la captura del sistema sale en negro (hereda
      el `FLAG_SECURE` del chat).
 
+## 23. Llamadas tras E-19 y E-20 — **PENDIENTE**
+
+Arreglado el 23 dic 2026 y cubierto por tests (`CallServiceTest`, trece; Go `media_deadline_test.go`);
+detalle en [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md) §4. Hacen falta dos móviles, los dos con
+el build nuevo salvo en el paso 6.
+
+1. - [ ] **Nada se ha roto.** Llamada de voz en los dos sentidos, con vídeo encendido y apagado un par de
+     veces, y colgar desde cada lado. El otro pasa a «finalizada» enseguida.
+2. - [ ] **Nadie contesta** (el fallo que no estaba en la auditoría). A llama y nadie toca nada hasta que
+     se cumplen los 45 s. A muestra «sin respuesta»; en B deja de sonar y queda **una** fila «📞 Llamada
+     perdida» con **una** notificación. Antes podía no quedar ninguna.
+3. - [ ] **Quien llama se queda sin red.** A llama y, con B sonando, A pasa a modo avión. A los 45 s B deja
+     de sonar y queda la perdida.
+4. - [ ] **Colgar mientras conecta.** B contesta y cuelga enseguida, antes de oírse. A sale de «conectando»
+     en un par de segundos, y el indicador verde del micrófono de Android se apaga en los dos.
+5. - [ ] **Vídeo tras un atasco.** Con vídeo en marcha, llevar un móvil a una zona de mala cobertura uno o
+     dos minutos y volver. La imagen recupera la fluidez, no se queda a un fotograma cada pocos segundos.
+6. - [ ] **Con la 1.8 de Play en un lado.** Repetir el paso 1. Al colgar desde el build nuevo, la 1.8 debe
+     acabar la llamada igual (ahora el stream se corta con *reset*).
+
 ## 10. DCUtR directo en celular (gate de NAT) — **BLOQUEADO por hardware**
 Requiere **2 SIMs de operadoras distintas** (CGNAT real). Medir si la conexión sube a
 directa (DCUtR) o se queda en relay.

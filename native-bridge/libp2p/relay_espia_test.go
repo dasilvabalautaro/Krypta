@@ -153,7 +153,7 @@ func TestRelayNoVeLoQueViajaPorElCircuito(t *testing.T) {
 	}
 	t.Logf("antes de abrir ningún stream, el relay ya conoce %q: se lo dice identify", CallProtocolID)
 
-	s, err := a.OpenCallStream(b.PeerID())
+	s, err := a.OpenCallStream(b.PeerID(), 0)
 	if err != nil {
 		t.Fatalf("OpenCallStream: %v", err)
 	}

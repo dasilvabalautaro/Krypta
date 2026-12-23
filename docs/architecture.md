@@ -610,7 +610,10 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   stream tras el accept y manda un hello cifrado que el receptor valida. Un `invite` se atiende
   **una vez por `(contacto, callId)`** (memoria en RAM de 45 s + 10 min), no timbra si viene fechado
   más de 10 min por delante, y la fila de llamada perdida tiene un id derivado de `(contacto, callId)`,
-  así que no se repite (H-7, 15 sep 2026). Interfaces en
+  así que no se repite (H-7, 15 sep 2026). Las señales se atienden en un único colector que **no
+  espera a la red**: abrir el stream y contestar van lanzados. Cada plazo, stream o señal solo puede
+  acabar con **su** llamada (`endCall(…) { … }` lo comprueba con el mutex), y los plazos de abrir, del
+  hello y de escribir los cumple Go (E-20, 23 dic 2026). Interfaces en
   `:core`: `CallStream` y `AudioEngine`. Cubierto por `CallServiceTest` (dos extremos en
   memoria, audio E2EE bidireccional) y `TestCallStreamEcho` (Go). **Vídeo (7c)**: toggle 🎥
   dentro de la llamada ACTIVE — `startVideo()` abre un stream aparte `/krypta/video/1.0.0`

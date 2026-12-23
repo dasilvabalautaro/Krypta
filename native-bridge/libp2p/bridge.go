@@ -813,7 +813,53 @@ type CallStream struct {
 	s   network.Stream
 	r   *bufio.Reader
 	wmu sync.Mutex
+	// timed: la última lectura puso un plazo, y hay que quitarlo antes de leer sin él.
+	timed bool
 }
+
+// --- Plazos de los medios (E-20 de docs/AUDITORIA-2026-12-18.md) ---
+//
+// En una llamada ya en marcha la lectura va sin plazo a propósito: si el otro teléfono
+// desaparece, la conexión misma cae (QUIC por inactividad, yamux por keepalive) y la lectura
+// vuelve; si solo calla, quien decide colgar es la persona. Lo que sí lleva plazo es lo que se
+// espera **antes** de estar en llamada: abrir el stream y el primer frame, el hello.
+
+// defaultOpenMediaTime acota abrir un stream de medios (dial incluido) si Kotlin no dice otra cosa.
+const defaultOpenMediaTime = 20 * time.Second
+
+// mediaWriteTimeout acota la escritura de **un** frame. Escribir solo bloquea cuando la ventana
+// de control de flujo está llena, así que agotarlo es que el otro lleva todo este tiempo sin
+// leer. Es variable solo para que los tests no tengan que esperarlo entero.
+var mediaWriteTimeout = 30 * time.Second
+
+// writeMedia escribe un frame con plazo. Si falla puede haber salido a medias y el stream ya no
+// se puede seguir leyendo, así que se corta: las lecturas de los dos lados vuelven y la llamada
+// acaba, en vez de quedarse sin voz en un sentido.
+func writeMedia(s network.Stream, buf []byte) error {
+	_ = s.SetWriteDeadline(time.Now().Add(mediaWriteTimeout))
+	if _, err := s.Write(buf); err != nil {
+		_ = s.Reset()
+		return err
+	}
+	return nil
+}
+
+// readDeadline pone el plazo de la próxima lectura, o quita el que dejó la anterior.
+func readDeadline(s network.Stream, timed *bool, timeoutMs int) {
+	if timeoutMs > 0 {
+		_ = s.SetReadDeadline(deadlineFrom(timeoutMs, 0))
+		*timed = true
+	} else if *timed {
+		_ = s.SetReadDeadline(time.Time{})
+		*timed = false
+	}
+}
+
+// closeMedia corta con Reset y no con Close: en QUIC, Close **no suelta** una escritura
+// bloqueada, y colgar con la red atascada dejaba el hilo de Kotlin esperando hasta que muriese la
+// conexión (medido el 23 dic 2026; en TCP/yamux sí la suelta). Lo que quedara por enviar se
+// pierde, que al colgar o apagar la cámara es lo que se quiere.
+func closeMedia(s network.Stream) error { return s.Reset() }
 
 func newCallStream(s network.Stream) *CallStream {
 	return &CallStream{s: s, r: bufio.NewReaderSize(s, 4096)}
@@ -833,12 +879,14 @@ func (c *CallStream) WriteFrame(data []byte) error {
 	copy(buf[2:], data)
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
-	_, err := c.s.Write(buf)
-	return err
+	return writeMedia(c.s, buf)
 }
 
-// ReadFrame bloquea hasta el siguiente frame; devuelve error al cerrarse el stream (EOF).
-func (c *CallStream) ReadFrame() ([]byte, error) {
+// ReadFrame bloquea hasta el siguiente frame; devuelve error al cerrarse el stream (EOF) o al
+// vencer timeoutMs (0 o negativo = sin plazo). Tras un plazo vencido el stream hay que cerrarlo:
+// puede haber quedado un frame a medias.
+func (c *CallStream) ReadFrame(timeoutMs int) ([]byte, error) {
+	readDeadline(c.s, &c.timed, timeoutMs)
 	var hdr [2]byte
 	if _, err := io.ReadFull(c.r, hdr[:]); err != nil {
 		return nil, err
@@ -850,8 +898,9 @@ func (c *CallStream) ReadFrame() ([]byte, error) {
 	return buf, nil
 }
 
-// Close cierra el stream; el otro extremo ve EOF en su ReadFrame.
-func (c *CallStream) Close() error { return c.s.Close() }
+// Close corta el stream y suelta a quien estuviera leyendo o escribiendo; el otro extremo ve un
+// error en su ReadFrame, que para él es el fin. Ver [closeMedia].
+func (c *CallStream) Close() error { return closeMedia(c.s) }
 
 // CallHandler lo implementa el lado Kotlin para recibir streams de llamada entrantes.
 type CallHandler interface {
@@ -871,12 +920,14 @@ func (n *Node) SetCallHandler(h CallHandler) {
 
 // OpenCallStream abre un stream de llamada hacia peerID. Igual que SendMessage, permite
 // conexiones relayed ("limited"); DCUtR intentará subir a directa en paralelo.
-func (n *Node) OpenCallStream(peerID string) (*CallStream, error) {
+func (n *Node) OpenCallStream(peerID string, timeoutMs int) (*CallStream, error) {
 	pid, err := peer.Decode(peerID)
 	if err != nil {
 		return nil, err
 	}
-	ctx := network.WithAllowLimitedConn(n.ctx, "krypta-call")
+	ctx, cancel := context.WithDeadline(n.ctx, deadlineFrom(timeoutMs, defaultOpenMediaTime))
+	defer cancel()
+	ctx = network.WithAllowLimitedConn(ctx, "krypta-call")
 	s, err := n.h.NewStream(ctx, pid, CallProtocolID)
 	if err != nil {
 		return nil, err
@@ -900,6 +951,8 @@ type VideoStream struct {
 	s   network.Stream
 	r   *bufio.Reader
 	wmu sync.Mutex
+	// timed: la última lectura puso un plazo, y hay que quitarlo antes de leer sin él.
+	timed bool
 }
 
 func newVideoStream(s network.Stream) *VideoStream {
@@ -922,13 +975,14 @@ func (v *VideoStream) WriteFrame(data []byte) error {
 	copy(buf[4:], data)
 	v.wmu.Lock()
 	defer v.wmu.Unlock()
-	_, err := v.s.Write(buf)
-	return err
+	return writeMedia(v.s, buf)
 }
 
 // ReadFrame bloquea hasta el siguiente frame; devuelve error al cerrarse el stream (EOF)
-// o si el otro extremo anuncia un frame por encima del tope.
-func (v *VideoStream) ReadFrame() ([]byte, error) {
+// o al vencer timeoutMs (0 o negativo = sin plazo), o si el otro extremo anuncia un frame por
+// encima del tope.
+func (v *VideoStream) ReadFrame(timeoutMs int) ([]byte, error) {
+	readDeadline(v.s, &v.timed, timeoutMs)
 	var hdr [4]byte
 	if _, err := io.ReadFull(v.r, hdr[:]); err != nil {
 		return nil, err
@@ -946,8 +1000,9 @@ func (v *VideoStream) ReadFrame() ([]byte, error) {
 	return buf, nil
 }
 
-// Close cierra el stream; el otro extremo ve EOF en su ReadFrame.
-func (v *VideoStream) Close() error { return v.s.Close() }
+// Close corta el stream y suelta a quien estuviera leyendo o escribiendo; el otro extremo ve un
+// error en su ReadFrame, que para él es el fin. Ver [closeMedia].
+func (v *VideoStream) Close() error { return closeMedia(v.s) }
 
 // VideoHandler lo implementa el lado Kotlin para recibir streams de vídeo entrantes.
 type VideoHandler interface {
@@ -967,12 +1022,14 @@ func (n *Node) SetVideoHandler(h VideoHandler) {
 
 // OpenVideoStream abre un stream de vídeo hacia peerID (permite conexiones relayed,
 // igual que las llamadas; DCUtR intentará subir a directa en paralelo).
-func (n *Node) OpenVideoStream(peerID string) (*VideoStream, error) {
+func (n *Node) OpenVideoStream(peerID string, timeoutMs int) (*VideoStream, error) {
 	pid, err := peer.Decode(peerID)
 	if err != nil {
 		return nil, err
 	}
-	ctx := network.WithAllowLimitedConn(n.ctx, "krypta-video")
+	ctx, cancel := context.WithDeadline(n.ctx, deadlineFrom(timeoutMs, defaultOpenMediaTime))
+	defer cancel()
+	ctx = network.WithAllowLimitedConn(ctx, "krypta-video")
 	s, err := n.h.NewStream(ctx, pid, VideoProtocolID)
 	if err != nil {
 		return nil, err

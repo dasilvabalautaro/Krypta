@@ -150,7 +150,7 @@ interface ISignalingService {
     val incomingCallStreams: Flow<Pair<String, CallStream>>
 
     /** Abre el stream de llamada hacia [contact] (directo o relayed). Lanza si no hay ruta. */
-    suspend fun openCallStream(contact: Contact): CallStream
+    suspend fun openCallStream(contact: Contact, timeoutMs: Long = 0): CallStream
 
     /**
      * Streams de **vídeo** entrantes (Fase 7c): canal aparte del audio (`/krypta/video/…`,
@@ -160,7 +160,7 @@ interface ISignalingService {
     val incomingVideoStreams: Flow<Pair<String, CallStream>>
 
     /** Abre el stream de vídeo hacia [contact] (directo o relayed). Lanza si no hay ruta. */
-    suspend fun openVideoStream(contact: Contact): CallStream
+    suspend fun openVideoStream(contact: Contact, timeoutMs: Long = 0): CallStream
 }
 
 sealed interface SignalingEvent {

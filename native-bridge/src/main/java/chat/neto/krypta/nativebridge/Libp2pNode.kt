@@ -379,15 +379,15 @@ class Libp2pNode @Inject constructor(
      * Abre un stream de llamada hacia [peerId] (directo por DCUtR o relayed). Los frames
      * van con framing uint16 en Go; aquí solo se envuelve como [chat.neto.krypta.core.CallStream].
      */
-    suspend fun openCallStream(peerId: String): chat.neto.krypta.core.CallStream =
+    suspend fun openCallStream(peerId: String, timeoutMs: Long = 0): chat.neto.krypta.core.CallStream =
         withContext(Dispatchers.IO) {
-            GoCallStream(checkNotNull(node) { "nodo no iniciado" }.openCallStream(peerId))
+            GoCallStream(checkNotNull(node) { "nodo no iniciado" }.openCallStream(peerId, timeoutMs))
         }
 
     /** Abre un stream de vídeo (Fase 7c) hacia [peerId]; framing uint32 (frames ≤ 1 MiB). */
-    suspend fun openVideoStream(peerId: String): chat.neto.krypta.core.CallStream =
+    suspend fun openVideoStream(peerId: String, timeoutMs: Long = 0): chat.neto.krypta.core.CallStream =
         withContext(Dispatchers.IO) {
-            GoVideoStream(checkNotNull(node) { "nodo no iniciado" }.openVideoStream(peerId))
+            GoVideoStream(checkNotNull(node) { "nodo no iniciado" }.openVideoStream(peerId, timeoutMs))
         }
 
     /** Adapta el CallStream del AAR (lecturas bloqueantes JNI) a la interfaz de dominio. */
@@ -398,9 +398,10 @@ class Libp2pNode @Inject constructor(
             s.writeFrame(frame)
         }
 
-        override suspend fun receiveFrame(): ByteArray? = withContext(Dispatchers.IO) {
-            // El error (EOF/reset) señala el fin del stream → null; el que llama cuelga.
-            runCatching { s.readFrame() }.getOrNull()
+        override suspend fun receiveFrame(timeoutMs: Long): ByteArray? = withContext(Dispatchers.IO) {
+            // El error (EOF/reset/plazo vencido) señala el fin del stream → null; el que llama
+            // cuelga. El plazo lo cumple Go: esta llamada bloquea el hilo y no se cancela.
+            runCatching { s.readFrame(timeoutMs) }.getOrNull()
         }
 
         override suspend fun close() {
@@ -417,8 +418,8 @@ class Libp2pNode @Inject constructor(
             s.writeFrame(frame)
         }
 
-        override suspend fun receiveFrame(): ByteArray? = withContext(Dispatchers.IO) {
-            runCatching { s.readFrame() }.getOrNull()
+        override suspend fun receiveFrame(timeoutMs: Long): ByteArray? = withContext(Dispatchers.IO) {
+            runCatching { s.readFrame(timeoutMs) }.getOrNull()
         }
 
         override suspend fun close() {

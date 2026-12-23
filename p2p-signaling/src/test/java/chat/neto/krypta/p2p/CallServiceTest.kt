@@ -10,12 +10,14 @@ import chat.neto.krypta.core.model.Message
 import chat.neto.krypta.core.model.MessageStatus
 import chat.neto.krypta.core.repository.ContactRepository
 import chat.neto.krypta.core.repository.MessageRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
@@ -48,8 +50,10 @@ class CallServiceTest {
             wire.add(frame)
             outbox.send(frame)
         }
-        override suspend fun receiveFrame(): ByteArray? = runCatching { inbox.receive() }.getOrNull()
+        override suspend fun receiveFrame(timeoutMs: Long): ByteArray? = runCatching { inbox.receive() }.getOrNull()
+        var closed = false
         override suspend fun close() {
+            closed = true
             outbox.close()
             inbox.close()
         }
@@ -75,9 +79,13 @@ class CallServiceTest {
         override val incomingCallStreams = MutableSharedFlow<Pair<String, CallStream>>(extraBufferCapacity = 4)
 
         var failSend = false
+
+        /** El envío cede el hilo, como la red de verdad: en una corrutina ya cancelada, no sale. */
+        var sendSuspends = false
         val rawSent = mutableListOf<ByteArray>()
 
         override suspend fun send(contact: Contact, ciphertext: ByteArray) {
+            if (sendSuspends) kotlinx.coroutines.yield()
             if (failSend) error("failed to dial")
             rawSent.add(ciphertext)
             other.deliver(myPeerId, ciphertext)
@@ -88,8 +96,18 @@ class CallServiceTest {
         /** El cable de la última llamada abierta, para inspeccionar lo cifrado. */
         var callWire: MutableList<ByteArray> = mutableListOf()
 
-        override suspend fun openCallStream(contact: Contact): CallStream {
+        /** Abrir no vuelve hasta que vence el plazo que recibe (E-20). */
+        var hangOnOpen = false
+
+        /** Abrir no vuelve hasta que el test lo suelta: una red lenta que al final contesta. */
+        var openGate: CompletableDeferred<Unit>? = null
+        val opened = mutableListOf<MemoryCallStream>()
+
+        override suspend fun openCallStream(contact: Contact, timeoutMs: Long): CallStream {
+            if (hangOnOpen) blockLikeTheBridge(timeoutMs)
+            openGate?.await()
             val (mine, theirs) = MemoryCallStream.pair()
+            opened += mine
             callWire = mine.wire
             other.callWire = mine.wire
             check(other.incomingCallStreams.tryEmit(myPeerId to theirs)) { "receptor sin colector" }
@@ -98,7 +116,11 @@ class CallServiceTest {
 
         override val incomingVideoStreams = MutableSharedFlow<Pair<String, CallStream>>(extraBufferCapacity = 4)
 
-        override suspend fun openVideoStream(contact: Contact): CallStream {
+        /** Si está puesto, el vídeo saliente va por este stream y no llega al otro extremo. */
+        var videoStream: CallStream? = null
+
+        override suspend fun openVideoStream(contact: Contact, timeoutMs: Long): CallStream {
+            videoStream?.let { return it }
             val (mine, theirs) = MemoryCallStream.pair()
             check(other.incomingVideoStreams.tryEmit(myPeerId to theirs)) { "receptor sin colector de vídeo" }
             return mine
@@ -131,6 +153,9 @@ class CallServiceTest {
 
     private class FakeMessages : MessageRepository {
         val saved = mutableListOf<Message>()
+
+        /** La base cede el hilo, como Room: en una corrutina ya cancelada, no guarda. */
+        var suspends = false
         override fun observeConversation(conversationId: String): Flow<List<Message>> = flowOf(saved)
         override fun observeRecent(conversationId: String, limit: Int): Flow<List<Message>> =
             flowOf(saved.filter { it.conversationId == conversationId }.sortedBy { it.timestamp }.takeLast(limit))
@@ -141,6 +166,7 @@ class CallServiceTest {
         override fun observeLastMessages(): Flow<List<Message>> = flowOf(emptyList())
         override fun observeUnreadCounts(): Flow<Map<String, Int>> = flowOf(emptyMap())
         override suspend fun save(message: Message) {
+            if (suspends) kotlinx.coroutines.yield()
             val i = saved.indexOfFirst { it.id == message.id }
             if (i >= 0) saved[i] = message else saved.add(message)
         }
@@ -202,12 +228,17 @@ class CallServiceTest {
     }
 
     /** Un extremo completo: señalización + chat + llamadas + audio fake. */
-    private inner class Party(val peerId: String, otherContact: Contact, scope: CoroutineScope) {
+    private inner class Party(
+        val peerId: String,
+        otherContact: Contact,
+        scope: CoroutineScope,
+        extra: List<Contact> = emptyList(),
+    ) {
         val signaling = FakeCallSignaling(peerId)
         val messages = FakeMessages()
         val contact = otherContact
         val chat = ChatService(
-            signaling, cipher, messages, FakeContacts(listOf(otherContact)),
+            signaling, cipher, messages, FakeContacts(listOf(otherContact) + extra),
             FakeKeyExchange(peerId), RendezvousService(), FakeFileStore(), scope,
             testSessions(FakeKeyExchange(peerId)),
         )
@@ -229,7 +260,7 @@ class CallServiceTest {
         // mientras uno de los dos anuncios no ha llegado.
         val contactB = Contact("b", "Bea", "12D3KooWBBB", ByteArray(0), secret, peerProtocol = deB)
         val contactA = Contact("a", "Ana", "12D3KooWAAA", ByteArray(0), secret, peerProtocol = deA)
-        val a = Party("12D3KooWAAA", contactB, scope)
+        val a = Party("12D3KooWAAA", contactB, scope, extra = listOf(contactC))
         val b = Party("12D3KooWBBB", contactA, scope)
         a.signaling.other = b.signaling
         b.signaling.other = a.signaling
@@ -237,6 +268,12 @@ class CallServiceTest {
         b.signaling.deliver = { from, ct -> b.chat.onReceived(from, ct) }
         return a to b
     }
+
+    /** Un tercero que A también tiene como contacto, para señales que no son de quien llama. */
+    private val contactC = Contact("c", "Ceci", "12D3KooWCCC", ByteArray(0), secret)
+
+    private fun senal(kind: String, callId: String, ts: Long = System.currentTimeMillis()): ByteArray =
+        cipher.encrypt(secret, MessageEnvelope.encodeCall(kind, callId, ts))
 
     // --- Tests -----------------------------------------------------------------------------
 
@@ -761,5 +798,310 @@ class CallServiceTest {
         assertEquals(CallPhase.IDLE, b.calls.state.value.phase)
         assertEquals(1, b.messages.saved.size)
         assertEquals("B le repite su anuncio a A", antes + 1, b.signaling.rawSent.size)
+    }
+
+    // --- E-19 de docs/AUDITORIA-2026-12-18.md: qué señales cuentan ---------------------------
+
+    /** Los invites caducados no pueden timbrar, así que no deben echar de la memoria a uno que sí. */
+    @Test
+    fun `una avalancha de invites rancios no hace olvidar uno reciente`() = runTest {
+        val (a, b) = buildPair(backgroundScope)
+        runCurrent()
+        a.calls.startCall(a.contact)
+        runCurrent()
+        val invite = a.signaling.rawSent.last()
+        b.calls.reject()
+        runCurrent()
+
+        val hace2min = System.currentTimeMillis() - 120_000
+        repeat(CallService.SEEN_INVITES_MAX + 1) {
+            b.chat.onReceived("12D3KooWAAA", senal("invite", "rancio-$it", hace2min))
+            runCurrent()
+        }
+        b.chat.onReceived("12D3KooWAAA", invite)
+        runCurrent()
+
+        assertEquals("la rechazada no vuelve a sonar", CallPhase.IDLE, b.calls.state.value.phase)
+    }
+
+    /**
+     * Guarda del arreglo anterior: si la ventana se mirase antes que la memoria, un invite ya
+     * rechazado que el nodo devuelva pasados los 45 s dejaría una "llamada perdida" que no lo fue.
+     */
+    @Test
+    fun `un invite rechazado que vuelve ya rancio no deja una perdida falsa`() = runTest {
+        val (_, b) = buildPair(backgroundScope)
+        runCurrent()
+        val invite = senal(
+            "invite", "call-rechazada", System.currentTimeMillis() - CallService.INVITE_FRESH_MS + 1_500,
+        )
+        b.chat.onReceived("12D3KooWAAA", invite)
+        runCurrent()
+        assertEquals(CallPhase.RINGING, b.calls.state.value.phase)
+        b.calls.reject()
+        runCurrent()
+
+        Thread.sleep(1_700) // la ventana se mide con el reloj real
+        b.chat.onReceived("12D3KooWAAA", invite)
+        runCurrent()
+
+        assertEquals(0, b.messages.saved.size)
+    }
+
+    @Test
+    fun `reject, busy y hangup de otro contacto no tocan la llamada`() = runTest {
+        val (a, _) = buildPair(backgroundScope)
+        runCurrent()
+        a.calls.startCall(a.contact)
+        runCurrent()
+        val callId = a.calls.state.value.callId
+
+        for (kind in listOf("reject", "busy", "hangup")) {
+            a.chat.onReceived(contactC.peerId, senal(kind, callId))
+            runCurrent()
+            assertEquals("$kind de un tercero", CallPhase.CALLING, a.calls.state.value.phase)
+        }
+
+        a.chat.onReceived("12D3KooWBBB", senal("hangup", callId))
+        runCurrent()
+        assertEquals("el de quien está en la llamada sí", CallPhase.ENDED, a.calls.state.value.phase)
+    }
+
+    /** `reject` y `busy` contestan a quien llama; de él hacia nosotros esconderían la perdida. */
+    @Test
+    fun `quien llama no puede borrar su llamada con un reject`() = runTest {
+        val (a, b) = buildPair(backgroundScope)
+        runCurrent()
+        a.calls.startCall(a.contact)
+        runCurrent()
+        b.chat.onReceived("12D3KooWAAA", senal("reject", b.calls.state.value.callId))
+        runCurrent()
+        assertEquals(CallPhase.RINGING, b.calls.state.value.phase)
+    }
+
+    // --- E-20: nada de la llamada se queda colgado -------------------------------------------
+
+    @Test
+    fun `colgar funciona aunque abrir el stream este colgado`() = runTest {
+        val (a, b) = buildPair(backgroundScope)
+        runCurrent()
+        a.signaling.hangOnOpen = true
+        a.calls.startCall(a.contact)
+        runCurrent()
+        b.calls.accept()
+        runCurrent()
+        assertEquals(CallPhase.CONNECTING, a.calls.state.value.phase)
+
+        b.calls.hangup()
+        runCurrent()
+
+        assertEquals("la señal se atiende ya", CallPhase.ENDED, a.calls.state.value.phase)
+        assertEquals("finalizada", a.calls.state.value.endReason)
+    }
+
+    @Test
+    fun `quien llama tambien se rinde si el stream no abre`() = runTest {
+        val (a, b) = buildPair(backgroundScope)
+        runCurrent()
+        a.signaling.hangOnOpen = true
+        b.signaling.failSend = false
+        a.calls.startCall(a.contact)
+        runCurrent()
+        b.calls.accept()
+        runCurrent()
+
+        advanceTimeBy(CallService.CONNECT_TIMEOUT_MS)
+        runCurrent()
+
+        assertEquals(CallPhase.ENDED, a.calls.state.value.phase)
+        assertEquals("no se pudo conectar", a.calls.state.value.endReason)
+    }
+
+    /** El stream de una llamada ya colgada que abre tarde no puede colarse en la siguiente. */
+    @Test
+    fun `un stream que abre tarde se cierra y no entra en la llamada siguiente`() = runTest {
+        val (a, b) = buildPair(backgroundScope)
+        runCurrent()
+        val lenta = CompletableDeferred<Unit>()
+        a.signaling.openGate = lenta
+        a.calls.startCall(a.contact)
+        runCurrent()
+        b.calls.accept()
+        runCurrent()
+        a.calls.hangup()
+        runCurrent()
+
+        a.signaling.openGate = CompletableDeferred()
+        a.calls.startCall(a.contact)
+        runCurrent()
+        b.calls.accept()
+        runCurrent()
+        assertEquals(CallPhase.CONNECTING, a.calls.state.value.phase)
+
+        lenta.complete(Unit)
+        runCurrent()
+
+        assertEquals("la nueva sigue esperando el suyo", CallPhase.CONNECTING, a.calls.state.value.phase)
+        assertTrue("y el viejo queda cerrado", a.signaling.opened.single().closed)
+    }
+
+    /**
+     * El temporizador cancelaba su propia corrutina al desmontar la llamada, y lo que venía después
+     * moría cancelado. Con dobles que no ceden el hilo no se veía.
+     */
+    @Test
+    fun `si nadie contesta el hangup sale de verdad y queda la perdida`() = runTest {
+        val (a, b) = buildPair(backgroundScope)
+        runCurrent()
+        a.calls.startCall(a.contact)
+        runCurrent()
+        assertEquals(CallPhase.RINGING, b.calls.state.value.phase)
+        a.signaling.sendSuspends = true
+
+        advanceTimeBy(CallService.RING_TIMEOUT_MS)
+        runCurrent()
+
+        assertEquals("sin respuesta", a.calls.state.value.endReason)
+        val ultima = MessageEnvelope.decode(cipher.decrypt(secret, a.signaling.rawSent.last()))
+        assertEquals("hangup", (ultima as MessageEnvelope.Decoded.Call).kind)
+        assertEquals(1, b.messages.saved.size)
+    }
+
+    @Test
+    fun `una llamada que deja de sonar sola queda como perdida`() = runTest {
+        val (_, b) = buildPair(backgroundScope)
+        runCurrent()
+        b.messages.suspends = true
+        // Quien llama se quedó sin red: no llega ningún hangup.
+        b.chat.onReceived("12D3KooWAAA", senal("invite", "call-sin-red"))
+        runCurrent()
+        assertEquals(CallPhase.RINGING, b.calls.state.value.phase)
+
+        advanceTimeBy(CallService.RING_TIMEOUT_MS)
+        runCurrent()
+
+        assertEquals(CallPhase.IDLE, b.calls.state.value.phase)
+        assertEquals("la perdida se guarda", 1, b.messages.saved.size)
+    }
+
+    /** Stream de un par que acepta y calla: bloquea como el puente y vuelve al vencer su plazo. */
+    private class SilentStream : CallStream {
+        var closed = false
+        override suspend fun sendFrame(frame: ByteArray) = Unit
+        override suspend fun receiveFrame(timeoutMs: Long): ByteArray? =
+            runCatching { blockLikeTheBridge(timeoutMs) }.getOrNull()
+        override suspend fun close() { closed = true }
+    }
+
+    @Test
+    fun `un stream entrante que no saluda se cierra en su plazo`() = runTest {
+        val (_, b) = buildPair(backgroundScope)
+        runCurrent()
+        b.chat.onReceived("12D3KooWAAA", senal("invite", "call-muda"))
+        runCurrent()
+        b.calls.accept()
+        runCurrent()
+        val mudo = SilentStream()
+        b.signaling.incomingCallStreams.emit("12D3KooWAAA" to mudo)
+        runCurrent()
+
+        advanceTimeBy(CallService.HELLO_TIMEOUT_MS)
+        runCurrent()
+
+        assertTrue(mudo.closed)
+    }
+
+    @Test
+    fun `un video que saluda cuando la llamada ya acabo se cierra`() = runTest {
+        val (a, b) = buildPair(backgroundScope)
+        runCurrent()
+        // El hello es válido, pero llega después de colgar: se guarda y se suelta a mano.
+        val hello = CompletableDeferred<ByteArray>()
+        val tardio = object : CallStream {
+            var closed = false
+            var saludado = false
+            override suspend fun sendFrame(frame: ByteArray) = Unit
+            override suspend fun receiveFrame(timeoutMs: Long): ByteArray? {
+                if (saludado) kotlinx.coroutines.awaitCancellation() // un solo hello, y luego calla
+                return hello.await().also { saludado = true }
+            }
+            override suspend fun close() { closed = true }
+        }
+        a.calls.startCall(a.contact)
+        runCurrent()
+        b.calls.accept()
+        runCurrent()
+        val callId = b.calls.state.value.callId
+        b.signaling.incomingVideoStreams.emit("12D3KooWAAA" to tardio)
+        runCurrent()
+        b.calls.hangup()
+        runCurrent()
+
+        val clave = Hkdf.derive(secret, CallService.CALL_KEY_SALT, callId.toByteArray(), 32)
+        hello.complete(cipher.encrypt(clave, "VHELLO:$callId".toByteArray()))
+        runCurrent()
+
+        assertFalse(b.calls.state.value.videoReceiving)
+        assertTrue(tardio.closed)
+    }
+
+    /**
+     * Con la red parada, los keyframes llenan la cola y `DROP_OLDEST` tira los viejos. Lo tirado
+     * también deja de estar en vuelo: si no, el contador se queda alto para siempre y al volver la
+     * red ya no sale ni un delta (vídeo a un fotograma por keyframe hasta colgar).
+     */
+    @Test
+    fun `tras un atasco de video los delta vuelven a salir`() = runTest {
+        val (a, b) = buildPair(backgroundScope)
+        runCurrent()
+        a.calls.startCall(a.contact)
+        runCurrent()
+        b.calls.accept()
+        runCurrent()
+
+        val red = CompletableDeferred<Unit>()
+        val enviados = mutableListOf<ByteArray>()
+        var hello = true
+        a.signaling.videoStream = object : CallStream {
+            override suspend fun sendFrame(frame: ByteArray) {
+                if (hello) { hello = false; return }
+                red.await()
+                enviados += frame
+            }
+            override suspend fun receiveFrame(timeoutMs: Long): ByteArray? = null
+            override suspend fun close() = Unit
+        }
+        assertTrue(a.calls.startVideo())
+        runCurrent()
+
+        val key = byteArrayOf(chat.neto.krypta.core.VideoFrame.KEY, 1)
+        val delta = byteArrayOf(chat.neto.krypta.core.VideoFrame.DELTA, 2)
+        repeat(100) { a.calls.sendVideoFrame(key) }
+        runCurrent()
+        red.complete(Unit)
+        runCurrent()
+
+        val antes = enviados.size
+        a.calls.sendVideoFrame(delta)
+        runCurrent()
+        assertEquals(antes + 1, enviados.size)
+    }
+
+    /** Colgar justo al pasar a ACTIVE no puede dejar el micro encendido sin llamada. */
+    @Test
+    fun `colgar en el instante de conectar deja el audio parado`() = runTest {
+        val (a, b) = buildPair(backgroundScope)
+        runCurrent()
+        val directo = CoroutineScope(backgroundScope.coroutineContext + kotlinx.coroutines.Dispatchers.Unconfined)
+        directo.launch {
+            a.calls.state.collect { if (it.phase == CallPhase.ACTIVE) directo.launch { a.calls.hangup() } }
+        }
+        a.calls.startCall(a.contact)
+        runCurrent()
+        b.calls.accept()
+        runCurrent()
+
+        assertEquals(CallPhase.ENDED, a.calls.state.value.phase)
+        assertNull("sin llamada no hay captura", a.audio.capture)
     }
 }

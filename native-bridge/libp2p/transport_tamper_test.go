@@ -169,7 +169,7 @@ type grabadorLlamada struct {
 func (g *grabadorLlamada) OnCallStream(s *CallStream) {
 	go func() {
 		for {
-			f, err := s.ReadFrame()
+			f, err := s.ReadFrame(0)
 			if err != nil {
 				g.fin <- err
 				return
@@ -277,7 +277,7 @@ func probarManipulacion(t *testing.T, modo modoManipulacion) {
 	}
 	exigirCifradoDeExtremoAExtremo(t, a, b, false)
 
-	s, err := a.OpenCallStream(b.PeerID())
+	s, err := a.OpenCallStream(b.PeerID(), 0)
 	if err != nil {
 		t.Fatalf("OpenCallStream: %v", err)
 	}
@@ -303,7 +303,7 @@ func probarManipulacion(t *testing.T, modo modoManipulacion) {
 	finA := make(chan error, 1)
 	go func() {
 		for {
-			f, err := s.ReadFrame()
+			f, err := s.ReadFrame(0)
 			if err != nil {
 				finA <- err
 				return

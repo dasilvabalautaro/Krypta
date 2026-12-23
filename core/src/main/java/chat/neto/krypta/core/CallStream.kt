@@ -9,9 +9,16 @@ interface CallStream {
     /** Envía un frame (≤ 64 KiB). Lanza si el stream está caído. */
     suspend fun sendFrame(frame: ByteArray)
 
-    /** Espera el siguiente frame; null cuando el otro extremo cierra (fin de llamada). */
-    suspend fun receiveFrame(): ByteArray?
+    /**
+     * Espera el siguiente frame; null cuando el otro extremo cierra (fin de llamada) o vence
+     * [timeoutMs] (0 = sin plazo). El plazo lo hace cumplir **la capa que bloquea**: un
+     * `withTimeoutOrNull` alrededor de esta llamada no la corta (D-1, E-20).
+     */
+    suspend fun receiveFrame(timeoutMs: Long = 0): ByteArray?
 
-    /** Cierra el stream (el otro extremo ve el fin). Idempotente. */
+    /**
+     * Corta el stream (el otro extremo ve el fin) y **suelta** cualquier lectura o escritura
+     * que estuviera esperando. Idempotente.
+     */
     suspend fun close()
 }

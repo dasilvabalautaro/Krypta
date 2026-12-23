@@ -488,8 +488,10 @@ usuario, pero sí delata por su tamaño que es un anuncio.
   1. **Una vez por llamada.** Si ese `(contacto, callId)` ya se atendió, se ignora. La memoria es
      local y en RAM, dura `45 s + 10 min` desde que se ve y guarda como mucho 256 entradas: es el
      intervalo entero en el que un mismo invite podría timbrar.
-  2. **Fecha futura.** Si `ts − ahora > 10 min`, no timbra: queda como llamada perdida.
-  3. **Rancio.** Si `ahora − ts > 45 s`, no timbra: queda como llamada perdida.
+  2. **Rancio.** Si `ahora − ts > 45 s`, no timbra: queda como llamada perdida. No se apunta en la
+     memoria, porque ya no podrá timbrar y le quitaría el sitio a uno que sí (E-19, 23 dic 2026).
+     Los demás se apuntan aquí.
+  3. **Fecha futura.** Si `ts − ahora > 10 min`, no timbra: queda como llamada perdida.
   4. Si no hay otra llamada, timbra; si la hay, se responde `busy`.
 
   `ahora` es el reloj del **receptor** y `ts` el del **emisor**, así que las dos ventanas absorben
@@ -498,7 +500,8 @@ usuario, pero sí delata por su tamaño que es un anuncio.
   se guarda ni se avisa otra vez. La fila de un invite rancio lleva como hora su `ts`, acotado a
   `[ahora − 7 días, ahora]` (lo que guarda el buzón), y no la de llegada: así queda en su sitio en el
   chat. `accept`, `reject`, `busy` y `hangup` solo actúan sobre la llamada
-  en curso (mismo `callId`, que es aleatorio), así que no necesitan memoria.
+  en curso (mismo `callId`, que es aleatorio, **y mismo contacto**), así que no necesitan memoria;
+  `accept`, `reject` y `busy`, además, solo en quien llama.
 - **Clave** (`CallService`):
 
   ```
@@ -529,6 +532,10 @@ usuario, pero sí delata por su tamaño que es un anuncio.
   de libp2p (TLS 1.3 o Noise) de teléfono a teléfono, también cuando pasa por un relay. Está
   comprobado con tests (Go `TestTransporteRechazaBytesManipulados`,
   `TestRelayNoVeLoQueViajaPorElCircuito`), no supuesto.
+- **Plazos** (E-20, 23 dic 2026; son locales, no viajan): 45 s sonando; 20 s desde el `accept` hasta
+  tener el stream, **en los dos lados**; 19 s para abrirlo; 10 s para el hello; 30 s para escribir un
+  frame, y si se agota se corta el stream. Leer en una llamada en marcha no tiene plazo. Los streams
+  se cierran con *reset*: el otro extremo no debe esperar un EOF limpio.
 
 ---
 
@@ -637,7 +644,7 @@ este protocolo tiene todavía análisis formal ni revisión externa** (ver
 | Persistencia, cerrojo, deduplicación | `RatchetSessions.kt`, `RoomRatchetStore.kt`, `RatchetDao` | `RatchetSessionsTest`, `RatchetSeenPruneSqlTest` |
 | Relleno | `Padding.kt` | `PaddingTest`, `RatchetPaddingTest` |
 | Capacidades | `ChatService` (`usesRatchet`, `pads`, `seal`, `onHello`, `learnFromRatchet`, `rehook`, `announceCapabilities`), `ContactDao` | `ChatServiceTest`, `ContactUpsertSqlTest` |
-| Llamadas | `CallService.kt`, `ChatService.recordMissedCall` | `CallServiceTest`, `ChatServiceTest`, Go `TestCallStreamEcho`, `TestVideoStreamEcho` |
+| Llamadas | `CallService.kt`, `ChatService.recordMissedCall` | `CallServiceTest`, `ChatServiceTest`, Go `TestCallStreamEcho`, `TestVideoStreamEcho`, `TestMedia*`, `TestOpenMediaCumpleSuPlazo` |
 | Transporte bajo las llamadas (W-8) | go-libp2p: TLS 1.3 o Noise por defecto, también en el circuito del relay | Go `TestTransporteRechazaBytesManipulados`, `TestRelayNoVeLoQueViajaPorElCircuito`, `TestRelayMessagingLocal` |
 | Buzón ciego | `MailboxLabel.kt`, `ChatService` (`outboxLabel`, `inboxLabels`), `infra/node/mailbox.go` | `MailboxLabelTest`, `ChatServiceTest`, Go `TestMailboxV2NoGuardaNiRemitenteNiDestinatario`, `TestMailboxV2LaEtiquetaEsLaLlave` |
 | Entrega y acuse (§3.1) | `bridge.go` (`SendMessage`, `SetMessageHandler`, `ProtocolIDAck`), `ChatService` (`setDirectProcessor`, `openRatchet`, `persistEnvelope`) | Go `TestEntregaDirecta*`, `TestUnEmisorAnteriorSigueEntregando`, `ChatServiceTest` |

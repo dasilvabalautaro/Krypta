@@ -85,11 +85,11 @@ class SignalingService @Inject constructor(
         }
     }
 
-    override suspend fun openCallStream(contact: Contact): chat.neto.krypta.core.CallStream =
-        node.openCallStream(contact.peerId)
+    override suspend fun openCallStream(contact: Contact, timeoutMs: Long): chat.neto.krypta.core.CallStream =
+        node.openCallStream(contact.peerId, timeoutMs)
 
-    override suspend fun openVideoStream(contact: Contact): chat.neto.krypta.core.CallStream =
-        node.openVideoStream(contact.peerId)
+    override suspend fun openVideoStream(contact: Contact, timeoutMs: Long): chat.neto.krypta.core.CallStream =
+        node.openVideoStream(contact.peerId, timeoutMs)
 
     override suspend fun start() {
         node.start()

@@ -15,7 +15,7 @@ func (h *echoVideoHandler) OnVideoStream(s *VideoStream) {
 	h.opened <- s
 	go func() {
 		for {
-			f, err := s.ReadFrame()
+			f, err := s.ReadFrame(0)
 			if err != nil {
 				return
 			}
@@ -47,7 +47,7 @@ func TestVideoStreamEcho(t *testing.T) {
 	if err := a.StartDHT(loopbackBootstrap(t, b), false, 0); err != nil {
 		t.Fatalf("connect A→B: %v", err)
 	}
-	s, err := a.OpenVideoStream(b.PeerID())
+	s, err := a.OpenVideoStream(b.PeerID(), 0)
 	if err != nil {
 		t.Fatalf("OpenVideoStream: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestVideoStreamEcho(t *testing.T) {
 		if err := s.WriteFrame(f); err != nil {
 			t.Fatalf("WriteFrame %d: %v", i, err)
 		}
-		got, err := s.ReadFrame()
+		got, err := s.ReadFrame(0)
 		if err != nil {
 			t.Fatalf("ReadFrame %d: %v", i, err)
 		}
@@ -95,7 +95,7 @@ func TestVideoReadFrameCabeceraHostil(t *testing.T) {
 	read := func(n uint32, payload []byte) ([]byte, error) {
 		raw := append(binary.BigEndian.AppendUint32(nil, n), payload...)
 		v := &VideoStream{r: bufio.NewReader(bytes.NewReader(raw))}
-		return v.ReadFrame()
+		return v.ReadFrame(0)
 	}
 	for _, n := range []uint32{videoMaxFrame + 1, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF} {
 		func() {

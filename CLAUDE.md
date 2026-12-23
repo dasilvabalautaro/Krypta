@@ -73,11 +73,12 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   severities and a numbered plan (§6). Agreed order: task 2 (node, E-16/E-17; **done and deployed to
   both VPS 23 Dec**) and task 1 (E-1, **done 23 Dec**; ships with versionCode 11, so Play's 1.8 still
   has the bug), then back to D-1/D-2 and §13 (**(a) measured 23 Dec, fails**), then the rest: task 3
-  (client, E-15/E-16) **done 23 Dec**, also for versionCode 11; next, task 4 (calls, E-19/E-20). Never call it independent or external.
+  (client, E-15/E-16) and task 4 (calls, E-19/E-20) **done 23 Dec**, also for versionCode 11; next,
+  wave 2, task 5 (E-12). Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
-  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20.
+  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20, §23.
 
 ## Rules learned the hard way
 
@@ -123,6 +124,16 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   deadline and a timeout is logged as a network error. It rethrows only when the coroutine is
   really cancelled; a stray `CancellationException` stays a failure (rethrowing it could kill the
   WAN loop). Note `withTimeoutOrNull` returns null even if the block catches the cancellation.
+
+**Calls (`CallService`)**
+- **A coroutine must not cancel the job it runs in**: everything after it dies at the first
+  suspension, silently. The call timer did, so an unanswered call sent no `hangup` and saved no missed
+  call (23 Dec 2026). No test let the timer run out, and only a fake that suspends shows it: fakes for
+  the network or the database must `yield()`.
+- Whatever ends a call because of something that took time (a timeout, a stream, a signal) says
+  **which** call, checked under the mutex (`endCall(…) { it.callId == … }`); by then there may be another.
+- The signal collector is the only one: nothing in `onSignal` waits for the network.
+- Media streams close with `Reset`: on QUIC, `Close` does not release a blocked write.
 
 **Ratchet and protocol**
 - The ratchet state is **saved before the bytes leave**, and `RatchetSessions` serializes each

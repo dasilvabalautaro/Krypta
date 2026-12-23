@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -112,7 +111,8 @@ class CallService @Inject constructor(
     // Vídeo (7c): streams independientes del audio (uno por sentido, cada lado abre el suyo).
     private var videoOut: CallStream? = null
     private var videoIn: CallStream? = null
-    private var videoTx: Channel<ByteArray>? = null
+    @Volatile
+    private var videoTx: VideoTx? = null
     private var videoJobs: List<Job> = emptyList()
 
     // Frames de vídeo remotos ya descifrados (H.264 tal como salió del encoder del otro
@@ -147,43 +147,45 @@ class CallService @Inject constructor(
     /** Inicia una llamada saliente a [contact]. No-op si ya hay una en curso. */
     override suspend fun startCall(contact: Contact) {
         val secret = contact.sharedSecret ?: return
-        val started = mutex.withLock {
-            if (!idle()) return@withLock false
-            val callId = UUID.randomUUID().toString()
+        val callId = UUID.randomUUID().toString()
+        val half = mutex.withLock {
+            if (!idle()) return
             // Clave de respaldo por si el otro extremo no negocia (contacto antiguo). Si
             // negocia, el accept la sustituye antes de que se abra el stream.
             callKey = deriveCallKey(secret, callId)
-            localHalf = ByteArray(HALF_BYTES).also(random::nextBytes)
+            val mine = ByteArray(HALF_BYTES).also(random::nextBytes)
+            localHalf = mine
             remoteHalf = null
             // La misma condición con la que `ChatService.sendCallSignal` decide si la mitad viaja.
             sentHalf = negotiates(contact)
             _state.value = CallState(CallPhase.CALLING, contact, callId, outgoing = true)
-            armTimeout(RING_TIMEOUT_MS) { onOutgoingTimeout() }
-            true
+            armTimeout(RING_TIMEOUT_MS) {
+                endCall("sin respuesta", sendHangup = true) { it.callId == callId && it.phase == CallPhase.CALLING }
+            }
+            mine
         }
-        if (!started) return
         chat.diagnose("📞 llamando a ${contact.displayName}…")
-        runCatching { chat.sendCallSignal(contact, KIND_INVITE, _state.value.callId, localHalf) }
-            .onFailure { endCall("sin conexión", sendHangup = false) }
+        runCatching { chat.sendCallSignal(contact, KIND_INVITE, callId, half) }
+            .onFailure { endCall("sin conexión", sendHangup = false) { it.callId == callId } }
     }
 
     /** Acepta la llamada entrante (fase RINGING). El que llama abrirá el stream. */
     override suspend fun accept() {
-        val st = mutex.withLock {
+        val (st, half, negocia) = mutex.withLock {
             val s = _state.value
             if (s.phase != CallPhase.RINGING) return
             _state.value = s.copy(phase = CallPhase.CONNECTING)
-            armTimeout(CONNECT_TIMEOUT_MS) { endCall("no se pudo conectar", sendHangup = true) }
-            s
+            armConnectTimeout(s.callId)
+            Triple(s, localHalf, remoteHalf != null)
         }
         // Nuestra mitad va si el invite traía la suya, tenga apuntado lo que tenga de él: que la
         // mandara demuestra que negocia. Antes se decidía por la versión apuntada, y si este lado
         // aún lo tenía como antiguo calculaba la clave negociada pero no mandaba su mitad, y el
         // llamante se quedaba con la estática (11 oct 2026).
         runCatching {
-            chat.sendCallSignal(st.contact!!, KIND_ACCEPT, st.callId, localHalf, peerNegotiates = remoteHalf != null)
+            chat.sendCallSignal(st.contact!!, KIND_ACCEPT, st.callId, half, peerNegotiates = negocia)
         }
-            .onFailure { endCall("sin conexión", sendHangup = false) }
+            .onFailure { endCall("sin conexión", sendHangup = false) { it.callId == st.callId } }
     }
 
     /** Rechaza la llamada entrante (RINGING). Vuelve directo a IDLE (fue decisión propia). */
@@ -216,14 +218,19 @@ class CallService @Inject constructor(
 
     // --- Señalización entrante -----------------------------------------------------------
 
+    /**
+     * Atiende una señal. Corre dentro del **único colector** de señales, así que aquí no se espera
+     * a la red: abrir el stream o mandar otra señal va lanzado. Si no, mientras tanto no se atiende
+     * ni un `hangup` (E-20).
+     */
     private suspend fun onSignal(contact: Contact, sig: MessageEnvelope.Decoded.Call) {
         when (sig.kind) {
             KIND_INVITE -> onInvite(contact, sig)
             KIND_ACCEPT -> {
                 var sinMitad = false
-                val proceed = mutex.withLock {
+                val clave = mutex.withLock {
                     val s = _state.value
-                    (s.phase == CallPhase.CALLING && s.callId == sig.callId && s.contact?.id == contact.id)
+                    (s.phase == CallPhase.CALLING && s.isCall(contact, sig.callId))
                         .also {
                             if (it && sentHalf) {
                                 // La otra mitad llega aquí, **antes** de abrir el stream: el
@@ -239,33 +246,41 @@ class CallService @Inject constructor(
                                 if (negociada == null) sinMitad = true else callKey = negociada
                             }
                             // Si no mandamos mitad, la clave es la estática aunque llegue una.
-                            if (it && !sinMitad) _state.value = s.copy(phase = CallPhase.CONNECTING)
+                            if (it && !sinMitad) {
+                                _state.value = s.copy(phase = CallPhase.CONNECTING)
+                                // El contestador ya tenía este plazo; quien llama, no.
+                                armConnectTimeout(s.callId)
+                            }
                         }
+                        .let { if (it) callKey else null }
                 }
                 if (sinMitad) {
                     chat.diagnose("📞 ${contact.displayName} aceptó sin mitad de clave: llamada cortada")
-                    endCall("no se pudo negociar la clave", sendHangup = true)
+                    endCall("no se pudo negociar la clave", sendHangup = true) { it.isCall(contact, sig.callId) }
                     return
                 }
-                if (proceed) connectAsCaller()
+                if (clave != null) scope.launch { connectAsCaller(contact, sig.callId, clave) }
             }
-            KIND_REJECT -> if (currentCall(sig.callId)) endCall("rechazada", sendHangup = false)
-            KIND_BUSY -> if (currentCall(sig.callId)) endCall("ocupado", sendHangup = false)
+            // Contestan a quien llama: del llamante hacia aquí no significan nada, y aceptarlos le
+            // dejaría hacer sonar el teléfono sin que quedase la perdida.
+            KIND_REJECT -> endCall("rechazada", sendHangup = false) { it.outgoing && it.isCall(contact, sig.callId) }
+            KIND_BUSY -> endCall("ocupado", sendHangup = false) { it.outgoing && it.isCall(contact, sig.callId) }
             KIND_HANGUP -> {
-                val s = _state.value
-                if (s.callId != sig.callId) return
-                when (s.phase) {
+                val perdida = mutex.withLock {
+                    val s = _state.value
+                    if (!s.isCall(contact, sig.callId)) return
                     // Colgó antes de que contestáramos → para nosotros es una perdida.
-                    CallPhase.RINGING -> {
-                        mutex.withLock {
+                    (s.phase == CallPhase.RINGING).also {
+                        if (it) {
                             teardownLocked()
                             _state.value = CallState()
                         }
-                        runCatching { chat.recordMissedCall(contact, sig.callId) }
                     }
-                    CallPhase.CALLING, CallPhase.CONNECTING, CallPhase.ACTIVE ->
-                        endCall("finalizada", sendHangup = false)
-                    else -> Unit
+                }
+                if (perdida) {
+                    runCatching { chat.recordMissedCall(contact, sig.callId) }
+                } else {
+                    endCall("finalizada", sendHangup = false) { it.isCall(contact, sig.callId) }
                 }
             }
         }
@@ -278,10 +293,19 @@ class CallService @Inject constructor(
         // deduplicación de sobres, así que un nodo que guarde un invite del buzón podía
         // devolverlo y hacer sonar otra vez una llamada ya rechazada, mandar otro "busy", o
         // sumar una fila de "llamada perdida" por cada entrega.
-        if (!firstSighting(contact.id, sig.callId, now)) {
+        if (alreadySeen(contact.id, sig.callId, now)) {
             chat.diagnose("📞 invite repetido de ${contact.displayName}: ignorado")
             return
         }
+        // Un invite rancio (llegó por buzón mucho después) ya no debe timbrar: fila de
+        // "llamada perdida" y listo. **No se apunta** en la memoria: no puede timbrar ni ahora ni
+        // más tarde, y ocupando sitio echaría a uno reciente que sí puede (E-19). Pero la memoria se
+        // mira antes: si no, uno que se rechazó y vuelve ya rancio dejaría una perdida falsa.
+        if (now - sig.ts > INVITE_FRESH_MS) {
+            runCatching { chat.recordMissedCall(contact, sig.callId, at = sig.ts) }
+            return
+        }
+        remember(contact.id, sig.callId, now)
         // Límite hacia el futuro. Antes no había ninguno, y un invite con la fecha adelantada
         // seguía «fresco» tanto tiempo como el adelanto: es lo que acota cuánto tiene que durar
         // la memoria de arriba. Es holgado a propósito, porque un reloj algo desajustado no puede
@@ -292,12 +316,6 @@ class CallService @Inject constructor(
                     "adelantado: no timbra",
             )
             runCatching { chat.recordMissedCall(contact, sig.callId) }
-            return
-        }
-        // Un invite rancio (llegó por buzón mucho después) ya no debe timbrar: fila de
-        // "llamada perdida" y listo.
-        if (now - sig.ts > INVITE_FRESH_MS) {
-            runCatching { chat.recordMissedCall(contact, sig.callId, at = sig.ts) }
             return
         }
         // Consta que negocia y el invite no trae su mitad. Antes caía a la clave estática en
@@ -324,53 +342,65 @@ class CallService @Inject constructor(
                     deriveCallKey(secret, sig.callId)
                 }
                 _state.value = CallState(CallPhase.RINGING, contact, sig.callId, outgoing = false)
-                armTimeout(RING_TIMEOUT_MS) { onRingingTimeout() }
+                armTimeout(RING_TIMEOUT_MS) { onRingingTimeout(sig.callId) }
                 chat.diagnose("📞 llamada entrante de ${contact.displayName}")
                 false
             }
         }
-        if (busy) runCatching { chat.sendCallSignal(contact, KIND_BUSY, sig.callId) }
+        if (busy) launchSignal(contact, KIND_BUSY, sig.callId)
     }
 
     // --- Medios ---------------------------------------------------------------------------
 
     /** Lado que llama: tras el accept, abre el stream y manda el hello cifrado. */
-    private suspend fun connectAsCaller() {
-        val st = _state.value
-        val key = callKey ?: return
+    private suspend fun connectAsCaller(contact: Contact, callId: String, key: ByteArray) {
         runCatching {
-            val s = signaling.openCallStream(st.contact!!)
-            s.sendFrame(cipher.encrypt(key, helloPayload(st.callId)))
-            s
-        }.onSuccess { startMedia(it) }
-            .onFailure { endCall("no se pudo conectar", sendHangup = true) }
+            openWithHello(key, helloPayload(callId)) { signaling.openCallStream(contact, OPEN_STREAM_MS) }
+        }.onSuccess { startMedia(it, callId) }
+            .onFailure { endCall("no se pudo conectar", sendHangup = true) { it.callId == callId } }
+    }
+
+    /** Abre un stream de medios y manda el hello; si el hello no sale, no deja el stream abierto. */
+    private suspend fun openWithHello(key: ByteArray, hello: ByteArray, open: suspend () -> CallStream): CallStream {
+        val s = open()
+        try {
+            s.sendFrame(cipher.encrypt(key, hello))
+        } catch (e: Throwable) {
+            runCatching { s.close() }
+            throw e
+        }
+        return s
+    }
+
+    /** Espera el hello con plazo (lo cumple el puente) y dice si es el de esta llamada. */
+    private suspend fun helloIsValid(s: CallStream, key: ByteArray, expected: ByteArray): Boolean {
+        val hello = s.receiveFrame(HELLO_TIMEOUT_MS) ?: return false
+        return runCatching { cipher.decrypt(key, hello).contentEquals(expected) }.getOrDefault(false)
     }
 
     /** Lado que recibe: valida que el stream entrante trae el hello de la llamada aceptada. */
     private suspend fun onIncomingStream(peerId: String, s: CallStream) {
-        val st = _state.value
-        val key = callKey
+        val (st, key) = mutex.withLock { _state.value to callKey }
         if (st.phase != CallPhase.CONNECTING || st.outgoing || st.contact?.peerId != peerId || key == null) {
             s.close()
             return
         }
-        val hello = withTimeoutOrNull(HELLO_TIMEOUT_MS) { s.receiveFrame() }
-        val valid = hello != null && runCatching {
-            cipher.decrypt(key, hello).contentEquals(helloPayload(st.callId))
-        }.getOrDefault(false)
-        if (!valid) {
+        if (!helloIsValid(s, key, helloPayload(st.callId))) {
             s.close()
             return
         }
-        startMedia(s)
+        startMedia(s, st.callId)
     }
 
-    /** Arranca los bombeos TX/RX y el motor de audio; pasa a ACTIVE. */
-    private suspend fun startMedia(s: CallStream) {
-        val ok = mutex.withLock {
+    /**
+     * Arranca los bombeos TX/RX y el motor de audio; pasa a ACTIVE. [callId] es la llamada para la
+     * que se abrió [s]: abrir tarda, y mientras tanto puede haber acabado esa y empezado otra.
+     */
+    private suspend fun startMedia(s: CallStream, callId: String) {
+        val audioOn = mutex.withLock {
             val st = _state.value
             val key = callKey
-            if (st.phase != CallPhase.CONNECTING || key == null) return@withLock false
+            if (st.phase != CallPhase.CONNECTING || st.callId != callId || key == null) return@withLock null
             stream = s
             timeoutJob?.cancel()
             // El hilo de captura encola sin bloquear (DROP_OLDEST bajo congestión: mejor
@@ -389,19 +419,22 @@ class CallService @Inject constructor(
                         val frame = s.receiveFrame() ?: break
                         runCatching { audio.onRemoteFrame(cipher.decrypt(key, frame)) }
                     }
-                    endCall("finalizada", sendHangup = false) // el otro lado cerró
+                    // El otro lado cerró, o se cortó el nuestro al no poder escribir.
+                    endCall("finalizada", sendHangup = false) { it.callId == callId }
                 },
             )
             _state.value = st.copy(phase = CallPhase.ACTIVE, startedAt = System.currentTimeMillis())
-            true
+            // Con el mutex tomado, como `audio.stop()` en [teardownLocked]: arrancándolo después,
+            // un colgar en ese hueco paraba el motor antes de arrancarlo y el micro se quedaba
+            // encendido sin llamada (E-20).
+            runCatching { audio.start { frame -> tx.trySend(frame) } }
         }
-        if (!ok) {
+        if (audioOn == null) {
             s.close()
             return
         }
         chat.diagnose("📞 en llamada")
-        runCatching { audio.start { frame -> txFrames?.trySend(frame) } }
-            .onFailure { endCall("error de audio", sendHangup = true) }
+        audioOn.onFailure { endCall("error de audio", sendHangup = true) { it.callId == callId } }
     }
 
     // --- Vídeo (Fase 7c) --------------------------------------------------------------------
@@ -420,28 +453,25 @@ class CallService @Inject constructor(
             Triple(s.contact, k, s.callId)
         }
         val opened = runCatching {
-            val s = signaling.openVideoStream(contact)
-            s.sendFrame(cipher.encrypt(key, videoHelloPayload(callId)))
-            s
+            openWithHello(key, videoHelloPayload(callId)) { signaling.openVideoStream(contact, OPEN_STREAM_MS) }
         }.getOrElse {
             chat.diagnose("🎥 no se pudo abrir el vídeo: ${(it.message ?: "$it").take(60)}")
             return false
         }
         mutex.withLock {
             val s = _state.value
-            if (s.phase != CallPhase.ACTIVE) { // la llamada murió mientras abríamos
+            // La llamada murió mientras abríamos (y puede haber ya otra), o el vídeo ya se encendió.
+            if (s.phase != CallPhase.ACTIVE || s.callId != callId || videoOut != null) {
                 scope.launch { runCatching { opened.close() } }
-                return false
+                return s.callId == callId && s.videoSending
             }
             videoOut = opened
-            val tx = Channel<ByteArray>(60, BufferOverflow.DROP_OLDEST)
+            val tx = VideoTx()
             videoTx = tx
-            videoInFlight.set(0)
-            videoAwaitKey = false
             videoJobs = videoJobs + scope.launch {
-                for (frame in tx) {
+                for (frame in tx.frames) {
                     val sent = runCatching { opened.sendFrame(cipher.encrypt(key, frame)) }
-                    videoInFlight.decrementAndGet()
+                    tx.inFlight.decrementAndGet()
                     if (sent.isFailure) break
                 }
                 // El stream murió (o se cerró en stopVideo): reflejarlo en el estado.
@@ -464,7 +494,7 @@ class CallService @Inject constructor(
         val out = mutex.withLock {
             val o = videoOut
             videoOut = null
-            videoTx?.close(); videoTx = null
+            videoTx?.frames?.close(); videoTx = null
             _state.update { st -> st.copy(videoSending = false) }
             o
         }
@@ -472,13 +502,21 @@ class CallService @Inject constructor(
         if (out != null) chat.diagnose("🎥 vídeo apagado")
     }
 
-    // Frames de vídeo en vuelo (encolados y aún no escritos al stream). Si crece, la red
-    // no da abasto: el vídeo debe ceder ANTES de ahogar el túnel — visto en vivo (6 jul):
-    // con la cola larga, la voz (que comparte la conexión relayed) se congelaba también.
-    private val videoInFlight = java.util.concurrent.atomic.AtomicInteger(0)
+    /** Cola de salida de **un** encendido de cámara, con su propia cuenta. */
+    private class VideoTx {
+        // Frames en vuelo (encolados y aún no escritos al stream). Si crece, la red no da
+        // abasto: el vídeo debe ceder ANTES de ahogar el túnel — visto en vivo (6 jul): con la
+        // cola larga, la voz (que comparte la conexión relayed) se congelaba también.
+        val inFlight = java.util.concurrent.atomic.AtomicInteger(0)
 
-    @Volatile
-    private var videoAwaitKey = false
+        /** Descartando el resto de un grupo roto, hasta el próximo keyframe. */
+        @Volatile
+        var awaitKey = false
+
+        // Lo que `DROP_OLDEST` tira también deja de estar en vuelo. Sin descontarlo, un atasco
+        // dejaba la cuenta alta para siempre y ya no volvía a salir ningún delta (E-20).
+        val frames = Channel<ByteArray>(60, BufferOverflow.DROP_OLDEST) { inFlight.decrementAndGet() }
+    }
 
     /**
      * Encola un frame de vídeo del encoder local (lo cifra y envía el bombeo TX), con
@@ -493,62 +531,69 @@ class CallService @Inject constructor(
         val isData = type == VideoFrame.KEY || type == VideoFrame.DELTA
         if (isData) {
             val isKey = type == VideoFrame.KEY
-            if (!isKey && videoAwaitKey) return // descartando el resto del grupo roto
-            if (!isKey && videoInFlight.get() >= VIDEO_CONGESTION_FRAMES) {
-                videoAwaitKey = true // congestión: corta aquí, retoma en el próximo keyframe
+            if (!isKey && tx.awaitKey) return // descartando el resto del grupo roto
+            if (!isKey && tx.inFlight.get() >= VIDEO_CONGESTION_FRAMES) {
+                tx.awaitKey = true // congestión: corta aquí, retoma en el próximo keyframe
                 return
             }
-            if (isKey) videoAwaitKey = false
+            if (isKey) tx.awaitKey = false
         }
-        if (tx.trySend(frame).isSuccess) videoInFlight.incrementAndGet()
+        tx.inFlight.incrementAndGet()
+        if (!tx.frames.trySend(frame).isSuccess) tx.inFlight.decrementAndGet()
     }
 
     /** Stream de vídeo entrante: solo se acepta el de la llamada activa, con hello válido. */
     private suspend fun onIncomingVideo(peerId: String, s: CallStream) {
-        val st = _state.value
-        val key = callKey
-        val inCall = st.phase == CallPhase.ACTIVE || st.phase == CallPhase.CONNECTING
-        if (!inCall || st.contact?.peerId != peerId || key == null) {
+        val (st, key) = mutex.withLock { _state.value to callKey }
+        if (!st.connected() || st.contact?.peerId != peerId || key == null) {
             s.close()
             return
         }
-        val hello = withTimeoutOrNull(HELLO_TIMEOUT_MS) { s.receiveFrame() }
-        val valid = hello != null && runCatching {
-            cipher.decrypt(key, hello).contentEquals(videoHelloPayload(st.callId))
-        }.getOrDefault(false)
-        if (!valid) {
+        if (!helloIsValid(s, key, videoHelloPayload(st.callId))) {
             s.close()
             return
         }
-        val previous = mutex.withLock {
-            val p = videoIn
+        var previous: CallStream? = null
+        val adopted = mutex.withLock {
+            // Esperar el hello lleva su tiempo: la llamada puede haber acabado entre medias.
+            val cur = _state.value
+            if (!cur.connected() || cur.callId != st.callId) return@withLock false
+            previous = videoIn
             videoIn = s
-            _state.update { cur -> cur.copy(videoReceiving = true) }
-            p
+            _state.value = cur.copy(videoReceiving = true)
+            videoJobs = videoJobs + scope.launch {
+                while (true) {
+                    val frame = s.receiveFrame() ?: break
+                    runCatching { _remoteVideo.tryEmit(cipher.decrypt(key, frame)) }
+                }
+                mutex.withLock {
+                    if (videoIn === s) {
+                        videoIn = null
+                        _state.update { now -> now.copy(videoReceiving = false) }
+                    }
+                }
+            }
+            true
+        }
+        if (!adopted) {
+            s.close()
+            return
         }
         previous?.let { runCatching { it.close() } } // reemplazo (p. ej. re-encendido)
         chat.diagnose("🎥 vídeo entrante de ${st.contact.displayName}")
-        val job = scope.launch {
-            while (true) {
-                val frame = s.receiveFrame() ?: break
-                runCatching { _remoteVideo.tryEmit(cipher.decrypt(key, frame)) }
-            }
-            mutex.withLock {
-                if (videoIn === s) {
-                    videoIn = null
-                    _state.update { cur -> cur.copy(videoReceiving = false) }
-                }
-            }
-        }
-        mutex.withLock { videoJobs = videoJobs + job }
     }
 
     // --- Fin de llamada --------------------------------------------------------------------
 
-    private suspend fun endCall(reason: String, sendHangup: Boolean) {
+    /**
+     * Termina la llamada en curso si cumple [only], que se mira con el mutex tomado: quien cuelga
+     * por algo que pasó en **una** llamada (un plazo, un stream, una señal) no puede acabar con la
+     * siguiente.
+     */
+    private suspend fun endCall(reason: String, sendHangup: Boolean, only: (CallState) -> Boolean = { true }) {
         val st = mutex.withLock {
             val s = _state.value
-            if (s.phase == CallPhase.IDLE || s.phase == CallPhase.ENDED) return
+            if (idle() || !only(s)) return
             teardownLocked()
             _state.value = s.copy(
                 phase = CallPhase.ENDED, endReason = reason,
@@ -557,7 +602,7 @@ class CallService @Inject constructor(
             s
         }
         chat.diagnose("📞 llamada terminada: $reason")
-        if (sendHangup) st.contact?.let { runCatching { chat.sendCallSignal(it, KIND_HANGUP, st.callId) } }
+        if (sendHangup) st.contact?.let { launchSignal(it, KIND_HANGUP, st.callId) }
         scheduleReset()
     }
 
@@ -569,7 +614,7 @@ class CallService @Inject constructor(
         stream?.let { s -> scope.launch { runCatching { s.close() } } }
         stream = null
         videoJobs.forEach { it.cancel() }; videoJobs = emptyList()
-        videoTx?.close(); videoTx = null
+        videoTx?.frames?.close(); videoTx = null
         videoOut?.let { s -> scope.launch { runCatching { s.close() } } }
         videoOut = null
         videoIn?.let { s -> scope.launch { runCatching { s.close() } } }
@@ -585,15 +630,16 @@ class CallService @Inject constructor(
     private fun negotiates(contact: Contact): Boolean =
         contact.peerProtocol >= Protocol.RATCHET_MIN_PROTOCOL
 
-    private suspend fun onOutgoingTimeout() {
-        if (_state.value.phase == CallPhase.CALLING) endCall("sin respuesta", sendHangup = true)
+    /** Manda una señal sin esperarla: enviar puede tardar decenas de segundos sin red. */
+    private fun launchSignal(contact: Contact, kind: String, callId: String) {
+        scope.launch { runCatching { chat.sendCallSignal(contact, kind, callId) } }
     }
 
     /** Nadie contestó aquí: registrar perdida y volver a IDLE sin pantalla de "finalizada". */
-    private suspend fun onRingingTimeout() {
+    private suspend fun onRingingTimeout(callId: String) {
         val st = mutex.withLock {
             val s = _state.value
-            if (s.phase != CallPhase.RINGING) return
+            if (s.phase != CallPhase.RINGING || s.callId != callId) return
             teardownLocked()
             _state.value = CallState()
             s
@@ -614,12 +660,17 @@ class CallService @Inject constructor(
     private fun idle(): Boolean =
         _state.value.phase == CallPhase.IDLE || _state.value.phase == CallPhase.ENDED
 
-    private fun currentCall(callId: String): Boolean = _state.value.callId == callId
+    /** ¿Es la llamada [callId] con [contact]? El `callId` solo no basta: la señal es de alguien. */
+    private fun CallState.isCall(contact: Contact, callId: String): Boolean =
+        this.callId == callId && this.contact?.id == contact.id
+
+    private fun CallState.connected(): Boolean = phase == CallPhase.ACTIVE || phase == CallPhase.CONNECTING
 
     /**
      * `(contacto, callId)` de los invites ya atendidos, con la hora a la que llegaron (H-7).
      * Solo hace falta para `invite`: `accept`, `reject`, `busy` y `hangup` ya se ignoran fuera
-     * de la llamada en curso, cuyo `callId` es aleatorio.
+     * de la llamada en curso con ese contacto, cuyo `callId` es aleatorio. Y solo se apuntan los
+     * que aún pueden timbrar: los rancios no entran (E-19).
      *
      * Vive en memoria y no sobrevive a un reinicio, y basta: un invite con fecha `ts` solo puede
      * timbrar mientras `now ∈ [ts − INVITE_FUTURE_MS, ts + INVITE_FRESH_MS]`, un intervalo de
@@ -629,24 +680,36 @@ class CallService @Inject constructor(
      */
     private val seenInvites = LinkedHashMap<String, Long>()
 
-    /** True la primera vez que se ve este invite; false si ya se atendió. */
-    private fun firstSighting(contactId: String, callId: String, now: Long): Boolean =
-        synchronized(seenInvites) {
-            val horizon = now - INVITE_MEMORY_MS
-            seenInvites.entries.removeIf { it.value < horizon }
-            val key = "$contactId\u0000$callId"
-            if (key in seenInvites) return false
-            seenInvites[key] = now
-            while (seenInvites.size > SEEN_INVITES_MAX) seenInvites.remove(seenInvites.keys.first())
-            true
-        }
+    // Sin cerrojo: las dos solo se llaman desde `onInvite`, que corre en el único colector.
+    private fun alreadySeen(contactId: String, callId: String, now: Long): Boolean {
+        val horizon = now - INVITE_MEMORY_MS
+        seenInvites.entries.removeIf { it.value < horizon }
+        return inviteKey(contactId, callId) in seenInvites
+    }
 
+    private fun remember(contactId: String, callId: String, now: Long) {
+        seenInvites[inviteKey(contactId, callId)] = now
+        while (seenInvites.size > SEEN_INVITES_MAX) seenInvites.remove(seenInvites.keys.first())
+    }
+
+    private fun inviteKey(contactId: String, callId: String): String = contactId + Char(0) + callId
+
+    /**
+     * La acción va en **otra** corrutina: desmontar la llamada cancela [timeoutJob], y si la acción
+     * corriera en ella se cancelaría a sí misma. Era así hasta el 23 dic 2026, y al agotarse el
+     * timbre ni salía el `hangup` ni se guardaba la llamada perdida. Como ya no se cancela con el
+     * temporizador, la acción tiene que comprobar que sigue siendo su llamada.
+     */
     private fun armTimeout(ms: Long, action: suspend () -> Unit) {
         timeoutJob?.cancel()
         timeoutJob = scope.launch {
             delay(ms)
-            runCatching { action() }
+            scope.launch { runCatching { action() } }
         }
+    }
+
+    private fun armConnectTimeout(callId: String) = armTimeout(CONNECT_TIMEOUT_MS) {
+        endCall("no se pudo conectar", sendHangup = true) { it.callId == callId && it.phase == CallPhase.CONNECTING }
     }
 
     /** Camino antiguo: la clave es función del secreto estático, así que no tiene PFS. */
@@ -715,7 +778,9 @@ class CallService @Inject constructor(
         const val SEEN_INVITES_MAX = 256
         /** Tras aceptar, cuánto esperar el stream de medios. */
         const val CONNECT_TIMEOUT_MS = 20_000L
-        /** Espera del hello en un stream entrante. */
+        /** Lo que recibe el puente para abrir un stream: vence antes que [CONNECT_TIMEOUT_MS]. */
+        val OPEN_STREAM_MS = Budgets.bridgeTimeout(CONNECT_TIMEOUT_MS)
+        /** Espera del hello en un stream entrante. La cumple el puente, no Kotlin. */
         const val HELLO_TIMEOUT_MS = 10_000L
         /** Cuánto se muestra la pantalla "terminada" antes de volver a IDLE. */
         const val ENDED_LINGER_MS = 3_000L

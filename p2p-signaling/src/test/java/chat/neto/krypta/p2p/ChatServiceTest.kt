@@ -86,11 +86,11 @@ class ChatServiceTest {
             "n=$count/$count min=1ms p50=1ms p95=2ms max=3ms"
         override val incomingCallStreams =
             MutableSharedFlow<Pair<String, chat.neto.krypta.core.CallStream>>()
-        override suspend fun openCallStream(contact: Contact): chat.neto.krypta.core.CallStream =
+        override suspend fun openCallStream(contact: Contact, timeoutMs: Long): chat.neto.krypta.core.CallStream =
             error("sin streams de llamada en este fake")
         override val incomingVideoStreams =
             MutableSharedFlow<Pair<String, chat.neto.krypta.core.CallStream>>()
-        override suspend fun openVideoStream(contact: Contact): chat.neto.krypta.core.CallStream =
+        override suspend fun openVideoStream(contact: Contact, timeoutMs: Long): chat.neto.krypta.core.CallStream =
             error("sin streams de vídeo en este fake")
         var failOnSend = false
         /** Intentos de entrega que fallan por las dos vías (directo y buzón) antes de ir bien. */
@@ -3336,7 +3336,7 @@ class ChatServiceTest {
  * eso no es `Thread.sleep`), y así se mide cuánto dura de verdad la llamada. Con plazo 0 (quien
  * llama no pasó ninguno) se cuelga 10 min: el test falla por tiempo en vez de no acabar nunca.
  */
-private suspend fun blockLikeTheBridge(timeoutMs: Long): Nothing {
+internal suspend fun blockLikeTheBridge(timeoutMs: Long): Nothing {
     kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
         kotlinx.coroutines.delay(if (timeoutMs > 0) timeoutMs else 600_000L)
     }

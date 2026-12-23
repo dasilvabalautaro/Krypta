@@ -1995,3 +1995,16 @@ block, and a failed database read counted as "no contacts", which would now have
 For blocked contacts the mailbox rule was reversed. Fetching their mail to delete it was tidy, but they
 know the label too and could watch it vanish. Leaving it there has a visible effect: unblock someone
 within 7 days and what they wrote meanwhile arrives.
+
+**23 Dec 2026 — the missed call that was never recorded (E-19, E-20).** The review asked for two cheap
+fixes and listed several suspicions about the call plane. Reproducing them first changed most of them.
+Checking the invite's age before the memory, as the plan said, would have turned a rejected call into a
+false missed call when the node replayed it a minute later; the memory still goes first, and stale
+invites just don't enter it. The signal collector was blocked for 10 s at most, because libp2p has a
+default we didn't know about. But `Close()` on a QUIC stream does not release a blocked write, which it
+does over TCP, so hanging up on a stalled network lost a thread. The worst one was in nobody's list: the
+call's timer runs `endCall`, `endCall` tears the call down, and tearing down cancels the timer, that is,
+the coroutine it is running in. Everything after that line died at its first suspension. When nobody
+answered, the hangup was never sent and the missed call was never saved. No test had ever let the timer
+run out, and the fakes never suspended, so cancellation had nowhere to show; the new tests `yield()` in
+the fakes, as the network and the database do.

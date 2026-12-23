@@ -12,7 +12,7 @@ func (h *echoCallHandler) OnCallStream(s *CallStream) {
 	h.opened <- s
 	go func() {
 		for {
-			f, err := s.ReadFrame()
+			f, err := s.ReadFrame(0)
 			if err != nil {
 				return
 			}
@@ -44,7 +44,7 @@ func TestCallStreamEcho(t *testing.T) {
 	if err := a.StartDHT(loopbackBootstrap(t, b), false, 0); err != nil {
 		t.Fatalf("connect A→B: %v", err)
 	}
-	s, err := a.OpenCallStream(b.PeerID())
+	s, err := a.OpenCallStream(b.PeerID(), 0)
 	if err != nil {
 		t.Fatalf("OpenCallStream: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestCallStreamEcho(t *testing.T) {
 		if err := s.WriteFrame(f); err != nil {
 			t.Fatalf("WriteFrame %d: %v", i, err)
 		}
-		got, err := s.ReadFrame()
+		got, err := s.ReadFrame(0)
 		if err != nil {
 			t.Fatalf("ReadFrame %d: %v", i, err)
 		}

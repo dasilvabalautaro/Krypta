@@ -494,8 +494,10 @@ content, but its size does reveal that it is an announcement.
   1. **Once per call.** If that `(contact, callId)` was already handled, it is ignored. The memory is
      local and in RAM, lasts `45 s + 10 min` from first sight and holds at most 256 entries: that is
      the whole interval in which one invite could ring.
-  2. **Future date.** If `ts − now > 10 min`, it does not ring: it is recorded as a missed call.
-  3. **Stale.** If `now − ts > 45 s`, it does not ring: it is recorded as a missed call.
+  2. **Stale.** If `now − ts > 45 s`, it does not ring: it is recorded as a missed call. It is not
+     added to the memory, because it can no longer ring and would take the place of one that can
+     (E-19, 23 Dec 2026). All others are added here.
+  3. **Future date.** If `ts − now > 10 min`, it does not ring: it is recorded as a missed call.
   4. If there is no other call, it rings; if there is, `busy` is answered.
 
   `now` is the **receiver's** clock and `ts` the **sender's**, so both windows absorb the skew
@@ -504,7 +506,8 @@ content, but its size does reveal that it is an announcement.
   exists, it is neither saved nor notified again. The row for a stale invite is dated at its `ts`,
   clamped to `[now − 7 days, now]` (what the mailbox keeps), not at arrival time, so it sits in its
   place in the chat. `accept`, `reject`, `busy` and `hangup` only act on
-  the current call (same `callId`, which is random), so they need no memory.
+  the current call (same `callId`, which is random, **and same contact**), so they need no memory;
+  `accept`, `reject` and `busy`, moreover, only on the caller's side.
 - **Key** (`CallService`):
 
   ```
@@ -536,6 +539,10 @@ content, but its size does reveal that it is an announcement.
   is checked by tests (Go `TestTransporteRechazaBytesManipulados` — "transport rejects tampered
   bytes", `TestRelayNoVeLoQueViajaPorElCircuito` — "relay does not see what travels through the
   circuit"), not assumed.
+- **Deadlines** (E-20, 23 Dec 2026; local, never on the wire): 45 s ringing; 20 s from the `accept`
+  until the stream is up, **on both sides**; 19 s to open it; 10 s for the hello; 30 s to write one
+  frame, after which the stream is cut. Reading during an established call has no deadline. Streams
+  are closed with a *reset*: the other side must not expect a clean EOF.
 
 ---
 
@@ -646,7 +653,7 @@ protocol has yet had formal analysis or external review** (see
 | Persistence, lock, deduplication | `RatchetSessions.kt`, `RoomRatchetStore.kt`, `RatchetDao` | `RatchetSessionsTest`, `RatchetSeenPruneSqlTest` |
 | Padding | `Padding.kt` | `PaddingTest`, `RatchetPaddingTest` |
 | Capabilities | `ChatService` (`usesRatchet`, `pads`, `seal`, `onHello`, `learnFromRatchet`, `rehook`, `announceCapabilities`), `ContactDao` | `ChatServiceTest`, `ContactUpsertSqlTest` |
-| Calls | `CallService.kt`, `ChatService.recordMissedCall` | `CallServiceTest`, `ChatServiceTest`, Go `TestCallStreamEcho`, `TestVideoStreamEcho` |
+| Calls | `CallService.kt`, `ChatService.recordMissedCall` | `CallServiceTest`, `ChatServiceTest`, Go `TestCallStreamEcho`, `TestVideoStreamEcho`, `TestMedia*`, `TestOpenMediaCumpleSuPlazo` |
 | Transport under calls (W-8) | go-libp2p: TLS 1.3 or Noise by default, also inside the relay circuit | Go `TestTransporteRechazaBytesManipulados`, `TestRelayNoVeLoQueViajaPorElCircuito`, `TestRelayMessagingLocal` |
 | Blind mailbox | `MailboxLabel.kt`, `ChatService` (`outboxLabel`, `inboxLabels`), `infra/node/mailbox.go` | `MailboxLabelTest`, `ChatServiceTest`, Go `TestMailboxV2NoGuardaNiRemitenteNiDestinatario`, `TestMailboxV2LaEtiquetaEsLaLlave` |
 | Delivery and ack (§3.1) | `bridge.go` (`SendMessage`, `SetMessageHandler`, `ProtocolIDAck`), `ChatService` (`setDirectProcessor`, `openRatchet`, `persistEnvelope`) | Go `TestEntregaDirecta*`, `TestUnEmisorAnteriorSigueEntregando`, `ChatServiceTest` |

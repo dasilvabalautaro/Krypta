@@ -401,6 +401,12 @@ HANGUP solo comparan el `callId`, no el contacto. **Por qué baja a Bajo:** todo
 invites auténticos previos. Los arreglos (mirar la ventana primero, atar la señal al contacto)
 son baratos.
 
+**Arreglado el 23 dic 2026**, no como decía el plan. Mirar la ventana *antes* que la memoria habría
+creado un fallo: un invite rechazado que el nodo devolviera pasados los 45 s dejaría una llamada
+perdida que no lo fue. El orden es memoria → ventana → apuntar, y los rancios no se apuntan. REJECT,
+BUSY y HANGUP exigen también el contacto; REJECT y BUSY, además, que la llamada sea saliente (de
+quien llama hacia aquí servían para hacer sonar el teléfono sin dejar la perdida).
+
 ### E-20 (Medio, parcial) — Plano de llamadas sin plazos
 
 **Confirmado:** al recibir `accept`, `connectAsCaller()` se ejecuta **dentro** del único colector
@@ -411,6 +417,29 @@ señales, colgar incluido.
 **Sin verificar:** que `CallStream`/`VideoStream` no tengan plazos de lectura (el mismo problema
 que resolvió D-1, ahora en las llamadas), `Close()` en lugar de `Reset()`, `videoInFlight` que no
 baja con `DROP_OLDEST`, y varias lecturas de estado fuera del `mutex`.
+
+**Arreglado el 23 dic 2026.** Todo se reprodujo antes con un test que fallaba. Lo que resultó ser:
+
+- **El bloqueo del colector era de hasta 10 s, no indefinido:** libp2p pone ese plazo a `NewStream` si
+  no recibe otro. Ahora se abre fuera del colector, con 19 s que cumple Go, y quien llama también
+  arma `CONNECT_TIMEOUT_MS`. Las respuestas `busy` y `hangup` tampoco se esperan ya ahí.
+- **Leer y escribir no tenían plazo: confirmado.** El `withTimeoutOrNull` del hello no cortaba nada
+  (D-1 otra vez). Ahora el plazo va a Go. Escribir un frame tiene 30 s y, si se agotan, se corta el
+  stream. Leer en una llamada en marcha sigue sin plazo **a propósito**: si el otro desaparece cae la
+  conexión, y si solo calla decide la persona.
+- **`Close()` en lugar de `Reset()`: confirmado, solo en QUIC.** Cerrar no soltaba una escritura
+  bloqueada, y al colgar con la red atascada se perdía un hilo hasta que caía la conexión.
+- **`videoInFlight`: confirmado.** Tras un atasco largo ya no volvía a salir ningún delta. La cuenta
+  es ahora de cada encendido de cámara y descuenta lo que tira `DROP_OLDEST`.
+- **Estado fuera del `mutex`: confirmado, con tres efectos.** Un stream que abría tarde podía entrar en
+  la llamada siguiente; un vídeo cuyo hello llegaba tras colgar quedaba «recibiendo»; y colgar justo
+  al conectar podía dejar el micrófono capturando sin llamada (el audio no salía del teléfono).
+
+**Y uno que la auditoría no vio.** El temporizador de la llamada cancelaba su propia corrutina al
+desmontarla, así que lo que venía después moría cancelado: al agotarse los 45 s **ni salía el
+`hangup` ni se guardaba la llamada perdida**, y al no poder conectar tampoco se avisaba al otro.
+Ningún test dejaba agotarse el temporizador, y los dobles no cedían el hilo como Room y la red.
+Reproducido en la JVM; falta verlo en un móvil (PRUEBAS-PENDIENTES §23).
 
 ---
 
@@ -474,6 +503,6 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 2 | Nodo, E-16/E-17 (código y tests) | ✅ 23 dic 2026 (la parte del nodo) |
 | 2b | Despliegue en los dos VPS | ✅ 23 dic 2026. Sonda de E-16 en vivo: fallaba en São Paulo antes de desplegar; pasa en los dos nodos, por TCP y `wss` |
 | 3 | Cliente, E-15/E-16 | ✅ 23 dic 2026 (código y tests; AAR regenerado desde `b9423a5`). Sonda en vivo del puente, desde el Mac y con dos identidades efímeras: DHT, relay, rendezvous, mensaje directo, buzón y wake (140 s) van bien contra los dos nodos con el filtro puesto, y al salir de la lista se corta la conexión. Falta en móvil: PRUEBAS-PENDIENTES §15. Llega a los usuarios con el versionCode 11 |
-| 4 | Llamadas, E-19/E-20 | Pendiente |
+| 4 | Llamadas, E-19/E-20 | ✅ 23 dic 2026 (código y tests). Falta en móvil: PRUEBAS-PENDIENTES §23. Llega a los usuarios con el versionCode 11 |
 | 5–8 | Oleada 2 | Pendiente |
 | — | Oleada 3 y cierre | Pendiente |
