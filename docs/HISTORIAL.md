@@ -2119,3 +2119,13 @@ killed in that gap left a database encrypted with a key nobody had. The review's
 checking the result, and a test for the failing case showed that is only half of it: when `commit()` fails,
 Android keeps the new value in memory, so the next call finds a key, believes it is saved and encrypts with
 it. A failed write is now undone in memory too. How often the old code lost the race was never measured.
+
+**23 Dec 2026 — the contacts at the end of the list (E-18).** The review listed seven concurrency defects in
+the bridge without checking them. All seven were there in some form, and none was the interesting one. That
+one appeared while adding the last missing deadlines: looking for a contact who announced itself today and has
+since gone away takes up to 20 seconds, the step has 45, and it always started from the top of the list. Three
+such contacts, and nobody from the fourth on was ever announced. Messages still arrived through the mailbox,
+which is why nobody noticed. The test for it passed at first: the fake did not refuse to start when already
+cancelled, as the real bridge call does, so the loop ran to the end long after its deadline. The other one was
+ours, from that same day: making `start()` recover interrupted messages gave it a point where the heartbeat's
+10-second limit could cut it, before switching the WAN on and after noting that it had already run.

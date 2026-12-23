@@ -77,12 +77,12 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   `V` announcement; DB v11) **done 23 Dec**, also for versionCode 11, as is 6b (messages stuck in
   `PENDING` for good, found on the way), task 7 (E-7 and two of the three E-8 defects) and task 8 (the
   rest of E-8, and E-10; ratchet state format 4), task 9 (E-11, the file store) and task 10 (E-14, sizes and
-  v1 replay), task 11 (E-4, identity stored in the clear) and task 12 (E-2/E-3, keys on disk before use);
-  next, the rest of wave 3 of its §6 (E-18, E-5/E-21, docs of E-6/E-9). Never call it independent or external.
+  v1 replay), task 11 (E-4, identity stored in the clear), task 12 (E-2/E-3, keys on disk before use) and
+  task 13 (E-18, bridge and WAN-loop concurrency); next, the rest of wave 3 of its §6 (E-5/E-21, docs of E-6/E-9). Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
-  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20, §23, §24, §26, §27, §28, §29 (and §25, one phone).
+  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20, §23, §24, §26, §27, §28, §29, §30 (and §25, one phone).
 
 ## Rules learned the hard way
 
@@ -145,6 +145,14 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
 - **`PENDING` in the database does not mean someone is sending it** (23 Dec 2026): the process may have
   died or the screen that asked may be gone. Whoever sends a stored message claims its id in `InFlight`
   **before** saving the row or setting `PENDING`; `recoverInterrupted` turns unclaimed ones into `FAILED`.
+
+- **Work shared by several callers runs in the app's `scope`, and they wait for it** (E-18, 23 Dec 2026): a
+  "done once" flag plus a caller's deadline is a job that dies halfway and is never retried (`start()`).
+- **A step that can run out of time resumes where it stopped.** Starting from the top every cycle starves
+  whoever is last: three unreachable contacts kept the rest from ever being announced (`lastAnnounced`).
+- Turning something on and off from two coroutines has no order: take turns and read the wanted state
+  inside the lock (`WanLoop.syncWake`). Nothing in the `signaling.events` collector waits for the network.
+- An idempotent "start" compares **everything** it was started with; `StartWake` ignored the nodes.
 
 **Calls (`CallService`)**
 - **A coroutine must not cancel the job it runs in**: everything after it dies at the first

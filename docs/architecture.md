@@ -690,6 +690,12 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   Al activar la WAN también se suscribe al **wake** del nodo
   (`startWake`); cada `WakeReceived` dispara una retirada inmediata del buzón (la entrega
   pasa de "hasta 30 s" a segundos), y desactivar la WAN corta la suscripción (`stopWake`).
+  Desde el 23 dic 2026 (E-18) esa retirada corre **fuera del colector de eventos**, por un canal
+  `CONFLATED`: varios avisos seguidos piden una retirada más, no una cada uno. Encender y apagar el
+  wake van de uno en uno por `WanLoop.syncWake`. `start()` corre en el scope de la app y quien llama
+  solo espera, así que el plazo del latido no puede dejarlo a medias. Y `announceAndFind` sigue cada
+  ciclo por el contacto en que se quedó el anterior, para que unos pocos que no contestan no dejen al
+  resto sin anunciar.
   **Una sola retirada a la vez** (18 oct 2026): el wake, el ciclo WAN y el latido la piden por
   separado, y `fetchMailbox` las pone en serie con un `Mutex`. En paralelo, cada una bajaba el
   mismo lote (152 sobres, dos veces, medido en vivo); en serie, la segunda solo trae lo nuevo. Un
@@ -708,8 +714,8 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   30 s (`Libp2pNode.SEND_TIMEOUT_MS`, `MAILBOX_PUT_TIMEOUT_MS`), así que un paso que los use
   puede pasarse de su plazo como mucho eso. Los dobles de test bloquean como el puente
   (`blockLikeTheBridge`: `NonCancellable` + el plazo recibido) y no con
-  `awaitCancellation()`. Siguen sin plazo propio en Go `ReserveRelay`, `Advertise`/`FindPeers`
-  (tienen los suyos) y los streams de llamada. En ese camino, `runSuspendCatching`
+  `awaitCancellation()`. `ReserveRelay`, `Advertise` y `FindPeers` lo reciben desde el 23 dic 2026
+  (E-18): su tope, o lo que quede del paso si es menos. En ese camino, `runSuspendCatching`
   (`SuspendCatching.kt`) sustituye a `runCatching`, que se tragaba la propia cancelación: un
   plazo vencido salía en el Diagnóstico como «buzón: Timed out…» y `announceAndFind` seguía
   anotando un error por cada contacto restante (§5.3 de la auditoría).
@@ -832,8 +838,8 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   se consume en el acto con `json.Unmarshal` (que copia las cadenas al struct). Al desbordar se
   resetea el stream: lo no leído queda sin ack'ear y se reentrega, como en cualquier corte.
   **Relay v2 + DCUtR (gate de NAT) — funcionando**: el host del móvil trae `EnableRelay` +
-  `EnableHolePunching`, anuncia su propia dirección `/p2p-circuit` (`AddrsFactory` con la addr del
-  nodo de infra) y hace `ReserveRelay` explícito cada 30 s. Así dos móviles tras NAT se envían
+  `EnableHolePunching`, anuncia su propia dirección `/p2p-circuit` (`AddrsFactory` con las de los
+  nodos del último `ReserveRelay`, así que sigue a un cambio de nodos sin reiniciar) y hace `ReserveRelay` explícito cada 30 s. Así dos móviles tras NAT se envían
   mensajes por el relay (verificado en vivo, `SENT`; y por el test `TestRelayMessagingLocal`).
   El nodo de infra debe correr con `ForceReachabilityPublic()` o no ofrece el protocolo `hop`.
   **Cliente de buzón (entrega offline)**: `MailboxPut(addrs, to, blob)` deposita ciphertext en
@@ -845,6 +851,9 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   al nodo con **reconexión automática en Go** (backoff 5 s; Cloudflare recicla la wss cada
   ~10 min) y dispara `OnWake` en cada aviso **y en cada (re)conexión** — así un aviso
   perdido durante la desconexión se cubre con la retirada de reconexión. `StopWake()` corta.
+  Se rehace si cambian las etiquetas **o los nodos**. El nodo admite una suscripción por peer con
+  1024 etiquetas, así que `inboxLabels` pone delante las de la semana en curso; la retirada las pide
+  todas, en lotes de 1024 (E-18).
   Test: `TestWakeSubscribe` (mini-servidor del protocolo en el test).
 - El Foreground Service vive en `:app` (`KryptaForegroundService`): necesita inyectar
   `ChatService` (:p2p-signaling), que este módulo no ve por el grafo de dependencias.

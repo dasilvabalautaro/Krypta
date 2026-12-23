@@ -1446,6 +1446,21 @@ otro con el build nuevo**: es la única forma de ver que el relleno no molesta a
 4. - [ ] **Texto enorme sin conexión.** Con el otro móvil apagado, mandar un texto de unos 65.000
      caracteres sin tildes ni emojis: queda como enviado, y llega al encenderlo.
 
+## 30. Arranque, avisos y rendezvous (E-18) — **PENDIENTE**
+
+Arreglado el 23 dic 2026 y cubierto por tests; detalle en
+[AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md) §4. Dos móviles, el que recibe con el build nuevo.
+
+1. - [ ] **Llamada mientras llega un archivo.** A manda a B un archivo de varios MB que vaya por el buzón (B
+     en modo avión al enviarlo). B quita el modo avión y, mientras baja, A lo llama: suena en unos
+     segundos, no al terminar la descarga.
+2. - [ ] **Encender la WAN sin reiniciar.** En B, vaciar «Nodos WAN» y Aplicar; cerrar la app y abrirla;
+     volver a poner los nodos y Aplicar. Sin reiniciar, A (en otra red) lo encuentra («rendezvous: ✓») y un
+     mensaje llega en los dos sentidos.
+3. - [ ] **Varios contactos apagados.** Con cuatro o más contactos que se hayan conectado hoy y estén
+     apagados, el Diagnóstico de B acaba diciendo «rendezvous: ✓ encontrado» para uno que sí esté en línea,
+     en unos pocos ciclos.
+
 ## 10. DCUtR directo en celular (gate de NAT) — **BLOQUEADO por hardware**
 Requiere **2 SIMs de operadoras distintas** (CGNAT real). Medir si la conexión sube a
 directa (DCUtR) o se queda en relay.

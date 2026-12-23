@@ -97,7 +97,7 @@ del §6.
 | E-15 | `FindPeers` conecta sin pasar por el filtro; bloquear no cierra conexiones | Media | Medio | Confirmado; hecho | 3 ✅ |
 | E-16 | Avisos del nodo: una etiqueta tumba la suscripción de otro; bloqueados en `inboxLabels` | Media | Medio | Confirmado; hecho | 2 ✅ y 3 ✅ |
 | E-17 | Buzón del nodo: tope de disco solo cada hora; cubo global de retiradas | Media | Medio | Confirmado; nodo hecho | 2 ✅ |
-| E-18 | `StartDHT` sin cerrojo; colector de eventos bloqueado; más de 1024 etiquetas | Baja | Bajo | Sin verificar | Oleada 3 |
+| E-18 | `StartDHT` sin cerrojo; colector de eventos bloqueado; más de 1024 etiquetas | Baja | Bajo | **Confirmado** | ✅ Tarea 13 |
 | E-19 | `seenInvites` se rellena antes de mirar la ventana; REJECT/BUSY/HANGUP sin contacto | Media | **Bajo** | Confirmado | 4 |
 | E-20 | `connectAsCaller` bloquea el colector de señales; streams de llamada sin plazos | Media | Medio | Parcial (ver §4) | 4 |
 | E-21 | Claves de llamada retenidas en la caché de `AesGcmMessageCipher` | Baja | Bajo | En el código; impacto sin medir | Oleada 3 |
@@ -599,17 +599,55 @@ buzón a todos en silencio y tope por peer. El lado del cliente va en la oleada 
 
 Tests: `mailbox_total_test.go`.
 
-### E-18 (Bajo) — Concurrencia en el puente
+### E-18 (Bajo, confirmado) — Concurrencia en el puente
 
-Sin verificar todavía:
+La lista de la revisión, y lo que resultó ser cada punto. Todo se reprodujo antes con un test que
+fallaba, menos los plazos del último punto, que se leyeron en el código.
 
-- `StartDHT` sin cerrojo (`WanLoop` y `pollOnce` pueden coincidir).
-- `FindPeers` sin comprobar `n.disc == nil`.
-- La retirada se ejecuta dentro del único colector de eventos.
-- `startWake`/`stopWake` sin orden.
-- Pasar de LAN a WAN no instala las direcciones de circuito hasta reiniciar.
-- Más de 1024 etiquetas se truncan sin aviso.
-- Faltan plazos en `ReserveRelay`, `Advertise` y `FindPeers`, que quedaron fuera de D-1.
+| Punto | Resultado |
+|---|---|
+| `StartDHT` sin cerrojo | **Confirmado.** Con 16 llamadas a la vez quedaban hasta 12 DHT vivas; en la app pueden coincidir dos, el ciclo WAN y el latido |
+| `FindPeers` sin comprobar `n.disc == nil` | **Confirmado**, y un panic de Go cierra la app. No se conoce camino normal: solo se busca tras conectar |
+| La retirada dentro del único colector de eventos | **Confirmado.** Lo paraba hasta 45 s, y cada aviso pedía su propia retirada |
+| `startWake`/`stopWake` sin orden | **Confirmado.** Apagar la WAN mientras se encendía dejaba el wake abierto en «solo LAN» |
+| De LAN a WAN sin direcciones de circuito | **Confirmado.** Lo mismo al cambiar de nodo: se anunciaba el relay anterior |
+| Más de 1024 etiquetas | **Confirmado.** Con más de unos 500 contactos, parte del correo ciego no se retiraba, y con unos 1000 no se retiraba nada ni había aviso |
+| `ReserveRelay`, `Advertise` y `FindPeers` sin plazo | **A medias.** Tenían el suyo (30, 30 y 20 s), pero no el del paso, así que podían pasarse |
+
+**Arreglado el 23 dic 2026 (tarea 13).**
+
+- **Puente.** La DHT se crea y se lee bajo cerrojo. Las direcciones `/p2p-circuit` son las de los nodos
+  del último `ReserveRelay`. La retirada pide las etiquetas en lotes de 1024. Los tres pasos reciben su
+  plazo.
+- **Kotlin.** La retirada por aviso tiene su propia corrutina, y los avisos que llegan mientras tanto
+  piden una más, no una cada uno. Encender y apagar el wake pasan de uno en uno por `WanLoop.syncWake`,
+  que mira el estado al entrar.
+- **Límite que queda.** El nodo admite una suscripción de aviso por móvil, con 1024 etiquetas. Van
+  delante las de la semana en curso, que son las que reciben depósitos: hay aviso inmediato para 1024
+  contactos, y lo de los demás llega con el ciclo WAN (3 min).
+
+**Tres que la revisión no vio:**
+
+- **Contactos que no se anunciaban nunca.** Buscar a uno que se anunció hoy y ya no contesta cuesta hasta
+  20 s, y el paso tiene 45. Con tres así al principio de la lista, del cuarto en adelante no se anunciaba
+  ni buscaba a ninguno, ciclo tras ciclo: sin conexión directa con ellos, solo buzón. Ahora cada ciclo
+  sigue por donde se quedó el anterior.
+- **El aviso se quedaba en el nodo viejo.** `StartWake` solo comparaba las etiquetas. Al cambiar de nodo
+  en Ajustes, la suscripción seguía en el anterior hasta que rotaran, una semana como mucho.
+- **Un arranque cortado dejaba el proceso sin WAN** (regresión de la tarea 6b, sin publicar). El latido
+  da 10 s a `start()`. Si vencían, moría a medias, constaba como hecho y el bucle WAN no se encendía ni
+  al abrir la app. Ahora corre en el scope de la app, y quien llama solo espera.
+
+**Visto de paso, sin tocar.** Si el host nativo no llega a crearse, `Libp2pNode.startDht` no da error
+(`node?.`), así que la app pone «conectado» y nadie vuelve a intentar crearlo. Leído en el código, sin
+reproducir.
+
+**Comprobado.** Suite de Go con y sin `-race`. Sonda en vivo del puente contra los dos nodos, desde el
+Mac: dos identidades que nacen en «solo LAN» se conectan, reservan, se encuentran por rendezvous, cambian
+el wake de nodo y retiran con 2500 etiquetas. En el TECNO, con la app de prueba: arranque en «solo LAN» y
+WAN encendida sin reiniciar. Falta con dos móviles: PRUEBAS-PENDIENTES §30.
+
+Tests: `concurrency_test.go` y el bloque E-18 de `ChatServiceTest`.
 
 ### E-19 (Bajo, confirmado) — Señales de llamada
 
@@ -707,7 +745,7 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
   7. **E-7:** R2 como sesión candidata que no destruye nada hasta abrir un sobre autenticado.
      Es condición previa al trabajo post-cuántico.
   8. **E-8 y E-10:** `past`/`PN`/`bound` en `SkippedKey`; `sincePrune`; efectos después del commit.
-- **Oleada 3:** E-2/E-3 (tarea 12), E-11, E-14, E-18, E-4, E-5/E-21, y la documentación de E-6/E-9.
+- **Oleada 3:** E-2/E-3 (tarea 12), E-11, E-14, E-18 (tarea 13), E-4, E-5/E-21, y la documentación de E-6/E-9.
 - **Cierre:** versionCode 11 con todo lo que toque el AAR; actualizar `PLAY-STORE.md` y
   `PRUEBAS-PENDIENTES.md`.
 
@@ -732,4 +770,5 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 10 | Tamaños, validación y reproducción por v1, E-14 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Falta en móvil: PRUEBAS-PENDIENTES §29. Llega a los usuarios con el versionCode 11 |
 | 11 | La identidad en claro se avisa, y una ilegible no cierra la app, E-4 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Comprobado en un emulador, salvo el aviso de «sin cifrar». Llega a los usuarios con el versionCode 11 |
 | 12 | Claves en disco antes de usarse, E-3, y cerrojos, E-2 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Comprobado en el TECNO con la app de prueba, salvo disco lleno e importación. Llega a los usuarios con el versionCode 11 |
-| — | Resto de la oleada 3 (E-18, E-5/E-21, documentación de E-6/E-9) y cierre | Pendiente |
+| 13 | Concurrencia en el puente y en el bucle WAN, E-18 | ✅ 23 dic 2026 (código y tests; AAR regenerado desde `4d721ca`; la base no cambia). Sonda en vivo contra los dos nodos y arranque en el TECNO, bien. Falta con dos móviles: PRUEBAS-PENDIENTES §30. Llega a los usuarios con el versionCode 11 |
+| — | Resto de la oleada 3 (E-5/E-21, documentación de E-6/E-9) y cierre | Pendiente |

@@ -214,7 +214,7 @@ es saber los nodos —que van dentro del APK— y el PeerID de la víctima:
    públicas. Resultado real: `/ip4/<IP pública del móvil>/udp/<puerto>/quic-v1`, en 1,7 s.
 
 Contribuye a que sea tan fácil que el móvil **anuncie todas sus direcciones**:
-`circuitAddrsFactory` añade las del relay sin quitar ninguna. El **mDNS**, que hasta el 10 sep
+`circuitAddrs` añade las del relay sin quitar ninguna. El **mDNS**, que hasta el 10 sep
 2026 se arrancaba siempre y anunciaba el PeerID y la dirección local a toda la WiFi, ahora va
 **apagado de serie** y se enciende en Ajustes → "Red local" (surte efecto en el momento en los
 dos sentidos, y al apagarlo se suelta el `MulticastLock`).
