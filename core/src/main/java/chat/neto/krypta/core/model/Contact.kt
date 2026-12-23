@@ -69,4 +69,12 @@ data class Contact(
         result = 31 * result + announceAttempts
         return result
     }
+
+    /**
+     * Sin `sharedSecret`, del que sale todo lo cifrado con este contacto: un `data class` imprime el
+     * contenido de sus `ByteArray`, y bastaba con meter un contacto en una línea de registro.
+     */
+    override fun toString(): String =
+        "Contact(id=$id, verified=$verified, blocked=$blocked, peerProtocol=$peerProtocol, " +
+            "announcedProtocol=$announcedProtocol, confirmedProtocol=$confirmedProtocol)"
 }

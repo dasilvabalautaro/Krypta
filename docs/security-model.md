@@ -160,7 +160,9 @@ sigue siendo cierto hasta que pasen las pruebas con dos móviles.)
   troceado sigue siendo reconocible**, porque 48 KiB rellenados a un tramo de 1 KiB siguen
   siendo 48 KiB y una ráfaga de ellos sigue pareciendo lo que es; y **una foto sigue
   distinguiéndose** de un mensaje corto. Ocultar eso pide tráfico de relleno y batching, que no
-  están hechos (ver el punto 6 de §9).
+  están hechos (ver el punto 6 de §9). Desde el versionCode 11, además, un **acuse de lectura** ya no dice
+  cuántos mensajes se leyeron, solo si eran más de cuatro, y un **anuncio de versión** mide lo que un
+  acuse corto. Esos dos valen con cualquier contacto, hable la versión que hable (E-14).
 
 ---
 
@@ -539,9 +541,10 @@ deja sin buzón a los demás que entren por ahí.
      tampoco se van al borrar el contacto (E-12): se quedan sin su PeerID ni la fecha. Siguen
      abiertos dos huecos: restaurar un `.krbk` en otra instalación, porque la copia no lleva las
      huellas, y lo recibido antes de la base v10.
-   - **Mensajes v1** (clave estática, de cuando uno de los dos tenía una versión sin ratchet). No
-     tienen huella: solo los para el id del mensaje en el historial. **Si vacías el chat**, borras el
-     contacto o restauras, un sobre v1 guardado vuelve a mostrarse. Sin arreglar (E-14).
+   - **Mensajes v1** (clave estática, de cuando uno de los dos tenía una versión sin ratchet). Hasta el
+     versionCode 10 no tenían huella: bastaba con vaciar el chat para que un sobre v1 guardado
+     volviera a mostrarse. Desde el versionCode 11 la tienen, y tampoco se poda (E-14). Quedan los
+     mismos dos huecos: restaurar un `.krbk`, y lo recibido antes de actualizar.
 10. **Un adversario cuántico futuro que haya grabado tu tráfico hoy** (*harvest now, decrypt
     later*). **Krypta no tiene nada post-cuántico**, y encaja peor que en otros sistemas: el
     **PeerID *es* la clave pública**, así que no hay que robar nada para tenerla; `S` se deriva de

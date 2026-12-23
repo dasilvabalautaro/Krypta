@@ -415,14 +415,15 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   como mucho (E-7), y las cadenas retiradas duran lo mismo, hasta 256 (E-8). Todo lo que se guarda de un
   contacto comprueba con el cerrojo cogido que sigue existiendo, y borrarlo toma ese mismo cerrojo: lo que
   se cruza con el borrado lanza `ContactGoneException` y no deja nada (E-10). Al borrar el contacto se va todo menos las huellas
-  de la época 0, que quedan sin PeerID ni fecha (E-12). Cubierto por `RatchetSessionsTest`, que desde esa
+  de la época 0 y las de los sobres v1, que quedan sin PeerID ni fecha (E-12, E-14). Cubierto por `RatchetSessionsTest`, que desde esa
   fecha incluye carreras reales con un almacén que suspende entre leer y guardar.
 - **Transporte v1 + v2 conviviendo** — `ChatService.onReceived` acepta las dos formas:
   `openRatchet` (v2) con **caída a `openLegacy`** (v1, clave estática). El byte de versión es
   una pista y no una garantía: un ciphertext v1 empieza por un nonce aleatorio, así que ~1 de
   cada 256 de más de 86 bytes se disfraza de v2 y hay que reintentarlo por el otro camino. Lo
   que no se puede abrir por ninguna vía se descarta con una línea de diagnóstico (antes se
-  persistía como "texto legado" y salía una burbuja de basura).
+  persistía como "texto legado" y salía una burbuja de basura). Un sobre v1 se guarda por
+  `RatchetSessions.receiveStatic`, que apunta su huella en la misma transacción (E-14).
 - **Anuncio de capacidad por contacto** — sobre `V` con la versión de protocolo que habla el
   cliente; los clientes anteriores lo ignoran limpiamente (`Decoded.Unsupported`). Se guarda en
   `contacts.peerProtocol` (lo que él anunció) y `contacts.announcedProtocol` (lo que le
@@ -486,7 +487,8 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   (y no anida: una respuesta dentro de otra decodifica a null). Viaja **solo el id** del
   mensaje citado, nunca una copia de su contenido. `decode` tolera bytes sin sobre (mensajes
   legado) devolviendo null, y un tipo desconocido (versión más nueva) da `Unsupported` en vez
-  de pintar su cabecera cruda. Cubierto por `MessageEnvelopeTest`.
+  de pintar su cabecera cruda. `R` y `V` salen con dos tamaños fijos, rellenos con líneas en blanco dentro
+  del sobre (`filled`, E-14), y una cita solo envuelve contenido. Cubierto por `MessageEnvelopeTest`.
 - `DecodedMessage` (en `:core`) — lo que devuelve `ChatService.decodeMessage(contact, message)`:
   el `MessageContent` **y** `replyTo` (id del mensaje citado, o null). La cita va fuera de
   `MessageContent` porque es ortogonal al tipo — se responde con texto, con una foto o con una

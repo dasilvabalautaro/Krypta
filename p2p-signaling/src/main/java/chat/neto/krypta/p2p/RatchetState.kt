@@ -99,6 +99,8 @@ data class RatchetState(
             nextPriv.contentEquals(other.nextPriv) && nextPub.contentEquals(other.nextPub)
 
         override fun hashCode(): Int = (lineage.hashCode() * 31 + epoch) * 31 + nextPub.contentHashCode()
+
+        override fun toString() = "SuspendedSession($lineage, $epoch)"
     }
 
     /** Cadena de recepción de una época ya abandonada, viva mientras quepa algo en vuelo. */
@@ -120,6 +122,8 @@ data class RatchetState(
         override fun hashCode(): Int =
             ((((lineage.hashCode() * 31) + epoch) * 31 + n) * 31 + chainKey.contentHashCode()) * 31 +
                 (bound?.contentHashCode() ?: 0)
+
+        override fun toString() = "PastChain($lineage, $epoch, $n)"
     }
 
     /** Clave de un mensaje que se saltó (llegó uno posterior antes). */
@@ -142,6 +146,8 @@ data class RatchetState(
 
         override fun hashCode(): Int =
             (((lineage.hashCode() * 31) + epoch) * 31 + n) * 31 + messageKey.contentHashCode()
+
+        override fun toString() = "SkippedKey($lineage, $epoch, $n)"
     }
 
     // Igualdad por contenido codificado: los ByteArray comparan por identidad, y este objeto

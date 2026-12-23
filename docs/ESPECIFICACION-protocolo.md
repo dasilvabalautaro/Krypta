@@ -90,12 +90,12 @@ el tipo y el segundo, un salto de línea.
 |---|---|---|
 | `T` texto | `T\n<id>\n<cuerpo>` | `<id>` lo elige el emisor (UUID) y es la clave primaria local en los dos extremos |
 | `I` imagen | `I\n<id>\n<JPEG o WebP>` | En línea, ≤ ~58 KiB |
-| `R` leído | `R\n<id1>\n<id2>…` | Solo marca mensajes **propios** de **esa** conversación |
-| `F` meta de archivo | `F\n<fileId>\n<trozos>\n<tamaño>\n<mime>\n<nombre>` | |
+| `R` leído | `R\n<id1>\n<id2>…` | Solo marca mensajes **propios** de **esa** conversación. Las líneas en blanco se ignoran y sirven de relleno (abajo) |
+| `F` meta de archivo | `F\n<fileId>\n<trozos>\n<tamaño>\n<mime>\n<nombre>` | Un `<fileId>` en blanco, aquí o en `K`, invalida el sobre (`Unsupported`). Un archivo de 0 B no se envía |
 | `K` trozo de archivo | `K\n<fileId>\n<índice>\n<bytes>` | 48 KiB |
 | `C` llamada | `C\n<tipo>\n<callId>\n<ts>[\n<mitad de clave en hex>]` | §8. Una mitad que no sea de exactamente 32 bytes invalida la señal (`Unsupported`) |
-| `Y` cita | `Y\n<replyToId>\n<sobre interior>` | Envoltorio; no anida |
-| `V` capacidad | `V\n<versión>[\n<versión que tengo apuntada de ti>[\n1]]` | §7. La segunda línea existe desde el 14 sep 2026; la tercera, que pide confirmación, desde el 23 dic 2026. Un cliente anterior lee solo las que conoce |
+| `Y` cita | `Y\n<replyToId>\n<sobre interior>` | Envoltorio; no anida, y solo lleva contenido (`T`, `I`, `F`): con `R`, `V`, `C` o `K` dentro es `Unsupported` |
+| `V` capacidad | `V\n<versión>[\n<versión que tengo apuntada de ti>[\n1]]` | §7. La segunda línea existe desde el 14 sep 2026; la tercera, que pide confirmación, desde el 23 dic 2026. Un cliente anterior lee solo las que conoce, e ignora las que sobren |
 | `D` descriptor | `D\n<tamaño>\n<mime>\n<ruta>\n<nombre>` | **Local**: nunca se envía. Uno recibido se descarta (y se confirma) |
 
 Hasta el 21 sep 2026 el cliente **incumplía** la regla del `D`: reintentar un archivo fallido
@@ -113,6 +113,12 @@ receptor descarta cualquier `D` que llegue. No cambia ningún formato.
 - lo da por completo solo si los trozos suman **exactamente** `<tamaño>`; admite hasta 12 MiB, 512
   trozos y 64 KiB por trozo;
 - si ya tiene un mensaje con ese id, confirma el sobre y no guarda nada.
+
+**`R` y `V` van rellenos dentro del propio sobre** (desde el 23 dic 2026, E-14), con saltos de línea al
+final: hasta **149 B** si caben, y si no hasta un múltiplo de **3839 B**. Así un anuncio mide lo mismo
+que un acuse de hasta 4 mensajes, y un acuse mayor (hasta 100, un lote) solo dice que eran más de 4.
+Vale también por v1, que no tiene relleno propio, y con cualquier cliente publicado. En v3 los dos
+tamaños caen justo por debajo de un borde de tramo (160 y 3840 B).
 
 Un tipo `A`–`Z` que la versión no conoce decodifica como `Unsupported` y se descarta sin pintar
 nada. Unos bytes sin forma de sobre decodifican como `null`, y la capa superior los trata como texto
@@ -143,8 +149,8 @@ Como un sobre puede llegar dos veces (acuse perdido → también por el buzón),
 reescribe nunca un id que ya tiene** (`T`/`I` por su `<id>`, un archivo `F`/`K` por su `fileId`
 desde el 14 dic 2026 (D-5), el resto por el id del buzón): el duplicado se confirma y no vuelve a
 marcarse como no leído ni a avisar. En el emisor, un mensaje que ya consta como leído no vuelve a
-«enviado» ni a «fallido» aunque el envío vuelva después del acuse de lectura (D-6). Con v2, además, la huella
-del §5.9 lo descarta antes de descifrar.
+«enviado» ni a «fallido» aunque el envío vuelva después del acuse de lectura (D-6). Además, la huella
+del §5.9 descarta los mismos bytes si vuelven: en v2 desde siempre, y en v1 desde el 23 dic 2026 (E-14).
 
 ---
 
@@ -158,6 +164,10 @@ wire  = n ‖ AEAD(K1, n, sobre, ∅)          n = 12 bytes aleatorios
 Sin cabecera, sin relleno y sin estado. Se **envía** a quien no ha anunciado v2 (§7) y se
 **acepta al recibir de cualquier contacto, siempre** (W-5). El historial anterior a la base v8
 sigue guardado así.
+
+`K1` no cambia nunca, así que un sobre v1 guardado se puede abrir siempre. Desde el 23 dic 2026 (E-14)
+el receptor apunta su huella (§5.9) **en la misma transacción** que lo guarda, y no la poda. Hasta
+entonces solo lo paraba el id del mensaje en el historial, y bastaba con vaciar el chat.
 
 ---
 
@@ -390,12 +400,13 @@ receive(C, wire, persistir):
 - **Deduplicación**: huella SHA-256 del sobre de red. Se conserva si tiene menos de **8 días**
   (margen sobre los 7 de TTL del buzón) **o** está entre las **500** más recientes de la
   conversación; se poda una de cada 64 inserciones. **Las huellas de sobres de la época 0 no se
-  podan nunca** ni gastan cupo de las 500 (columna `pinned`, base v10, desde el 11 oct 2026). Es una
-  **pieza de seguridad**: es lo único que impide reproducir un sobre de la época 0 (W-2).
+  podan nunca** ni gastan cupo de las 500 (columna `pinned`, base v10, desde el 11 oct 2026), y **las de
+  los sobres v1 tampoco** (desde el 23 dic 2026, E-14). Es una **pieza de seguridad**: es lo único que
+  impide reproducir un sobre de la época 0 o de v1 (W-2).
 - **Estado ilegible** → sesión nueva en la época 0 con `L` = ahora (la conversación se reengancha
   sola). **Borrar el contacto** olvida la sesión; **vaciar el chat** no. Los dos toman el cerrojo de `C`,
   y el borrado es una sola transacción: lo que se cruce con él no deja nada (desde el 23 dic 2026, E-10).
-- **Al borrar el contacto** se borran sus huellas, salvo las de la época 0: `S` será la misma si se le
+- **Al borrar el contacto** se borran sus huellas, salvo las de la época 0 y las de v1: `S` será la misma si se le
   vuelve a añadir. Esas se conservan sin el contacto ni la fecha (`conversationId` vacío, `seenAt` 0),
   y `visto(C, h)` mira también entre ellas (desde el 23 dic 2026, E-12 de
   [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md)).
@@ -448,12 +459,18 @@ nivel de `S` (W-3) y que la época 0 no tenga secreto hacia adelante (W-1).
 
 ```
 relleno(p)       = p ‖ 0x80 ‖ 0x00^k,   con longitud total = tramo(|p| + 1)
-tramo(n)         = múltiplo de 160 si n ≤ 4096;  de 1024 si n ≤ 65536;  n si es mayor
+tramo(n)         = múltiplo de 160 si n ≤ 4096;  mín(múltiplo de 1024, 65434) si n ≤ 65434;
+                   65536 si n ≤ 65536;  n si es mayor
 quitarRelleno(q) = q sin los 0x00 finales ni el 0x80 que les precede
                    (si ese byte no es 0x80: fallo, el mensaje se descarta)
 ```
 
 Solo existe en v2 (el bit va en la cabecera, que es AAD). Se aplica a quien anuncie ≥ 3 (§7).
+
+65434 = 65536 − 102 es lo más que cabe en un blob del buzón una vez cifrado. Hasta el 23 dic 2026 no
+era un tamaño posible y lo que pasaba de 64512 B se rellenaba a 65536, que ya no cabía: un texto así solo
+podía ir directo (E-14). El último escalón fino es 4160, porque 4096 no es múltiplo de 160; no delata
+nada. Quien recibe no necesita saber nada de esto: quitar el relleno no mira el tamaño.
 
 ---
 
@@ -504,7 +521,7 @@ En cada ciclo WAN, a cada contacto `C` no bloqueado:
 ```
 si C.confirmedProtocol ≥ 4: nada
 si C.announcedProtocol ≥ 4 ∧ 0 ≤ ahora − C.announcedAt < espera(C.announceAttempts): nada
-enviar sellar(C, "V\n4\n" ‖ C.peerProtocol ‖ "\n1")
+enviar sellar(C, "V\n4\n" ‖ C.peerProtocol ‖ "\n1")           -- más el relleno del §3
 si salió (directo o buzón): announcedProtocol = 4; announcedAt = ahora; announceAttempts += 1
 
 espera(0) = 0;  espera(n) = mín(1 h · 2^(n−1), 24 h)
@@ -557,7 +574,8 @@ reengache(C):          -- un sobre que parecía v2 no abrió por ninguna vía
 Todo lo «lanzado» sale fuera del camino de recepción, que es síncrono con la confirmación del
 buzón, y como mucho **una vez por contacto cada 5 minutos**. Nada de lo lanzado lleva la tercera
 línea: **una respuesta nunca pide respuesta**, así que dos clientes no se contestan sin fin. Un `V` por v1 no lleva contenido del
-usuario, pero sí delata por su tamaño que es un anuncio.
+usuario. Desde el 23 dic 2026 mide lo que un acuse de lectura corto (§3), así que su tamaño ya no dice que
+es un anuncio; sí se ve que va sin cabecera de ratchet, y con quien ya habla v2 eso lo distingue.
 
 ---
 
@@ -677,9 +695,9 @@ este protocolo tiene todavía análisis formal ni revisión externa** (ver
 | **P4** | Secreto hacia adelante para mensajes de época ≥ 1: comprometer identidad y estado en *t* no abre lo entregado antes de *t* | A5 | Afirmada, **con excepciones**: la época 0 (W-1), **la época vigente del dispositivo comprometido con un contacto que aún va por v3** (W-15; cerrada en v4) y las claves saltadas, cadenas retiradas y sesiones aparcadas que sigan guardadas en *t* (una cadena retirada abre lo que **no llegó** a recibirse de su época, hasta 8 días; una aparcada abre la época siguiente de un linaje abandonado, hasta 8 días; §5.7). «No se guarda» quiere decir que no está en el estado lógico; el borrado físico (memoria, páginas libres de la base) no se garantiza | `RatchetCompromisoTest` fija W-15 en v3 y comprueba que v4 la cierra; el compromiso en *t* en general es la primera cosa que debe cubrir el modelo formal |
 | **P5** | Recuperación tras un compromiso frente a un atacante **pasivo**: tras una ronda de DH que no ha visto, vuelve a no leer | A5 pasivo | Afirmada, no probada. Exige privadas efímeras nuevas, que el atacante no conozca, **en los dos lados** | Ídem |
 | **P6** | Recuperación tras un compromiso frente a un atacante **activo** | A4, A5 activos | **No se cumple** | W-3, W-4 (`RatchetTest`: «un linaje forjado secuestra la sesión») |
-| **P7** | Un sobre genuino **del ratchet** se entrega como mucho una vez, también después de borrar y volver a añadir al contacto: en las épocas ≥ 1 porque su clave se gasta, y en la época 0 porque su huella no se borra. Excepciones, en W-2 | A1 | Probada | `RatchetSessionsTest` (60 semillas con borrados por medio), `RatchetSeenPruneSqlTest`, `RoomRatchetStoreForgetTest`, `ChatServiceTest` |
+| **P7** | Un sobre genuino se entrega como mucho una vez, también después de vaciar el chat o de borrar y volver a añadir al contacto: en las épocas ≥ 1 porque su clave se gasta, y en la época 0 y en v1 (este, desde el 23 dic 2026) porque su huella no se borra. Excepciones, en W-2 | A1 | Probada | `RatchetSessionsTest` (60 semillas con borrados por medio), `RatchetSeenPruneSqlTest`, `RoomRatchetStoreForgetTest`, `ChatServiceTest` |
 | **P8** | Una conversación nunca queda rota del todo porque un extremo pierda el estado, borre y vuelva a añadir el contacto o importe un `.krbk` | — | Probada, **condicionada** a W-6 | `RatchetPropertyTest` (también con relojes atrasados y adelantados, linajes forjados y relevo: 800 semillas; y con cabeceras falsas, sin perder ningún mensaje: 200), `RatchetSessionsTest` (sesiones hermanas), `ChatServiceTest` (re-añadir, `.krbk`, relevo). Con contactos v3, condicionada a W-6 |
-| **P9** | La red no puede degradar a v1 una pareja **cuya versión ya está aprendida**, y una copia vieja del contacto tampoco. **La primera negociación es oportunista**: un nodo que suprima los anuncios `V` (en v1 se distinguen por el tamaño) mantiene a la pareja en v1 mientras los siga suprimiendo. Cuando deja de hacerlo, o la pareja conecta directamente, se deshace con el siguiente anuncio: como mucho 24 h de espera, más lo que tarde en llegar. Hasta el versionCode 10 incluido el anuncio no se repetía y podía durar para siempre (E-13) | A1, A2 (y A4 por el camino del anuncio) | Probada desde el 14 sep 2026, con ese alcance; la repetición, desde el 23 dic 2026 | `ContactUpsertSqlTest`, `ChatServiceTest` |
+| **P9** | La red no puede degradar a v1 una pareja **cuya versión ya está aprendida**, y una copia vieja del contacto tampoco. **La primera negociación es oportunista**: un nodo que suprima los anuncios `V` mantiene a la pareja en v1 mientras los siga suprimiendo. Desde el 23 dic 2026 no los distingue por el tamaño (§3, E-14): tiene que tirar también los acuses cortos, o adivinar por el momento en que salen. Cuando deja de hacerlo, o la pareja conecta directamente, se deshace con el siguiente anuncio: como mucho 24 h de espera, más lo que tarde en llegar. Hasta el versionCode 10 incluido el anuncio no se repetía y podía durar para siempre (E-13) | A1, A2 (y A4 por el camino del anuncio) | Probada desde el 14 sep 2026, con ese alcance; la repetición, desde el 23 dic 2026 | `ContactUpsertSqlTest`, `ChatServiceTest` |
 | **P10** | El avance del ratchet y la persistencia del mensaje se confirman juntos | — | Probada | `RatchetSessionsTest`, `ChatServiceTest` |
 | **P11** | Con v3, los mensajes de control y los textos cortos miden lo mismo: lo que cae en el mismo tramo es indistinguible por tamaño, lo que cae en tramos distintos no | A1 | Probada | `PaddingTest`, `RatchetPaddingTest` |
 | **P12** | La clave de una llamada no se deriva solo de la identidad (con quien negocia). Su secreto hacia adelante es el de la señalización que lleva las dos mitades: si esos sobres van por v1 o en la época 0, quien obtenga `S` y los tenga grabados reconstruye la llamada | A4 sin la señalización | Probada | `CallServiceTest` |
@@ -695,7 +713,7 @@ este protocolo tiene todavía análisis formal ni revisión externa** (ver
 | Id | Qué | Frente a | Dónde se trata |
 |---|---|---|---|
 | **W-1** | La **época 0** no tiene secreto hacia adelante, y si el primer mensaje del usuario sale en ella **depende de los relojes** | A4 | DISENO-ratchet §1.8.4 |
-| **W-2** | **Reproducción de un sobre guardado.** Uno de la época 0 se vuelve a entregar si su huella no está: tras restaurar un `.krbk` en otra instalación (no las lleva), o si se recibió antes de la base v10, cuando aún se podaban. Hasta el versionCode 10 incluido, también tras borrar y volver a añadir al contacto (E-12). Y uno **v1** no tiene huella: solo lo para el id del mensaje en el historial, así que vuelve a entrar tras **vaciar el chat**, borrar al contacto o restaurar | A1 | DISENO-ratchet §1.9; E-12 y E-14 de AUDITORIA-2026-12-18 |
+| **W-2** | **Reproducción de un sobre guardado.** Uno de la época 0 se vuelve a entregar si su huella no está: tras restaurar un `.krbk` en otra instalación (no las lleva), o si se recibió antes de la base v10, cuando aún se podaban. Hasta el versionCode 10 incluido, también tras borrar y volver a añadir al contacto (E-12). Con uno **v1** pasa lo mismo: su huella se apunta desde el 23 dic 2026 (E-14), así que siguen abiertos restaurar un `.krbk` y los que se recibieron antes de actualizar, que vuelven a entrar tras vaciar el chat o borrar al contacto | A1 | DISENO-ratchet §1.9; E-12 y E-14 de AUDITORIA-2026-12-18 |
 | **W-3** | **La autenticación del origen es la de `S`**. Quien tenga *cualquiera* de las dos identidades puede inyectar como el otro por tres vías: v1, época 0 de un linaje ajeno (se abre sin adoptarlo) y un linaje nuevo. Con el depósito ciego eso incluye **suplantar a cualquier contacto ante quien perdió su propia clave** (KCI). **La resistencia a KCI no se promete** (decisión del 15 sep 2026, hasta la revisión externa). Por el buzón **con PeerID** esa variante solo entra si el nodo miente sobre el remitente | A4 | H-5 de la revisión; fijado en `ChatServiceTest` (buzón ciego, PeerID con nodo honrado y con nodo que miente) |
 | **W-4** | **Secuestro por linaje**: un sobre de época 0 con un linaje forjado muy alto es adoptado, el receptor avanza con la propuesta del atacante y le escribe con material que este conoce; el extremo legítimo queda fuera **sin vuelta atrás** hasta borrar la sesión | A4 activo | H-4. **Acotado el 11 oct 2026**: R1 impide el linaje fuera del tope (`Long.MAX_VALUE`), y con contactos v4 el relevo (R2) devuelve la sesión al extremo legítimo, así que el secuestro dura lo que el atacante siga interviniendo; R3 lo hace visible. Con contactos v3, sin relevo. Fijado en `RatchetTest` y `ChatServiceTest` |
 | **W-5** | La recepción v1 se acepta siempre, de cualquier contacto, aunque la pareja ya use v2 | A4 | Ligado a W-3: cerrar solo esta vía no compra nada |

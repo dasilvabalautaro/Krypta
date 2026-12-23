@@ -93,12 +93,12 @@ byte is the type and the second a newline.
 |---|---|---|
 | `T` text | `T\n<id>\n<body>` | `<id>` is chosen by the sender (a UUID) and is the local primary key on both ends |
 | `I` image | `I\n<id>\n<JPEG or WebP>` | Inline, ≤ ~58 KiB |
-| `R` read | `R\n<id1>\n<id2>…` | Only marks the recipient's **own** messages in **that** conversation |
-| `F` file meta | `F\n<fileId>\n<chunks>\n<size>\n<mime>\n<name>` | |
+| `R` read | `R\n<id1>\n<id2>…` | Only marks the recipient's **own** messages in **that** conversation. Blank lines are ignored and serve as filler (below) |
+| `F` file meta | `F\n<fileId>\n<chunks>\n<size>\n<mime>\n<name>` | A blank `<fileId>`, here or in `K`, invalidates the envelope (`Unsupported`). A 0-byte file is not sent |
 | `K` file chunk | `K\n<fileId>\n<index>\n<bytes>` | 48 KiB |
 | `C` call | `C\n<type>\n<callId>\n<ts>[\n<key half in hex>]` | §8. A half that is not exactly 32 bytes invalidates the signal (`Unsupported`) |
-| `Y` quote | `Y\n<replyToId>\n<inner envelope>` | Wrapper; does not nest |
-| `V` capability | `V\n<version>[\n<the version I have recorded for you>[\n1]]` | §7. The second line exists since 14 Sep 2026; the third, which asks for confirmation, since 23 Dec 2026. An older client reads only the ones it knows |
+| `Y` quote | `Y\n<replyToId>\n<inner envelope>` | Wrapper; does not nest, and only carries content (`T`, `I`, `F`): with `R`, `V`, `C` or `K` inside it is `Unsupported` |
+| `V` capability | `V\n<version>[\n<the version I have recorded for you>[\n1]]` | §7. The second line exists since 14 Sep 2026; the third, which asks for confirmation, since 23 Dec 2026. An older client reads only the ones it knows, and ignores any extra ones |
 | `D` descriptor | `D\n<size>\n<mime>\n<path>\n<name>` | **Local**: never sent. One received is dropped (and acknowledged) |
 
 Until 21 Sep 2026 the client **violated** the `D` rule: retrying a failed file resent its row, which
@@ -116,6 +116,12 @@ arrives. No format changed.
 - considers it complete only if the chunks add up to **exactly** `<size>`; it accepts up to 12 MiB, 512
   chunks and 64 KiB per chunk;
 - if it already has a message with that id, acks the envelope and stores nothing.
+
+**`R` and `V` are filled inside the envelope itself** (since 23 Dec 2026, E-14), with trailing newlines:
+up to **149 B** if they fit, otherwise up to a multiple of **3839 B**. So an announcement has the size of
+a receipt for up to 4 messages, and a larger receipt (up to 100, one batch) only says there were more than
+4. It also works over v1, which has no padding of its own, and with every published client. In v3 both
+sizes land just below a band edge (160 and 3840 B).
 
 A type `A`–`Z` unknown to this version decodes as `Unsupported` and is dropped without rendering
 anything. Bytes that are not shaped like an envelope decode as `null`, and the upper layer treats
@@ -147,8 +153,8 @@ Since an envelope can arrive twice (ack lost → also through the mailbox), the 
 rewrites an id it already has** (`T`/`I` by their `<id>`, an `F`/`K` file by its `fileId` since
 14 Dec 2026 (D-5), the rest by the mailbox id): the duplicate is acked and is not marked unread
 again nor notified again. On the sender, a message already marked as read does not go back to
-"sent" or "failed" even if the send returns after the read receipt (D-6). With v2, the digest of §5.9 also
-discards it before decrypting.
+"sent" or "failed" even if the send returns after the read receipt (D-6). The digest of §5.9 also discards
+the same bytes if they come back: always in v2, and in v1 since 23 Dec 2026 (E-14).
 
 ---
 
@@ -162,6 +168,10 @@ wire  = n ‖ AEAD(K1, n, envelope, ∅)          n = 12 random bytes
 No header, no padding and no state. It is **sent** to contacts that have not announced v2 (§7) and
 **accepted on receipt from any contact, always** (W-5). History from before database v8 is still
 stored this way.
+
+`K1` never changes, so a stored v1 envelope can always be opened. Since 23 Dec 2026 (E-14) the receiver
+records its fingerprint (§5.9) **in the same transaction** that stores it, and never prunes it. Until then
+only the message id in the history stopped it, and clearing the chat was enough.
 
 ---
 
@@ -393,13 +403,14 @@ receive(C, wire, persist):
 - **Deduplication**: SHA-256 fingerprint of the wire envelope. Kept if younger than **8 days**
   (margin over the mailbox's 7-day TTL) **or** among the conversation's **500** most recent; pruned
   once every 64 inserts. **Fingerprints of epoch-0 envelopes are never pruned**, nor do they count
-  towards the 500 (`pinned` column, database v10, since 11 Oct 2026). It is a **security component**:
-  it is the only thing preventing the replay of an epoch-0 envelope (W-2).
+  towards the 500 (`pinned` column, database v10, since 11 Oct 2026), and **neither are those of v1
+  envelopes** (since 23 Dec 2026, E-14). It is a **security component**: it is the only thing preventing
+  the replay of an epoch-0 or v1 envelope (W-2).
 - **Unreadable state** → new session in epoch 0 with `L` = now (the conversation rehooks by
   itself). **Deleting the contact** forgets the session; **clearing the chat** does not. Both take `C`'s lock, and
   deletion is a single transaction: whatever crosses with it leaves nothing behind (since 23 Dec 2026,
   E-10).
-- **Deleting the contact** deletes its fingerprints, except the epoch-0 ones: `S` will be the same if
+- **Deleting the contact** deletes its fingerprints, except the epoch-0 and v1 ones: `S` will be the same if
   the contact is added again. Those are kept without the contact or the date (empty `conversationId`,
   `seenAt` 0), and `seen(C, h)` looks among them too (since 23 Dec 2026, E-12 of
   [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md), Spanish).
@@ -453,13 +464,19 @@ authentication (W-3) and epoch 0 having no forward secrecy (W-1).
 
 ```
 padded(p)  = p ‖ 0x80 ‖ 0x00^k,   with total length = band(|p| + 1)
-band(n)    = multiple of 160 if n ≤ 4096;  of 1024 if n ≤ 65536;  n if larger
+band(n)    = multiple of 160 if n ≤ 4096;  min(multiple of 1024, 65434) if n ≤ 65434;
+             65536 if n ≤ 65536;  n if larger
 strip(q)   = q without the trailing 0x00 bytes nor the 0x80 before them
              (if that byte is not 0x80: fail, the message is dropped)
 ```
 
 It only exists in v2 (the bit is in the header, which is AAD). It is applied to contacts that
 announce ≥ 3 (§7).
+
+65434 = 65536 − 102 is the most that fits in a mailbox blob once encrypted. Until 23 Dec 2026 it was not
+a possible size and anything above 64512 B was padded to 65536, which no longer fitted: such a text could
+only go direct (E-14). The last fine step is 4160, because 4096 is not a multiple of 160; it reveals
+nothing. The receiver does not need to know any of this: stripping does not look at the size.
 
 ---
 
@@ -512,7 +529,7 @@ On every WAN cycle, for every non-blocked contact `C`:
 ```
 if C.confirmedProtocol ≥ 4: nothing
 if C.announcedProtocol ≥ 4 ∧ 0 ≤ now − C.announcedAt < wait(C.announceAttempts): nothing
-send seal(C, "V\n4\n" ‖ C.peerProtocol ‖ "\n1")
+send seal(C, "V\n4\n" ‖ C.peerProtocol ‖ "\n1")           -- plus the filler of §3
 if it went out (direct or mailbox): announcedProtocol = 4; announcedAt = now; announceAttempts += 1
 
 wait(0) = 0;  wait(n) = min(1 h · 2^(n−1), 24 h)
@@ -566,7 +583,9 @@ rehook(C):             -- an envelope that looked like v2 did not open by any pa
 Everything "launched" runs outside the receive path, which is synchronous with the mailbox
 acknowledgement, and at most **once per contact every 5 minutes**. Nothing launched carries the third
 line: **an answer never asks for an answer**, so two clients cannot reply to each other endlessly. A `V` over v1 carries no user
-content, but its size does reveal that it is an announcement.
+content. Since 23 Dec 2026 it has the size of a short read receipt (§3), so its size no longer says that it
+is an announcement; that it has no ratchet header is still visible, and with a contact that already speaks
+v2 that sets it apart.
 
 ---
 
@@ -689,9 +708,9 @@ protocol has yet had formal analysis or external review** (see
 | **P4** | Forward secrecy for messages of epoch ≥ 1: compromising identity and state at *t* does not open what was delivered before *t* | A5 | Claimed, **with exceptions**: epoch 0 (W-1), **the compromised device's current epoch with a contact still on v3** (W-15; closed in v4) and skipped keys, retired chains and parked sessions still stored at *t* (a retired chain opens what was **never received** of its epoch, for up to 8 days; a parked one opens the next epoch of an abandoned lineage, for up to 8 days; §5.7). "Not kept" means not in the logical state; physical erasure (memory, free database pages) is not guaranteed | `RatchetCompromisoTest` pins W-15 on v3 and checks that v4 closes it; compromise at *t* in general is the first thing the formal model must cover |
 | **P5** | Post-compromise recovery against a **passive** attacker: after a DH round it did not see, it can no longer read | A5 passive | Claimed, not tested. Requires fresh ephemeral private keys, unknown to the attacker, **on both sides** | Same |
 | **P6** | Post-compromise recovery against an **active** attacker | A4, A5 active | **Does not hold** | W-3, W-4 (`RatchetTest`: "a forged lineage hijacks the session") |
-| **P7** | A genuine **ratchet** envelope is delivered at most once, also after deleting and re-adding the contact: in epochs ≥ 1 because its key is spent, and in epoch 0 because its fingerprint is not deleted. Exceptions in W-2 | A1 | Tested | `RatchetSessionsTest` (60 seeds with deletions in between), `RatchetSeenPruneSqlTest`, `RoomRatchetStoreForgetTest`, `ChatServiceTest` |
+| **P7** | A genuine envelope is delivered at most once, also after clearing the chat or deleting and re-adding the contact: in epochs ≥ 1 because its key is spent, and in epoch 0 and in v1 (the latter since 23 Dec 2026) because its fingerprint is not deleted. Exceptions in W-2 | A1 | Tested | `RatchetSessionsTest` (60 seeds with deletions in between), `RatchetSeenPruneSqlTest`, `RoomRatchetStoreForgetTest`, `ChatServiceTest` |
 | **P8** | A conversation is never permanently broken because one end loses its state, deletes and re-adds the contact, or imports a `.krbk` | — | Tested, **conditional** on W-6 | `RatchetPropertyTest` (also with clocks behind and ahead, forged lineages and relay: 800 seeds; and with forged headers, losing no message: 200), `RatchetSessionsTest` (sibling sessions), `ChatServiceTest` (re-add, `.krbk`, relay). With v3 contacts, conditional on W-6 |
-| **P9** | The network cannot downgrade to v1 a pair **whose version has already been learned**, nor can a stale copy of the contact. **The first negotiation is opportunistic**: a node that suppresses the `V` announcements (in v1 they stand out by size) keeps the pair on v1 for as long as it keeps suppressing them. Once it stops, or the pair connects directly, the next announcement undoes it: a wait of at most 24 h, plus delivery time. Up to and including versionCode 10 the announcement was not repeated and this could last forever (E-13) | A1, A2 (and A4 via the announcement path) | Tested since 14 Sep 2026, with that scope; the repetition, since 23 Dec 2026 | `ContactUpsertSqlTest`, `ChatServiceTest` |
+| **P9** | The network cannot downgrade to v1 a pair **whose version has already been learned**, nor can a stale copy of the contact. **The first negotiation is opportunistic**: a node that suppresses the `V` announcements keeps the pair on v1 for as long as it keeps suppressing them. Since 23 Dec 2026 it cannot tell them by size (§3, E-14): it has to drop short receipts too, or guess from when they are sent. Once it stops, or the pair connects directly, the next announcement undoes it: a wait of at most 24 h, plus delivery time. Up to and including versionCode 10 the announcement was not repeated and this could last forever (E-13) | A1, A2 (and A4 via the announcement path) | Tested since 14 Sep 2026, with that scope; the repetition, since 23 Dec 2026 | `ContactUpsertSqlTest`, `ChatServiceTest` |
 | **P10** | The ratchet advance and the persistence of the message commit together | — | Tested | `RatchetSessionsTest`, `ChatServiceTest` |
 | **P11** | With v3, control messages and short texts have the same size: whatever falls in the same band is indistinguishable by size, whatever falls in different bands is not | A1 | Tested | `PaddingTest`, `RatchetPaddingTest` |
 | **P12** | A call's key is not derived from the identity alone (with contacts that negotiate). Its forward secrecy is that of the signalling carrying the two halves: if those envelopes travel over v1 or in epoch 0, whoever obtains `S` and has them recorded rebuilds the call | A4 without the signalling | Tested | `CallServiceTest` |
@@ -707,7 +726,7 @@ protocol has yet had formal analysis or external review** (see
 | Id | What | Against | Where it is treated |
 |---|---|---|---|
 | **W-1** | **Epoch 0** has no forward secrecy, and whether the user's first message goes out in it **depends on the clocks** | A4 | DISENO-ratchet §1.8.4 |
-| **W-2** | **Replay of a stored envelope.** An epoch-0 one is delivered again if its fingerprint is missing: after restoring a `.krbk` on another installation (it does not carry them), or if it was received before database v10, when they were still pruned. Up to and including versionCode 10, also after deleting and re-adding the contact (E-12). And a **v1** one has no fingerprint: only the message id in the history stops it, so it gets in again after **clearing the chat**, deleting the contact or restoring | A1 | DISENO-ratchet §1.9; E-12 and E-14 of AUDITORIA-2026-12-18 |
+| **W-2** | **Replay of a stored envelope.** An epoch-0 one is delivered again if its fingerprint is missing: after restoring a `.krbk` on another installation (it does not carry them), or if it was received before database v10, when they were still pruned. Up to and including versionCode 10, also after deleting and re-adding the contact (E-12). The same goes for a **v1** one: its fingerprint is recorded since 23 Dec 2026 (E-14), so what stays open is restoring a `.krbk` and those received before updating, which get in again after clearing the chat or deleting the contact | A1 | DISENO-ratchet §1.9; E-12 and E-14 of AUDITORIA-2026-12-18 |
 | **W-3** | **Origin authentication is that of `S`**. Whoever holds *either* identity can inject as the other in three ways: v1, epoch 0 of a foreign lineage (opened without adopting it) and a new lineage. With blind deposit that includes **impersonating any contact to someone who lost their own key** (KCI). **KCI resistance is not promised** (decision of 15 Sep 2026, until the external review). Through the **PeerID** mailbox that variant only gets in if the node lies about the sender | A4 | H-5 of the review; pinned in `ChatServiceTest` (blind mailbox; PeerID mailbox with an honest node and with a lying node) |
 | **W-4** | **Lineage hijack**: an epoch-0 envelope with a forged, very high lineage is adopted, the receiver advances with the attacker's proposal and writes to them with material the attacker knows; the legitimate end is locked out **with no way back** until the session is deleted | A4 active | H-4. **Bounded on 11 Oct 2026**: R1 rules out lineages beyond the cap (`Long.MAX_VALUE`), and with v4 contacts the relay (R2) hands the session back to the legitimate end, so the hijack lasts only while the attacker keeps intervening; R3 makes it visible. With v3 contacts, no relay. Pinned in `RatchetTest` and `ChatServiceTest` |
 | **W-5** | v1 reception is always accepted, from any contact, even when the pair already uses v2 | A4 | Tied to W-3: closing only this path buys nothing |

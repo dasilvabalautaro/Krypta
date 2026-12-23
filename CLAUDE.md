@@ -76,12 +76,12 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   (client, E-15/E-16), task 4 (calls, E-19/E-20), task 5 (epoch-0 digests, E-12) and task 6 (E-13, the
   `V` announcement; DB v11) **done 23 Dec**, also for versionCode 11, as is 6b (messages stuck in
   `PENDING` for good, found on the way), task 7 (E-7 and two of the three E-8 defects) and task 8 (the
-  rest of E-8, and E-10; ratchet state format 4) and task 9 (E-11, the file store); next, the rest of
-  wave 3 of its §6. Never call it independent or external.
+  rest of E-8, and E-10; ratchet state format 4), task 9 (E-11, the file store) and task 10 (E-14, sizes and
+  v1 replay); next, the rest of wave 3 of its §6 (E-2/E-3, E-18, E-4/E-5/E-21, docs of E-6/E-9). Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
-  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20, §23, §24, §26, §27, §28 (and §25, one phone).
+  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20, §23, §24, §26, §27, §28, §29 (and §25, one phone).
 
 ## Rules learned the hard way
 
@@ -179,8 +179,12 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   (`RatchetPropertyTest` seed 102). Relay is v4-only (seed 504), and it alone may go down, with a fresh proposal.
 - Epoch-0 dedup digests are pinned: never pruned (W-2), and **not deleted with the contact**, because
   `S` is the same if they are re-added (E-12). They stay with an empty `conversationId` and no date, so
-  the deleted contact's PeerID does not. The rest are kept 8 days or newest 500. v1 envelopes have no
-  digest: a stored one can be replayed after clearing the chat (E-14, open).
+  the deleted contact's PeerID does not. The rest are kept 8 days or newest 500. **v1 envelopes are pinned
+  too** (E-14, 23 Dec 2026): anything `S` alone can open needs a digest that outlives the history. A test
+  that redelivers a v1 envelope to exercise something else must re-encrypt it, or the digest stops it first.
+- **Padding inside the ratchet does not cover what goes out before it** (E-14): `V` over v1 had a size of
+  its own. `R` and `V` are filled with blank lines inside the envelope (`MessageEnvelope.filled`), which
+  every published client ignores. Before relying on that for another type, read its decoder in each release.
 - ML-KEM is implicit-rejection (a tampered ciphertext gives another secret, no exception), and
   "hybrid hides bugs": a known-answer test is mandatory before any PQ code ships.
 - Code wins over the spec; fix the spec (both languages) in the same change.
@@ -235,6 +239,7 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
 - A Tamarin rule that re-produces its own state fact makes reveals chain forever.
 
 **Writing and claims**
+- A Kotlin `data class` prints the contents of its `ByteArray`s: a class holding a key overrides `toString`.
 - Understating protection is the safe direction to be wrong in. Never claim an unverified property
   (forward secrecy, independence of a review) in user-facing text, and never call an internal audit
   independent or external. `temp/` holds internal review material and is never committed.

@@ -72,6 +72,23 @@ class RatchetSessions @Inject constructor(
     suspend fun <T> persist(contact: Contact, block: suspend () -> T): T =
         locked(contact) { transactions.inTransaction(block) }
 
+    /**
+     * Como [persist], para un sobre [wire] que abrió con la **clave estática**: lo guarda una vez y apunta
+     * su huella en la misma transacción. Esa clave no cambia nunca, así que quien guardara el sobre podía
+     * volver a entregarlo en cuanto su id saliera del historial, con solo vaciar el chat (E-14 de
+     * `docs/AUDITORIA-2026-12-18.md`). Por lo mismo la huella no se poda, igual que en la época 0.
+     */
+    suspend fun <T> receiveStatic(contact: Contact, wire: ByteArray, persist: suspend () -> T): Received<T> =
+        locked(contact) {
+            val digest = digestOf(wire)
+            if (store.seen(contact.id, digest)) return@locked Received.Duplicate
+            transactions.inTransaction {
+                val value = persist()
+                store.markSeen(contact.id, digest, System.currentTimeMillis(), permanent = true)
+                Received.Opened(value)
+            }
+        }
+
     /** Sin que entre ni salga nada de [contact] mientras tanto (vaciar el chat). */
     suspend fun <T> exclusive(contact: Contact, block: suspend () -> T): T = lockFor(contact.id).withLock { block() }
 
@@ -173,7 +190,7 @@ class RatchetSessions @Inject constructor(
 
     /**
      * Olvida la sesión (al borrar el contacto). Volver a añadirlo arranca un linaje nuevo. Las huellas
-     * de la época 0 se quedan, sin nombre: `S` será la misma y podrían reproducirse (E-12).
+     * de la época 0 y de v1 se quedan, sin nombre: `S` será la misma y podrían reproducirse (E-12, E-14).
      *
      * [alongside] borra **en la misma transacción** el resto de lo suyo, el contacto incluido: desde que
      * se suelta el cerrojo, quien tenga una copia vieja ya no puede guardar nada. [before] corre antes,

@@ -48,7 +48,8 @@ data class RatchetSeenEntity(
     val digest: String,
     val seenAt: Long,
     /**
-     * Huella de un sobre de la **época 0**, que no se poda nunca (base v10, 11 oct 2026). Esa
+     * Huella de un sobre de la **época 0**, o de uno **v1** (E-14, 23 dic 2026: su clave no cambia
+     * nunca), que no se poda nunca (base v10, 11 oct 2026). Esa
      * época se rederiva del secreto compartido, así que pasada la ventana de poda el ratchet
      * volvería a abrir un sobre reproducido (W-2; A-05 de la auditoría interna). El tráfico
      * honrado en la época 0 es poco, porque se sale de ella con el primer mensaje recibido.

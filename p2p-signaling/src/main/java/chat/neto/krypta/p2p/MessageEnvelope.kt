@@ -7,7 +7,8 @@ package chat.neto.krypta.p2p
  * texto plano por líneas (va cifrado, así que su estructura no filtra nada):
  *
  *   TEXT:  "T\n<id>\n" ++ <cuerpo en bytes>     (el cuerpo puede contener cualquier byte)
- *   READ:  "R\n<id1>\n<id2>\n…"                 (acuse de lectura de esos ids)
+ *   READ:  "R\n<id1>\n<id2>\n…"                 (acuse de lectura de esos ids; las líneas en
+ *          blanco no cuentan, y sirven de relleno: ver [filled])
  *   IMAGE: "I\n<id>\n" ++ <bytes JPEG>          (imagen comprimida en línea)
  *   FMETA: "F\n<fileId>\n<total>\n<size>\n<mime>\n<name>"  (anuncia un archivo troceado)
  *   FCHNK: "K\n<fileId>\n<index>\n" ++ <bytes del trozo>   (un trozo del archivo)
@@ -20,7 +21,7 @@ package chat.neto.krypta.p2p
  *          entera, o sea que la llamada ni sonaría.
  *   REPLY: "Y\n<replyToId>\n" ++ <sobre interior>   (cita: envuelve a T/I/F/D)
  *   HELLO: "V\n<versión>[\n<la versión que tengo apuntada de ti>[\n1]]"  (anuncio de capacidad; el
- *          «1» final pide que se confirme)
+ *          «1» final pide que se confirme. Va rellenado como un acuse)
  *
  * REPLY es un **envoltorio**, no un tipo de contenido: cita el mensaje [replyToId] y dentro
  * lleva el sobre normal del mensaje que responde. Así responder funciona con cualquier
@@ -40,6 +41,12 @@ object MessageEnvelope {
 
     /** Tamaño exacto de una mitad de clave de llamada (ver `CallService.HALF_BYTES`). */
     const val CALL_KEY_HALF_BYTES = 32
+
+    /** Lo que mide un anuncio y un acuse de hasta 4 mensajes: relleno da 160 B, el primer tramo de [Padding]. */
+    private const val CONTROL_BYTES = 149
+
+    /** Lo que mide un acuse mayor. Caben los 100 ids de un lote, y relleno da 3840 B. */
+    private const val LONG_RECEIPT_BYTES = 3839
 
     sealed interface Decoded {
         /** Mensaje de chat: [id] del emisor + [body] (texto/plano en bytes). */
@@ -82,6 +89,9 @@ object MessageEnvelope {
                 r = 31 * r + (key?.contentHashCode() ?: 0)
                 return r
             }
+
+            /** Sin la mitad de clave: un `data class` imprime el contenido de sus `ByteArray`. */
+            override fun toString() = "Call($kind, $callId, $ts, clave=${key != null})"
         }
         /**
          * Cita: [inner] es el mensaje que se envía, [replyTo] el id del mensaje citado.
@@ -114,8 +124,25 @@ object MessageEnvelope {
     fun encodeText(id: String, body: ByteArray): ByteArray =
         "T\n$id\n".toByteArray(Charsets.UTF_8) + body
 
-    fun encodeRead(ids: List<String>): ByteArray =
-        ("R\n" + ids.joinToString("\n")).toByteArray(Charsets.UTF_8)
+    /**
+     * Acuse de lectura de [ids], con el tamaño redondeado a «pocos» o «muchos»: si no, decía cuántos
+     * mensajes se acababan de leer (37 B más por cada uno, o un tramo de 160 B cada cuatro con v3).
+     */
+    fun encodeRead(ids: List<String>): ByteArray = filled("R\n" + ids.joinToString("\n"))
+
+    /**
+     * [text] con saltos de línea detrás hasta [CONTROL_BYTES] o, si no cabe, hasta un múltiplo de
+     * [LONG_RECEIPT_BYTES] (E-14 de docs/AUDITORIA-2026-12-18.md). Va dentro del sobre y no en [Padding]
+     * porque así vale también por v1, que no tiene dónde decir que va relleno. Solo para `R` y `V`: todos
+     * los clientes publicados ignoran las líneas en blanco de uno y las que sobran en el otro.
+     */
+    private fun filled(text: String): ByteArray {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        val size =
+            if (bytes.size <= CONTROL_BYTES) CONTROL_BYTES
+            else (bytes.size + LONG_RECEIPT_BYTES - 1) / LONG_RECEIPT_BYTES * LONG_RECEIPT_BYTES
+        return bytes.copyOf(size).also { it.fill(NL, fromIndex = bytes.size) }
+    }
 
     fun encodeImage(id: String, jpeg: ByteArray): ByteArray =
         "I\n$id\n".toByteArray(Charsets.UTF_8) + jpeg
@@ -132,10 +159,13 @@ object MessageEnvelope {
     /**
      * Anuncia a un contacto qué versión de protocolo habla este cliente y, si se pasa [knows],
      * qué versión tenemos apuntada de él (ver [Decoded.Hello.knows]). [asks] pide que lo confirme.
+     *
+     * Mide siempre lo mismo que un acuse corto. Por v1 eran 33 B que no medía nada más, y a un nodo le
+     * bastaba con tirar esos para dejar a la pareja en la clave estática (P9 de la especificación).
      */
     fun encodeHello(protocol: Int, knows: Int? = null, asks: Boolean = false): ByteArray {
         require(!asks || knows != null) { "pedir confirmación va en la tercera línea: hace falta la segunda" }
-        return ("V\n$protocol" + (knows?.let { "\n$it" } ?: "") + (if (asks) "\n1" else "")).toByteArray(Charsets.UTF_8)
+        return filled("V\n$protocol" + (knows?.let { "\n$it" } ?: "") + (if (asks) "\n1" else ""))
     }
 
     fun encodeCall(kind: String, callId: String, ts: Long, key: ByteArray? = null): ByteArray =
@@ -165,6 +195,9 @@ object MessageEnvelope {
                 if (parts.size < 5) return null
                 val total = parts[1].toIntOrNull() ?: return null
                 val size = parts[2].toLongOrNull() ?: return null
+                // Sin id no hay archivo que juntar ni fila que guardar. `Unsupported` y no `null`, que
+                // lo pintaría como texto; lo mismo en `K`.
+                if (parts[0].isBlank()) return Decoded.Unsupported
                 Decoded.FileMeta(parts[0], parts[4], parts[3], size, total)
             }
             'K' -> {
@@ -175,6 +208,7 @@ object MessageEnvelope {
                 if (idxEnd < 0) return null
                 val fileId = String(bytes, 2, idEnd - 2, Charsets.UTF_8)
                 val index = String(bytes, idEnd + 1, idxEnd - idEnd - 1, Charsets.UTF_8).toIntOrNull() ?: return null
+                if (fileId.isBlank()) return Decoded.Unsupported
                 Decoded.FileChunk(fileId, index, bytes.copyOfRange(idxEnd + 1, bytes.size))
             }
             'V' -> {
@@ -220,8 +254,14 @@ object MessageEnvelope {
                 val replyTo = String(bytes, 2, idEnd - 2, Charsets.UTF_8)
                 if (replyTo.isBlank()) return null
                 val inner = decode(bytes.copyOfRange(idEnd + 1, bytes.size))
-                if (inner == null || inner is Decoded.Reply) return null
-                Decoded.Reply(replyTo, inner)
+                when (inner) {
+                    null, is Decoded.Reply -> null
+                    // Solo se responde con contenido: un acuse, un anuncio, una llamada o un trozo
+                    // dentro de una cita no lo manda ningún cliente.
+                    is Decoded.Text, is Decoded.Image, is Decoded.FileMeta, is Decoded.FileDescriptor,
+                    Decoded.Unsupported -> Decoded.Reply(replyTo, inner)
+                    is Decoded.Read, is Decoded.Hello, is Decoded.Call, is Decoded.FileChunk -> Decoded.Unsupported
+                }
             }
             // Sobre con forma válida pero tipo que esta versión no conoce (p. ej. un cliente
             // más nuevo): no es texto legado, así que no se pinta su cabecera cruda.
@@ -232,12 +272,14 @@ object MessageEnvelope {
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
-    /** Hex → bytes; null si no es hexadecimal par (una señal con basura no debe romper nada). */
+    /**
+     * Hex → bytes; null si no es hexadecimal par (una señal con basura no debe romper nada). Se mira
+     * carácter a carácter porque `toInt(16)` también acepta signos («-f») y dígitos de otros alfabetos.
+     */
     private fun fromHex(hex: String): ByteArray? {
         if (hex.length % 2 != 0 || hex.isEmpty()) return null
-        return runCatching {
-            ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
-        }.getOrNull()
+        if (!hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+        return ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
     }
 
     /** Parsea el prefijo común `X\n<id>\n<body>` → (id, body). */

@@ -47,6 +47,8 @@ internal class FileTransfer(
         replyTo: String? = null,
     ): Message {
         outbox.requireNotBlocked(contact)
+        // El receptor descarta la meta de un archivo de 0 B, y aquí constaba como enviado (E-14).
+        require(bytes.isNotEmpty()) { "$name está vacío" }
         // Precondición, no valor: quién cifra y con qué depende ya de [seal].
         requireNotNull(contact.sharedSecret) { "contact ${contact.id} has no shared secret" }
         val fileId = UUID.randomUUID().toString()
@@ -172,7 +174,7 @@ internal class FileTransfer(
         file: MessageEnvelope.Decoded.FileDescriptor,
         replyTo: String?,
     ): Message {
-        val bytes = file.path?.let { runCatching { fileStore.read(it) }.getOrNull() }
+        val bytes = file.path?.let { runCatching { fileStore.read(it) }.getOrNull() }?.takeIf { it.isNotEmpty() }
         if (bytes == null) {
             filesWithoutCopy.add(message.id)
             messages.updateStatus(message.id, MessageStatus.FAILED)

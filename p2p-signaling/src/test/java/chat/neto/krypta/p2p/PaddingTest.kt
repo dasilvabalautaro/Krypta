@@ -63,7 +63,8 @@ class PaddingTest {
         val corto = MessageEnvelope.encodeText("11111111-2222-3333-4444-555555555555", "vale".toByteArray())
 
         // Sin relleno se distinguen por el tamaño, que es justo el problema.
-        assertTrue("el test no probaría nada si ya midieran igual", acuse.size != hola.size)
+        // (El anuncio y el acuse corto ya miden lo mismo desde el propio sobre: E-14.)
+        assertTrue("el test no probaría nada si ya midieran igual", acuse.size != corto.size)
 
         assertEquals(160, Padding.pad(hola).size)
         assertEquals(160, Padding.pad(corto).size)
@@ -106,6 +107,33 @@ class PaddingTest {
         )
         val enLaRed = Padding.pad(sobre).size + Ratchet.HEADER_BYTES + 16 // 16 = tag de GCM
         assertTrue("$enLaRed bytes no caben en el blob de 64 KiB del buzón", enLaRed <= 64 * 1024)
+    }
+
+    /**
+     * E-14: el último tramo llegaba a 64 KiB, que es el blob entero del buzón, sin contar la cabecera ni
+     * el tag. Un texto de 64.512 a 65.433 B cabía sin rellenar y no cabía relleno, así que no se podía
+     * entregar a quien estuviera desconectado.
+     */
+    @Test
+    fun `lo que cabe en el buzon sin relleno cabe tambien relleno`() {
+        val sobrecoste = Ratchet.HEADER_BYTES + 16
+        for (n in 60_000..(64 * 1024 - sobrecoste - 1)) {
+            val enLaRed = Padding.pad(ByteArray(n)).size + sobrecoste
+            assertTrue("$n B de sobre dan $enLaRed en la red", enLaRed <= 64 * 1024)
+        }
+    }
+
+    /**
+     * El paso del tramo fino al grueso cae en 4096, que no es múltiplo de 160: el último escalón fino es
+     * 4160. No delata nada, porque lo que importa es que haya pocos tamaños y que no bajen.
+     */
+    @Test
+    fun `los tamaños posibles son una escalera fija`() {
+        val tamanos = (0 until 64 * 1024).map { Padding.pad(ByteArray(it)).size }
+        assertEquals("nunca baja", tamanos.sorted(), tamanos)
+        val fino = (1..26).map { it * 160 }
+        val grueso = (5..63).map { it * 1024 } + (64 * 1024 - Ratchet.HEADER_BYTES - 16) + 64 * 1024
+        assertEquals(fino + grueso, tamanos.distinct())
     }
 
     @Test

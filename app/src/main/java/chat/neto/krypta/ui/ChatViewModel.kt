@@ -316,7 +316,7 @@ class ChatViewModel @Inject constructor(
         replyTo: String? = null,
     ) {
         val animation = runCatching { picked.read(uri, MAX_ANIMATION_BYTES) }.getOrNull()
-        if (animation == null) {
+        if (animation == null || animation.bytes.isEmpty()) {
             _error.value = "GIF demasiado grande (máx ${MAX_ANIMATION_BYTES / (1024 * 1024)} MB) o ilegible"
             return
         }
@@ -335,6 +335,7 @@ class ChatViewModel @Inject constructor(
                 val info = picked.read(uri, MAX_FILE_BYTES)
                 when {
                     info == null -> _error.value = "No se pudo leer el archivo"
+                    info.bytes.isEmpty() -> _error.value = "El archivo está vacío"
                     else -> chat.sendFile(contact, info.name, info.mime, info.bytes, replyTo = replyTo)
                 }
             }.onFailure { _error.value = "Archivo demasiado grande (máx 8 MB) o ilegible" }

@@ -825,6 +825,9 @@ class Ratchet @Inject constructor(private val curve: Curve25519) {
         private const val KEY_BYTES = 32
         private const val NONCE_BYTES = 12
         private const val TAG_BITS = 128
+
+        /** Lo que añade el tag de GCM a cada sobre. */
+        internal const val TAG_BYTES = TAG_BITS / 8
         private const val ZERO_BYTE: Byte = 0
         private const val MESSAGE_KEY_SEED: Byte = 0x01
         private const val CHAIN_KEY_SEED: Byte = 0x02

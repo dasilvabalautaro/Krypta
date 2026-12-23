@@ -1432,6 +1432,20 @@ Arreglado el 23 dic 2026 y cubierto por tests en la JVM; detalle en
 5. - [ ] **Vaciar un chat** con adjuntos de antes y de después: los de los otros chats siguen ahí. Con un
      build de depuración, `run-as <paquete> ls files/krypta_files/received` ya no lista los de ese chat.
 
+## 29. Acuses, anuncios y mensajes repetidos (E-14) — **PENDIENTE**
+
+Arreglado el 23 dic 2026 y cubierto por tests en la JVM; detalle en
+[AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md) §4. Dos móviles, **uno con la versión de Play (1.8) y
+otro con el build nuevo**: es la única forma de ver que el relleno no molesta a un cliente anterior.
+
+1. - [ ] **Acuses, en los dos sentidos.** Mandar 1 mensaje y luego 10 seguidos con el otro chat cerrado, y
+     abrirlo: los once pasan a leído (✓✓). Repetir al revés.
+2. - [ ] **Se reconocen.** Añadirse de nuevo entre los dos: en el Diagnóstico de cada uno sale «habla
+     protocolo v4», y no aparece ninguna burbuja rara en el chat.
+3. - [ ] **Archivo vacío.** Adjuntar un archivo de 0 B: sale «El archivo está vacío» y no queda burbuja.
+4. - [ ] **Texto enorme sin conexión.** Con el otro móvil apagado, mandar un texto de unos 65.000
+     caracteres sin tildes ni emojis: queda como enviado, y llega al encenderlo.
+
 ## 10. DCUtR directo en celular (gate de NAT) — **BLOQUEADO por hardware**
 Requiere **2 SIMs de operadoras distintas** (CGNAT real). Medir si la conexión sube a
 directa (DCUtR) o se queda en relay.

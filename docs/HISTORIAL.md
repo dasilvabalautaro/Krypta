@@ -2090,3 +2090,15 @@ the conversation was in the plan as a detail, and the probe showed it mattered o
 the same id overwrote each other's file. The other surprise was next door. D-5 had made sure a known id never
 rewrites its row, but the check ran after the chunks had been stored and assembled, so the bubble stayed the
 same and the file behind it changed.
+
+**23 Dec 2026 — the size nothing else had (E-14).** The padding added in September was meant to make a read
+receipt, a version announcement and an "ok" look alike, and it did, inside the ratchet. The first
+announcement does not go through the ratchet: it is what turns it on. It went out over the static key,
+unpadded, at 33 bytes, a size no other envelope had, so a node wanting to keep two people on the old key
+knew exactly which one to drop. v1 has nowhere to say "this is padded", which is why it had been left alone.
+But every client ever published skips blank lines in a receipt and extra lines in an announcement, which
+was checked version by version in git, so the filler could go inside the envelope and no new protocol
+version was needed. The worse defect had been found on the way to E-12: a v1 envelope left no fingerprint, so
+clearing a chat was enough for a recorded one to come back. The list had one item that was not a defect
+(4096 is not a multiple of 160, and nothing depends on it); it is now a test and a sentence, so that nobody
+has to work it out again.

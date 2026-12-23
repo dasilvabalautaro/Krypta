@@ -18,7 +18,7 @@ package chat.neto.krypta.p2p
  * | Tamaño | Tramo | Sobrecoste máximo |
  * |---|---|---|
  * | ≤ 4 KiB | 160 B | 160 B |
- * | ≤ 64 KiB | 1 KiB | 1 KiB |
+ * | ≤ 64 KiB | 1 KiB, y un último escalón en [MAILBOX_MAX] | 1 KiB |
  * | > 64 KiB | ninguno | 1 B |
  *
  * Los 160 B son los de Signal, y valen por lo mismo: son el grano donde vive casi todo el
@@ -50,6 +50,14 @@ internal object Padding {
     private const val LARGE_STEP = 1024
     private const val LARGE_MAX = 64 * 1024
 
+    /**
+     * Lo más que cabe en un blob del buzón una vez cifrado (cabecera del ratchet y tag). Es un tamaño
+     * final más: sin él, un texto de más de 63 KiB saltaba a 64 KiB justos, que ya no cabían, y no se
+     * podía entregar a quien estuviera desconectado aunque sin relleno sí cupiera (E-14 de
+     * docs/AUDITORIA-2026-12-18.md).
+     */
+    private const val MAILBOX_MAX = LARGE_MAX - Ratchet.HEADER_BYTES - Ratchet.TAG_BYTES
+
     /** [plaintext] con terminador y ceros hasta el siguiente tramo. */
     fun pad(plaintext: ByteArray): ByteArray {
         val out = ByteArray(targetSize(plaintext.size + 1))
@@ -72,9 +80,13 @@ internal object Padding {
         return padded.copyOfRange(0, i)
     }
 
-    /** Tamaño final para un contenido de [needed] bytes (texto + terminador). */
+    /**
+     * Tamaño final para un contenido de [needed] bytes (texto + terminador). Es una escalera fija que
+     * nunca baja; el último escalón fino es 4160, porque [SMALL_MAX] no es múltiplo de [SMALL_STEP].
+     */
     private fun targetSize(needed: Int): Int = when {
         needed <= SMALL_MAX -> roundUp(needed, SMALL_STEP)
+        needed <= MAILBOX_MAX -> minOf(roundUp(needed, LARGE_STEP), MAILBOX_MAX)
         needed <= LARGE_MAX -> roundUp(needed, LARGE_STEP)
         else -> needed
     }

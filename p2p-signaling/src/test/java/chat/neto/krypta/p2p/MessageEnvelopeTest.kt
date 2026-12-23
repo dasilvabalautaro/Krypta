@@ -220,4 +220,92 @@ class MessageEnvelopeTest {
         val sinMitad = MessageEnvelope.decode(MessageEnvelope.encodeCall("invite", "c1", 1L))
         assertNull((sinMitad as MessageEnvelope.Decoded.Call).key)
     }
+
+    // --- E-14 de docs/AUDITORIA-2026-12-18.md ---------------------------------------------------
+
+    private fun uuids(n: Int) = List(n) { java.util.UUID.randomUUID().toString() }
+
+    /** El tamaño del acuse decía cuántos mensajes se acababan de leer. Ahora solo si son pocos o muchos. */
+    @Test
+    fun `los acuses miden solo dos tamaños y se leen igual`() {
+        for (n in 1..100) {
+            val ids = uuids(n)
+            val bytes = MessageEnvelope.encodeRead(ids)
+            assertEquals("n=$n", if (n <= 4) 149 else 3839, bytes.size)
+            assertEquals(ids, (MessageEnvelope.decode(bytes) as MessageEnvelope.Decoded.Read).ids)
+            // Así los ha leído siempre cualquier cliente publicado: las líneas en blanco no cuentan.
+            assertEquals(ids, String(bytes, 2, bytes.size - 2).split("\n").filter { it.isNotBlank() })
+        }
+        // Los ids de las filas locales (llamada perdida) son más largos: 100 no caben en el segundo.
+        assertEquals(2 * 3839, MessageEnvelope.encodeRead(List(100) { "f".repeat(64) }).size)
+        // Los dos caen en un borde del relleno, así que por v3 tampoco sobra nada.
+        assertEquals(160, Padding.pad(MessageEnvelope.encodeRead(uuids(4))).size)
+        assertEquals(3840, Padding.pad(MessageEnvelope.encodeRead(uuids(100))).size)
+    }
+
+    @Test
+    fun `el anuncio mide siempre lo que un acuse corto y un cliente anterior lo entiende`() {
+        for (bytes in listOf(
+            MessageEnvelope.encodeHello(4),
+            MessageEnvelope.encodeHello(4, knows = 3),
+            MessageEnvelope.encodeHello(4, knows = 0, asks = true),
+        )) {
+            assertEquals(MessageEnvelope.encodeRead(uuids(1)).size, bytes.size)
+            // 10 sep 2026: solo la primera línea.
+            assertEquals(4, String(bytes, 2, bytes.size - 2).substringBefore('\n').trim().toInt())
+        }
+        assertEquals(MessageEnvelope.Decoded.Hello(4), MessageEnvelope.decode(MessageEnvelope.encodeHello(4)))
+        assertEquals(MessageEnvelope.Decoded.Hello(4, knows = 3), MessageEnvelope.decode(MessageEnvelope.encodeHello(4, knows = 3)))
+    }
+
+    @Test
+    fun `un archivo sin id se descarta en vez de guardarse con el id vacio`() {
+        for (id in listOf("", "  ")) {
+            assertEquals(MessageEnvelope.Decoded.Unsupported, MessageEnvelope.decode(MessageEnvelope.encodeFileMeta(id, "a", "text/plain", 1, 1)))
+            assertEquals(MessageEnvelope.Decoded.Unsupported, MessageEnvelope.decode(MessageEnvelope.encodeFileChunk(id, 0, byteArrayOf(1))))
+        }
+    }
+
+    @Test
+    fun `una mitad de clave con signos no es hexadecimal`() {
+        for (par in listOf("+f", "-f", "\u0661\u0661")) { // el último, dígitos árabes: `toInt(16)` también los acepta
+            val linea = "C\ninvite\nc1\n1\n" + par.repeat(32)
+            assertEquals(par, MessageEnvelope.Decoded.Unsupported, MessageEnvelope.decode(linea.toByteArray()))
+        }
+        val mayusculas = "C\ninvite\nc1\n1\n" + "AB".repeat(32)
+        assertEquals(32, (MessageEnvelope.decode(mayusculas.toByteArray()) as MessageEnvelope.Decoded.Call).key!!.size)
+    }
+
+    @Test
+    fun `una cita solo envuelve contenido`() {
+        val control = listOf(
+            MessageEnvelope.encodeRead(listOf("m1")),
+            MessageEnvelope.encodeHello(4),
+            MessageEnvelope.encodeCall("invite", "c1", 1L),
+            MessageEnvelope.encodeFileChunk("f1", 0, byteArrayOf(1)),
+        )
+        for (inner in control) {
+            assertEquals(MessageEnvelope.Decoded.Unsupported, MessageEnvelope.decode(MessageEnvelope.encodeReply("q", inner)))
+        }
+        // El descriptor propio sí: es la burbuja local de un archivo que responde a algo.
+        val propio = MessageEnvelope.decode(MessageEnvelope.encodeReply("q", MessageEnvelope.encodeFileDescriptor("a", "b", 1, null)))
+        assertTrue((propio as MessageEnvelope.Decoded.Reply).inner is MessageEnvelope.Decoded.FileDescriptor)
+    }
+
+    /** Un `data class` imprime el contenido de sus `ByteArray`. */
+    @Test
+    fun `lo que lleva claves no las imprime`() {
+        val clave = ByteArray(32) { 77 }
+        val contacto = chat.neto.krypta.core.model.Contact("id", "Ana", "peer", ByteArray(0), clave)
+        val estado = Ratchet(JdkCurve25519()).initial(clave, "a", "b")
+        val textos = listOf(
+            contacto.toString(),
+            MessageEnvelope.Decoded.Call("invite", "c", 1L, clave).toString(),
+            estado.copy(rootKey = clave, sendChain = clave).toString(),
+            RatchetState.SuspendedSession(1, 1, clave, clave, clave, true, 0, 0).toString(),
+            RatchetState.PastChain(1, 1, clave, 0, null, 0).toString(),
+            RatchetState.SkippedKey(1, 1, 0, clave).toString(),
+        )
+        for (t in textos) assertTrue(t, "77, 77" !in t && "[" !in t)
+    }
 }

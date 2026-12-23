@@ -289,6 +289,9 @@ añadirlo, así que un sobre guardado volvía a entrar (E-12). Desde el 23 dic 2
 borrado, en un cajón común con el `conversationId` vacío y sin fecha: la huella hace falta, saber de
 quién era no, y el `conversationId` es el PeerID de alguien a quien el usuario acaba de borrar.
 
+Lo mismo pasaba por el camino v1, que ni siquiera apuntaba huella: bastaba con **vaciar el chat**. Desde
+el 23 dic 2026 la apunta, y fijada, porque la clave estática se puede rederivar siempre (E-14).
+
 Queda sin hacer la otra salida posible: rechazar de plano los sobres de época 0 cuyo linaje ya no
 es el vigente y que llegan cuando la sesión lleva épocas avanzadas.
 
@@ -375,6 +378,14 @@ se anuncia*. **Regla: una versión nueva no es el umbral de nada; cada capacidad
 reconocible** (48 KiB rellenados a un tramo de 1 KiB siguen siendo 48 KiB, y una ráfaga sigue
 pareciendo un archivo) y una foto sigue distinguiéndose de un texto. Para eso hace falta tráfico
 de relleno y batching, que es otra cosa y no está hecha.
+
+**Tres correcciones del 23 dic 2026** (E-14). El último tramo llegaba a 64 KiB, que es el blob entero del
+buzón sin contar los 102 B de cabecera y tag: lo que pasaba de 64.512 B cabía sin relleno y con él no,
+así que hay un escalón más, en 65.434. Un acuse seguía diciendo cuántos mensajes se leyeron, un tramo
+cada cuatro; ahora solo hay dos tamaños. Y la decisión 1 de arriba tiene una excepción: por v1 no hay
+dónde marcar el relleno, y justo por ahí sale el primer anuncio, que medía 33 B y era el único sobre de ese
+tamaño. Acuses y anuncios van rellenos **dentro del sobre**, con líneas en blanco que todos los clientes
+publicados ya ignoraban.
 
 Cubierto por `PaddingTest` (los bordes de tramo, el contenido que se parece al relleno, el
 sobrecoste acotado y que un trozo relleno **siga cabiendo** en el blob de 64 KiB del buzón) y

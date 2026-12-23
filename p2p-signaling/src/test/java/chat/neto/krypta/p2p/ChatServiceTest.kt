@@ -1373,7 +1373,10 @@ class ChatServiceTest {
         assertEquals(MessageStatus.READ, rxMessages.saved.single().status)
 
         // El emisor lo reenvía entero (mismo fileId, sobres nuevos en el buzón).
-        envs.forEachIndexed { i, e -> assertTrue("se acusa", processor(contact.peerId, e, "env-bis-$i", 900L + i)) }
+        envs.forEachIndexed { i, e ->
+            val nuevo = cipher.encrypt(secret, cipher.decrypt(secret, e)) // los mismos bytes los pararía la huella
+            assertTrue("se acusa", processor(contact.peerId, nuevo, "env-bis-$i", 900L + i))
+        }
 
         val fila = rxMessages.saved.single()
         assertEquals("sigue leído", MessageStatus.READ, fila.status)
@@ -4117,6 +4120,104 @@ class ChatServiceTest {
             val fila = r.messages.saved.any { it.id == "f1" }
             val borrado = r.files.deleted.any { it.first == "f1" }
             assertTrue("o está entero o no está: fila=$fila borrado=$borrado", fila != borrado)
+        }
+    }
+
+    // --- Sobres v1 y tamaños (E-14, docs/AUDITORIA-2026-12-18.md) ------------------------------
+
+    /**
+     * La clave estática es la misma siempre, así que un sobre v1 guardado se abre otra vez. Lo único que
+     * lo paraba era el id del mensaje en el historial, y vaciar el chat lo borra.
+     */
+    @Test
+    fun `un sobre v1 no se puede reproducir tras vaciar el chat ni tras borrar al contacto`() = runTest {
+        kotlinx.coroutines.runBlocking {
+            val r = Receptor(contact)
+            val texto = cipher.encrypt(secret, MessageEnvelope.encodeText("t1", "hola".toByteArray()))
+            val meta = cipher.encrypt(secret, MessageEnvelope.encodeFileMeta("f1", "a.txt", "text/plain", 3, 1))
+            val trozo = cipher.encrypt(secret, MessageEnvelope.encodeFileChunk("f1", 0, byteArrayOf(1, 2, 3)))
+            for (wire in listOf(texto, meta, trozo)) assertTrue(r.buzon(wire))
+            assertEquals(r.rastro(), listOf("t1", "f1"), r.messages.saved.map { it.id })
+
+            r.chat.clearConversation(contact)
+            for (wire in listOf(texto, meta, trozo)) assertTrue("se confirma, para que no vuelva", r.buzon(wire))
+            assertEquals("tras vaciar", emptyList<String>(), r.messages.saved.map { it.id })
+
+            r.chat.deleteContact(contact)
+            r.contacts.upsert(contact)
+            for (wire in listOf(texto, meta, trozo)) r.buzon(wire)
+            assertEquals("tras borrar y volver a añadir", emptyList<String>(), r.messages.saved.map { it.id })
+        }
+    }
+
+    /** La huella va con el mensaje: si no se guardó, no se apunta, y la reentrega lo trae. */
+    @Test
+    fun `por v1 un fallo al guardar no deja huella y la reentrega lo guarda`() = runTest {
+        kotlinx.coroutines.runBlocking {
+            val r = Receptor(contact)
+            val wire = cipher.encrypt(secret, MessageEnvelope.encodeText("t1", "hola".toByteArray()))
+            r.messages.failOnSave = true
+            assertFalse(r.buzon(wire))
+            assertTrue("sin huella", r.store.seen.isEmpty())
+            r.messages.failOnSave = false
+            assertTrue(r.buzon(wire))
+            assertEquals(listOf("t1"), r.messages.saved.map { it.id })
+        }
+    }
+
+    /** Un anuncio v1 grabado servía para sacarnos un eco cada cinco minutos, para siempre. */
+    @Test
+    fun `un anuncio v1 repetido se contesta una sola vez`() = runTest {
+        conRatchet {
+            kotlinx.coroutines.runBlocking {
+                var ahora = System.currentTimeMillis()
+                val r = Receptor()
+                r.chat.clock = { ahora }
+                val anuncio = cipher.encrypt(
+                    secret, MessageEnvelope.encodeHello(ChatService.PROTOCOL_VERSION, knows = 0, asks = true),
+                )
+                repeat(5) {
+                    assertTrue(r.buzon(anuncio))
+                    ahora += 2 * ChatService.REHOOK_MIN_INTERVAL_MS
+                }
+                assertEquals(r.rastro(), 1, r.signaling.sentAll.size)
+            }
+        }
+    }
+
+    /**
+     * Por v1 no hay relleno, y un anuncio medía 33 B: un nodo podía tirar justo esos y mantener a la
+     * pareja en v1 (P9). Ahora mide lo que un acuse de lectura corto, que es lo más corriente.
+     */
+    @Test
+    fun `por v1 un anuncio mide lo mismo que un acuse de lectura`() = runTest {
+        val messages = FakeMessages()
+        val signaling = FakeSignaling()
+        val chat = ChatService(signaling, cipher, messages, FakeContacts(listOf(contact)), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+        chat.announceCapabilities()
+        val anuncio = signaling.sentAll.single().size
+        for (n in 1..4) {
+            signaling.sentAll.clear()
+            repeat(n) {
+                val id = java.util.UUID.randomUUID().toString()
+                messages.saved.add(
+                    Message(id, contact.id, contact.id, MessageEnvelope.encodeText(id, "h".toByteArray()), 1L, MessageStatus.DELIVERED),
+                )
+            }
+            chat.markConversationRead(contact)
+            assertEquals("acuse de $n", anuncio, signaling.sentAll.single().size)
+        }
+    }
+
+    /** El receptor descarta un archivo de 0 B, así que decir «enviado» era mentira. */
+    @Test
+    fun `un archivo vacio no se da por enviado`() = runTest {
+        kotlinx.coroutines.runBlocking {
+            val r = Receptor(contact)
+            val error = runCatching { r.chat.sendFile(contact, "nada.txt", "text/plain", ByteArray(0)) }.exceptionOrNull()
+            assertTrue("$error", error is IllegalArgumentException)
+            assertTrue(r.messages.saved.isEmpty())
+            assertTrue(r.signaling.sentAll.isEmpty())
         }
     }
 }

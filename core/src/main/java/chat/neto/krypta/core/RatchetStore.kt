@@ -34,8 +34,9 @@ interface RatchetStore {
 
     /**
      * Apunta la huella como procesada, podando las más viejas de esa conversación. Con
-     * [permanent] no se poda nunca: es lo que se usa para los sobres de la época 0, que se
-     * rederiva del secreto compartido y sin esto se podría reproducir pasada la ventana.
+     * [permanent] no se poda nunca: es lo que se usa para lo que se puede abrir siempre con el
+     * secreto compartido (la época 0 y los sobres v1), que sin esto se podría reproducir pasada la
+     * ventana.
      */
     suspend fun markSeen(conversationId: String, digest: String, at: Long, permanent: Boolean = false)
 }

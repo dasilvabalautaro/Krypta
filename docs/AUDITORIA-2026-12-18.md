@@ -93,7 +93,7 @@ del §6.
 | E-11 | `DiskFileStore`: `fileId` = `sent`/`staging`, colisiones entre chats, 32 MiB en memoria | Media | Medio | Reproducido y arreglado (23 dic 2026) | 9 |
 | E-12 | `deleteSession` borra las huellas fijadas de la época 0; bloqueos de linaje | Media | Medio | Borrado confirmado; los bloqueos sin verificar | 5 (y 7) |
 | E-13 | Un `V` suprimido congela la versión; `announcedProtocol` sin `MAX` | Media | Medio | Confirmado | 6 |
-| E-14 | `V` estático sin relleno (33 B); bordes del relleno; validación de sobres | Baja | Bajo | Sin verificar | Oleada 3 |
+| E-14 | `V` estático sin relleno (33 B); bordes del relleno; validación de sobres; reproducción por v1 | Baja | Bajo | **Confirmado y arreglado** (23 dic 2026), salvo `SMALL_MAX`, que no era un defecto | Oleada 3 |
 | E-15 | `FindPeers` conecta sin pasar por el filtro; bloquear no cierra conexiones | Media | Medio | Confirmado; hecho | 3 ✅ |
 | E-16 | Avisos del nodo: una etiqueta tumba la suscripción de otro; bloqueados en `inboxLabels` | Media | Medio | Confirmado; hecho | 2 ✅ y 3 ✅ |
 | E-17 | Buzón del nodo: tope de disco solo cada hora; cubo global de retiradas | Media | Medio | Confirmado; nodo hecho | 2 ✅ |
@@ -330,7 +330,7 @@ completaba un archivo anunciado de 4. Ahora:
   reenviar.
 
 **Queda abierto:** un contacto puede dejar a medias muchos archivos distintos y ocupar disco hasta el
-barrido de 24 h, que solo corre cuando llega otra pieza. El `fileId` en blanco va con E-14.
+barrido de 24 h, que solo corre cuando llega otra pieza. El `fileId` en blanco fue con E-14 (tarea 10).
 
 ### E-12 (Medio) — Las huellas fijadas se borran con el contacto
 
@@ -360,7 +360,7 @@ Ana, la vuelve a añadir, se le reentrega el primer sobre y el mensaje borrado r
   `RatchetSeenPruneSqlTest`.
 
 **Queda abierto** (W-2 de la especificación): el `.krbk` no lleva huellas, y las anteriores a la base v10
-no están fijadas. El caso v1, que se encontró al hacer esto, está en E-14.
+no están fijadas. El caso v1, que se encontró al hacer esto, se arregló con E-14 (tarea 10).
 
 ### E-13 (Medio, confirmado) — Un anuncio suprimido congela la versión
 
@@ -422,20 +422,36 @@ móvil: PRUEBAS-PENDIENTES §25.
 historial, y vaciar lo borra. Comprobado con una sonda en la JVM (recibir, vaciar, volver a entregar:
 reaparece). Afecta a los mensajes que se cruzaron sin ratchet, y a cualquiera que hubiera guardado uno,
 porque v1 se acepta siempre (W-5). **Arreglo posible:** apuntar también la huella de los sobres v1,
-fijada. Va con el resto de E-14.
+fijada.
 
-Sin verificar todavía:
+**Hecho el 23 dic 2026 (tarea 10).** Todo se reprodujo con tests antes de arreglarlo (doce, que fallaban
+con el código anterior), menos un punto que no era un defecto:
 
-- `sendStatic` envía el `V` sin relleno (33 B exactos), y como el camino v1 no deduplica, se
-  puede repetir para provocar un eco cada 5 min. Desde E-13 también el `V` que pide confirmación (35 B
-  por v1), con el mismo tope.
-- `SMALL_MAX = 4096` no es múltiplo de 160.
-- Los textos de 64.512–65.535 B, ya rellenos, no caben en el buzón.
-- Los acuses de lectura crecen por escalones.
-- `F`/`K` aceptan `fileId` en blanco, `fromHex` acepta signos y `Y` puede envolver sobres de
-  control.
-- Un archivo de 0 B queda como enviado y el receptor lo descarta.
-- `Contact.toString()` imprimiría `sharedSecret`.
+| Sospecha | Resultado | Ahora |
+|---|---|---|
+| Un sobre v1 se reproduce tras vaciar el chat | Confirmado; también los archivos, y al borrar y volver a añadir al contacto | Cada sobre v1 deja su huella, fijada, en la transacción que lo guarda (`RatchetSessions.receiveStatic`) |
+| Un `V` por v1 repetido provoca un eco cada 5 min | Confirmado | Lo para esa misma huella: se contesta una vez |
+| El `V` por v1 mide 33 B exactos | Confirmado: nada más medía eso, y tirarlo bastaba para dejar a la pareja en v1 (P9) | Mide 149 B dentro del cifrado, como un acuse corto |
+| Los acuses crecen por escalones | Confirmado: 37 B por mensaje en v1 y v2, un tramo cada cuatro en v3 | Dos tamaños: hasta 4 mensajes, y más |
+| Los textos de 64.512–65.535 B, rellenos, no caben en el buzón | Confirmado, hasta 65.433 B; los mayores no cabían de ninguna manera | Un escalón más, en 65.434 B |
+| `SMALL_MAX = 4096` no es múltiplo de 160 | **No es un defecto.** El último escalón fino es 4160 y los tamaños posibles siguen siendo una lista fija | Escrito y fijado con un test |
+| `F`/`K` con `fileId` en blanco | Confirmado | `Unsupported` |
+| `fromHex` acepta signos | Confirmado, y también dígitos de otros alfabetos | Solo `0-9a-fA-F` |
+| `Y` puede envolver sobres de control | Confirmado, sin nada que ganar: el mismo contacto puede mandarlos sueltos | Solo contenido |
+| Un archivo de 0 B consta como enviado | Confirmado | No se envía, y se dice «El archivo está vacío» |
+| `Contact.toString()` imprime `sharedSecret` | Confirmado. No hay ninguna línea de registro que lo hiciera | No lo imprime; tampoco las claves del ratchet ni la mitad de clave de una llamada |
+
+El relleno de `V` y `R` son líneas en blanco dentro del sobre. Se miró el decodificador de cada versión
+publicada: todas las ignoran, así que no hace falta versión de protocolo nueva.
+
+**Queda abierto:**
+
+- Los sobres v1 recibidos **antes** de actualizar no tienen huella, y el `.krbk` no lleva ninguna (W-2).
+- Con un contacto que ya habla v2, un `V` por la clave estática se sigue distinguiendo: no lleva
+  cabecera de ratchet. Solo sale así cuando uno de los dos ha perdido la sesión.
+- Quien suprime puede guiarse por el momento en que sale un anuncio, no solo por el tamaño.
+- Las huellas v1 no se podan. Con un contacto que no actualice nunca son unos 300 B por sobre
+  (estimado, sin medir), también por cada trozo de archivo.
 
 ### E-15 (Medio, confirmado) — `FindPeers` se salta el filtro de conexiones
 
@@ -667,4 +683,5 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 7 | Cambios de linaje sin pérdidas, E-7 (y dos defectos de E-8) | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian; estado del ratchet en formato 3). Falta en móvil: PRUEBAS-PENDIENTES §26. Llega a los usuarios con el versionCode 11 |
 | 8 | Lo que queda de E-8, y E-10 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian; estado del ratchet en formato 4). Falta en móvil: PRUEBAS-PENDIENTES §27. Llega a los usuarios con el versionCode 11 |
 | 9 | Nombres del almacén de archivos, E-11 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Falta en móvil: PRUEBAS-PENDIENTES §28. Llega a los usuarios con el versionCode 11 |
-| — | Resto de la oleada 3 (E-2/E-3, E-14, E-18, E-4/E-5/E-21, documentación de E-6/E-9) y cierre | Pendiente |
+| 10 | Tamaños, validación y reproducción por v1, E-14 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Falta en móvil: PRUEBAS-PENDIENTES §29. Llega a los usuarios con el versionCode 11 |
+| — | Resto de la oleada 3 (E-2/E-3, E-18, E-4/E-5/E-21, documentación de E-6/E-9) y cierre | Pendiente |

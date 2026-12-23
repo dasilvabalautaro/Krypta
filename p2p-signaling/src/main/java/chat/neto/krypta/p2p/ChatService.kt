@@ -993,7 +993,12 @@ class ChatService @Inject constructor(
             if (parecíaRatchet && !caps.relayIfBehind(contact, ciphertext)) caps.rehook(contact)
             return null
         }
-        return sessions.persist(contact) { persistEnvelope(contact, plain, mailboxId, ts, afterCommit) }
+        return when (
+            val recibido = sessions.receiveStatic(contact, ciphertext) { persistEnvelope(contact, plain, mailboxId, ts, afterCommit) }
+        ) {
+            is RatchetSessions.Received.Opened -> recibido.value
+            RatchetSessions.Received.Duplicate -> null // ya se procesó: se confirma, como en v2
+        }
     }
 
     /**
