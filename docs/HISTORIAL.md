@@ -1938,3 +1938,12 @@ connections per IP is in force on the nodes, so the ninth phone behind a carrier
 through `wss/443`. Deployed the same day, Dallas first. The usual probes can't tell the old binary
 from the new one, so a throwaway one did: two peers on one label coexisted in Dallas while São Paulo,
 still on the old binary, cut the first one; after its deploy it passed there too.
+
+**23 Dec 2026 — a panic that no machine at hand could show (E-1).** `VideoStream.ReadFrame` built its
+4-byte length in an `int`. On the 32-bit ABIs in the AAB, a header of `0x80000000` or more came out
+negative, slipped under the 1 MiB cap and made `make` panic, which kills the app; only the contact on
+the other end of a call could send it. The fix is one line, but the new test passed on the old code:
+the Mac is 64-bit and cannot run 32-bit binaries, the TECNO is arm64-only, and the SDK's x86 image had
+lost its `system.img`. What worked was the emulator booting its x86_64 Android kernel with a tiny
+initramfs holding the test built for `linux/386`: the old code panicked, the fixed one rejected the
+header.

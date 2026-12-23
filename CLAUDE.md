@@ -61,7 +61,8 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   [docs/AUDITORIA-2026-12-18.md](docs/AUDITORIA-2026-12-18.md): an **internal AI-assisted review**
   of `52a36a2` (read-only, nothing executed), findings **E-1…E-21** with our spot checks, revised
   severities and a numbered plan (§6). Agreed order: task 2 (node, E-16/E-17; **done and deployed to
-  both VPS 23 Dec**) and task 1 (E-1), then back to D-1/D-2 and §13, then the rest. Never call it independent or external.
+  both VPS 23 Dec**) and task 1 (E-1, **done 23 Dec**; ships with versionCode 11, so Play's 1.8 still
+  has the bug), then back to D-1/D-2 and §13, then the rest. Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
@@ -159,6 +160,10 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   `serviceOf<JavaToolchainService>()`.
 - A live probe that judges by its own `Connect` result lies: the far side can close a moment later.
   Read the far side's counters.
+- Go's `int` is 32-bit signed on `armeabi-v7a` and `x86`: read a wire length as `uint32` and compare
+  it before converting (E-1). A 64-bit test run cannot show that bug; build the test with
+  `GOOS=linux GOARCH=386 CGO_ENABLED=0 go test -c` and run it on a 32-bit-capable kernel (the TECNO
+  is arm64-only and macOS runs no 32-bit code).
 - macOS has no `timeout`; a `timeout N cmd` fails instantly and leaves stale results.
 - `llvm-strings | grep -q` under `pipefail` fails on a match (SIGPIPE): grep a file.
 - QUIC connections do not show in `adb shell ss -tn`; the Diagnóstico `relay:` line says the transport.

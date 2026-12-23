@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"crypto/sha512"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -925,7 +926,9 @@ func (v *VideoStream) ReadFrame() ([]byte, error) {
 	if _, err := io.ReadFull(v.r, hdr[:]); err != nil {
 		return nil, err
 	}
-	n := int(hdr[0])<<24 | int(hdr[1])<<16 | int(hdr[2])<<8 | int(hdr[3])
+	// Sin signo, y comparando antes de convertir: en las ABI de 32 bits un int con el bit alto
+	// encendido sale negativo, pasa el tope y make provoca un panic que tumba la app (E-1).
+	n := binary.BigEndian.Uint32(hdr[:])
 	if n > videoMaxFrame {
 		return nil, fmt.Errorf("frame de vídeo anunciado de %d bytes excede 1 MiB", n)
 	}

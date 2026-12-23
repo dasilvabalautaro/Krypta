@@ -1,7 +1,10 @@
 package bridge
 
 import (
+	"bufio"
 	"bytes"
+	"encoding/binary"
+	"strings"
 	"testing"
 	"time"
 )
@@ -77,5 +80,39 @@ func TestVideoStreamEcho(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("B nunca recibió el stream entrante")
+	}
+}
+
+// TestVideoReadFrameCabeceraHostil: una longitud anunciada por encima del tope es un error,
+// nunca un panic, que tumbaría el proceso entero de la app (E-1 de docs/AUDITORIA-2026-12-18.md).
+// En las ABI de 32 bits (armeabi-v7a, x86) el int de Go tiene 32 bits con signo, y una longitud
+// con el bit alto encendido salía negativa y pasaba el tope.
+//
+// Ojo: en 64 bits este test pasa también con el código viejo. Para que valga hay que ejecutarlo
+// en 32 bits: GOOS=linux GOARCH=386 CGO_ENABLED=0 go test -c, y correr el binario en un Linux (o
+// un emulador de Android) x86 cuyo kernel acepte código i386.
+func TestVideoReadFrameCabeceraHostil(t *testing.T) {
+	read := func(n uint32, payload []byte) ([]byte, error) {
+		raw := append(binary.BigEndian.AppendUint32(nil, n), payload...)
+		v := &VideoStream{r: bufio.NewReader(bytes.NewReader(raw))}
+		return v.ReadFrame()
+	}
+	for _, n := range []uint32{videoMaxFrame + 1, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF} {
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Errorf("cabecera %#x: panic: %v", n, r)
+				}
+			}()
+			if _, err := read(n, nil); err == nil || !strings.Contains(err.Error(), "excede") {
+				t.Errorf("cabecera %#x: err = %v, quería el rechazo por tamaño", n, err)
+			}
+		}()
+	}
+
+	// El tope justo sigue entrando.
+	full := bytes.Repeat([]byte{0x42}, videoMaxFrame)
+	if got, err := read(videoMaxFrame, full); err != nil || !bytes.Equal(got, full) {
+		t.Fatalf("frame de 1 MiB justo: %d bytes, err = %v", len(got), err)
 	}
 }

@@ -80,7 +80,7 @@ del §6.
 
 | E-n | Tema | Informe | Revisada | Estado al 23 dic | Tarea |
 |---|---|---|---|---|---|
-| E-1 | `VideoStream.ReadFrame` lee la longitud con un `int` con signo: panic en 32 bits | Alta | **Medio** | Confirmado (lectura) | 1 |
+| E-1 | `VideoStream.ReadFrame` lee la longitud con un `int` con signo: panic en 32 bits | Alta | **Medio** | Reproducido y arreglado | 1 ✅ |
 | E-2 | Carrera al crear la clave de adjuntos (`FileVault`/`KeystoreVault`) | Media | **Informativo** | No alcanzable hoy | Oleada 3 |
 | E-3 | Claves raíz guardadas con `.apply()`; `exitProcess(0)` tras importar `.krbk` | Media | **Bajo-Medio** | En el código; probabilidad sin medir | Oleada 3 |
 | E-4 | La identidad cae a claro si falla el Keystore, sin avisar | Baja | Bajo | Código confirmado; el modelo de seguridad no lo dice | Oleada 3 |
@@ -121,6 +121,15 @@ panic que tumba el proceso. El audio lee 2 bytes y no tiene el problema.
 está hablando, y solo en móviles de 32 bits. El arreglo cuesta una línea, así que va primero
 igualmente: `binary.BigEndian.Uint32`, comparar antes de convertir y un test con `0x80000000`
 y `0xFFFFFFFF`.
+
+**Hecho el 23 dic 2026 (tarea 1).** Reproducido antes de tocar nada, con el test compilado para
+`linux/386` y ejecutado sobre un kernel de Android x86: las dos cabeceras daban
+`panic: makeslice: len out of range`. Con el arreglo se rechazan como cualquier longitud por encima
+de 1 MiB, y el tope justo sigue entrando. **En 64 bits el test pasa también con el código viejo**,
+así que ejecutarlo solo en el Mac no protege de que vuelva. Es el único punto del puente que armaba
+una longitud de 4 bytes. No se ha probado en un móvil de 32 bits. El arreglo va en el AAR, así
+que **la 1.8 publicada en Play sigue teniendo el fallo** hasta el versionCode 11. Test:
+`TestVideoReadFrameCabeceraHostil`.
 
 ### E-2 (Informativo, no alcanzable hoy) — Carrera al crear la clave de adjuntos
 
@@ -437,7 +446,7 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | # | Tarea | Estado |
 |---|---|---|
 | 0 | Este documento | ✅ 23 dic 2026 |
-| 1 | E-1 | Pendiente |
+| 1 | E-1 | ✅ 23 dic 2026 (código y test en 32 bits); llega a los usuarios con el versionCode 11 |
 | 2 | Nodo, E-16/E-17 (código y tests) | ✅ 23 dic 2026 (la parte del nodo) |
 | 2b | Despliegue en los dos VPS | ✅ 23 dic 2026. Sonda de E-16 en vivo: fallaba en São Paulo antes de desplegar; pasa en los dos nodos, por TCP y `wss` |
 | 3 | Cliente, E-15/E-16 | Pendiente |
