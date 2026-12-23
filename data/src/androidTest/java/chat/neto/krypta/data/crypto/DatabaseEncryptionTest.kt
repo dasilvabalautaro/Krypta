@@ -98,6 +98,148 @@ class DatabaseEncryptionTest {
         assertFalse(db.exists())
     }
 
+    // --- Cortes a mitad (tarea 16 de docs/AUDITORIA-2026-12-18.md) ---
+
+    /**
+     * Clave en el formato directo de SQLCipher (`x'…'`), que se salta la derivación. Estos tests
+     * abren la base muchas veces, y HiOS congela el paquete de pruebas a los ~5 s de arrancar.
+     */
+    private val claveDirecta = ("x'" + "0123456789abcdef".repeat(4) + "'").toByteArray(Charsets.US_ASCII)
+
+    /** El proceso muere: lo que venga después en `encryptInPlace` no llega a ejecutarse. */
+    private class Muerte : RuntimeException("proceso muerto")
+
+    private val renombraYMuere = { nueva: File, vieja: File ->
+        check(nueva.renameTo(vieja))
+        throw Muerte()
+    }
+
+    /**
+     * Deja en [db] lo que deja un proceso que muere con la base abierta: el fichero y su diario
+     * tal como estaban. Se copian con la base de origen abierta, porque al cerrarla SQLite los
+     * recogería. [preparar] recibe la base de origen y la deja en el estado que se quiere copiar.
+     */
+    private fun dejarComoTrasMorir(sufijos: List<String>, preparar: (android.database.sqlite.SQLiteDatabase) -> Unit) {
+        val viva = File(ctx.cacheDir, "prueba-cifrado-viva.db")
+        val restos = listOf("", "-wal", "-shm", "-journal")
+        restos.forEach { File(viva.path + it).delete() }
+        val origen = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(viva, null)
+        try {
+            preparar(origen)
+            sufijos.forEach { File(viva.path + it).copyTo(File(db.path + it), overwrite = true) }
+        } finally {
+            origen.close()
+            restos.forEach { File(viva.path + it).delete() }
+        }
+    }
+
+    private fun insertar(base: android.database.sqlite.SQLiteDatabase, ids: IntRange) {
+        base.beginTransaction()
+        ids.forEach { base.execSQL("INSERT INTO messages VALUES ($it, 'mensaje en claro $it')") }
+        base.setTransactionSuccessful()
+        base.endTransaction()
+    }
+
+    /** 500 filas en modo WAL; las [enLaBase] primeras ya volcadas al fichero, el resto solo en el `-wal`. */
+    private fun crearConWal(enLaBase: Int, sufijos: List<String> = listOf("", "-wal")) {
+        dejarComoTrasMorir(sufijos) { base ->
+            check(base.enableWriteAheadLogging())
+            base.rawQuery("PRAGMA wal_autocheckpoint = 0", null).use { it.moveToFirst() }
+            base.execSQL("CREATE TABLE messages (id INTEGER PRIMARY KEY, body TEXT)")
+            base.version = 6
+            if (enLaBase > 0) insertar(base, 1..enLaBase)
+            base.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+            insertar(base, enLaBase + 1..500)
+        }
+        assertTrue("sin nada en el -wal el test no prueba nada", File(db.path + "-wal").length() > 0)
+    }
+
+    /** Un arranque entero, con la base en WAL como la abre Room. Devuelve los textos que se leen. */
+    private fun arrancarYLeer(): List<String> {
+        DatabaseEncryption.encryptInPlace(db, claveDirecta)
+        SqlCipher.load()
+        val base = net.zetetic.database.sqlcipher.SQLiteDatabase.openOrCreateDatabase(db, claveDirecta, null, null)
+        try {
+            base.enableWriteAheadLogging()
+            assertEquals(6, base.version)
+            return base.rawQuery("SELECT body FROM messages ORDER BY id", null).use { c ->
+                buildList { while (c.moveToNext()) add(c.getString(0)) }
+            }
+        } finally {
+            base.close()
+        }
+    }
+
+    private fun comprobarTresArranques() {
+        val esperado = (1..500).map { "mensaje en claro $it" }
+        repeat(3) { n -> assertEquals("arranque ${n + 1}", esperado, arrancarYLeer()) }
+        assertFalse(DatabaseEncryption.needsEncrypting(db))
+        listOf("", "-wal", "-shm", "-journal").map { File(db.path + it) }.filter { it.exists() }.forEach {
+            assertFalse(
+                "queda texto en claro en ${it.name}",
+                it.readBytes().toString(Charsets.ISO_8859_1).contains("mensaje en claro"),
+            )
+        }
+    }
+
+    private fun cifrarMuriendo(sustituir: (File, File) -> Boolean) {
+        try {
+            DatabaseEncryption.encryptInPlace(db, claveDirecta, sustituir)
+        } catch (_: Muerte) {
+            return
+        }
+        org.junit.Assert.fail("el corte no llegó a ocurrir")
+    }
+
+    @Test
+    fun morirTrasSustituirConTodoEnElWalNoPierdeNada() {
+        crearConWal(enLaBase = 0)
+        cifrarMuriendo(renombraYMuere)
+        comprobarTresArranques()
+    }
+
+    @Test
+    fun morirTrasSustituirConParteEnElWalNoPierdeNada() {
+        crearConWal(enLaBase = 400)
+        cifrarMuriendo(renombraYMuere)
+        comprobarTresArranques()
+    }
+
+    @Test
+    fun morirAntesDeSustituirDejaLaBaseViejaEntera() {
+        crearConWal(enLaBase = 400, sufijos = listOf("", "-wal", "-shm"))
+        cifrarMuriendo { _, _ -> throw Muerte() }
+        assertTrue(DatabaseEncryption.needsEncrypting(db))
+        comprobarTresArranques()
+    }
+
+    @Test
+    fun siNoSePuedeSustituirLaBaseViejaSigueAhi() {
+        crearConWal(enLaBase = 400)
+        val fallo = runCatching { DatabaseEncryption.encryptInPlace(db, claveDirecta) { _, _ -> false } }
+        assertTrue(fallo.exceptionOrNull() is IllegalStateException)
+        assertTrue("no se borra la única copia que hay", DatabaseEncryption.needsEncrypting(db))
+        comprobarTresArranques()
+    }
+
+    /** Los móviles con poca memoria no usan WAL: ahí lo que queda es un `-journal` por deshacer. */
+    @Test
+    fun unDiarioDeTransaccionAMediasSeDeshaceAntesDeCopiar() {
+        dejarComoTrasMorir(listOf("", "-journal")) { base ->
+            base.rawQuery("PRAGMA journal_mode = DELETE", null).use { it.moveToFirst() }
+            base.execSQL("CREATE TABLE messages (id INTEGER PRIMARY KEY, body TEXT)")
+            base.version = 6
+            insertar(base, 1..500)
+            // Con la caché mínima, los cambios sin confirmar ya se escriben en el fichero.
+            base.execSQL("PRAGMA cache_size = 1")
+            base.beginTransaction()
+            base.execSQL("UPDATE messages SET body = 'a medias ' || id")
+        }
+        assertTrue("el fichero debe llevar cambios sin confirmar", db.readBytes().toString(Charsets.ISO_8859_1).contains("a medias"))
+        cifrarMuriendo(renombraYMuere)
+        comprobarTresArranques()
+    }
+
     /** Compara la cabecera: el resto del fichero puede variar por el diario de SQLite. */
     private fun assertArrayEqualsPrefijo(esperado: ByteArray, real: ByteArray) {
         val n = minOf(64, esperado.size, real.size)

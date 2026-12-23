@@ -437,10 +437,11 @@ Notas:
   se hace una sola vez al arrancar, sobre un fichero aparte, y **solo sustituye el original tras
   comprobar que la copia tiene las mismas tablas y las mismas filas**: el historial de mensajes
   no tiene copia de seguridad de ninguna clase, así que ahí no vale el "casi seguro".
-  **Límite conocido** (E-6 de [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md), 23 dic 2026, sin
-  arreglar): si el proceso muere justo entre esa sustitución y el borrado del diario (`-wal`) de la base
-  vieja, el arranque siguiente mezcla los dos y **se pierden los contactos y el historial**, que además
-  pueden volver a quedar en claro en el disco. Solo puede pasar una vez, al actualizar desde la 1.5 o anterior.
+  **Hasta la 1.8** (E-6 de [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md)), si el proceso moría justo
+  entre esa sustitución y el borrado del diario (`-wal`) de la base vieja, el arranque siguiente mezclaba los
+  dos y **se perdían los contactos y el historial**, que además podían volver a quedar en claro en el disco.
+  Solo podía pasar una vez, al actualizar desde la 1.5 o anterior. Arreglado el 23 dic 2026 (sin publicar
+  todavía): el diario se vuelca y se borra **antes** de sustituir.
 - **Los adjuntos de `krypta_files/` también van cifrados** desde el 9 sep 2026 (AES-256-GCM,
   clave envuelta en el Keystore). Krypta los descifra en memoria para pintarlos o
   reproducirlos, así que no queda una copia en claro en disco — salvo cuando el usuario elige

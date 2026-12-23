@@ -85,7 +85,7 @@ del §6.
 | E-3 | Claves raíz guardadas con `.apply()`; `exitProcess(0)` tras importar `.krbk` | Media | **Bajo-Medio** | Arreglado; la probabilidad no se midió | 12 ✅ |
 | E-4 | La identidad cae a claro si falla el Keystore, sin avisar | Baja | Bajo | Confirmado y arreglado, con dos defectos más que salieron al reproducirlo | 11 |
 | E-5 | Secretos sin borrar de memoria; caché de `S` sin desalojo | Baja | Bajo | Caché confirmada y arreglada; poner a cero el resto se descarta, con motivo | 14 ✅ |
-| E-6 | Endurecimientos: arranque del nodo sin cerrojo, tipo Ed25519, tope de HKDF, Base64 del `.krbk`, WAL al cifrar la base | Inform. | **Bajo** (por el WAL) | Comprobado: uno ya arreglado, tres sin efecto, y el del WAL **reproducido y sin arreglar** | 15 ✅ y 16 |
+| E-6 | Endurecimientos: arranque del nodo sin cerrojo, tipo Ed25519, tope de HKDF, Base64 del `.krbk`, WAL al cifrar la base | Inform. | **Bajo** (por el WAL) | Comprobado: uno ya arreglado, tres sin efecto, y el del WAL reproducido y arreglado | 15 ✅ y 16 ✅ |
 | E-7 | R2 reinicia la sesión con una cabecera sin autenticar y destruye `nextPriv` | Media | Medio | ✅ Pérdida reproducida y arreglada (23 dic 2026) | 7 |
 | E-8 | `past`/`skipped`: desalojo prematuro, contaminación desde la época 0, `SkippedKey` sin `bound` | Media | Medio | Los tres confirmados y arreglados (tareas 7 y 8). `PN` no era el arreglo | 7 y 8 |
 | E-9 | `openDetachedZero` inalcanzable; P7/W-2 desfasadas; alcance de Tamarin | Inform. | Informativo | P7/W-2 y el alcance de M2b confirmados y corregidos; `openDetachedZero` sí se alcanza | 5 ✅, 8 ✅ y 15 ✅ |
@@ -252,10 +252,10 @@ El informe juntaba cinco puntos, todos «no explotables en el uso normal». Comp
 | `IdentityBackup.decode` ante Base64 corrupto | **Cierto, sin efecto.** Lanza `IllegalArgumentException` en vez de `InvalidBackup`, pero solo si el contenido ya se autenticó, o sea en un archivo mal hecho por quien tiene la frase. No se cambia nada, y la app dice «No se pudo importar la copia». `ParserFuzzTest` no lo ve porque altera el archivo cifrado, que falla antes |
 | La conversión de la base en claro no hace checkpoint del WAL | **Confirmado, con pérdida.** Ver abajo |
 
-**La conversión de la base (Bajo, sin arreglar: tarea 16).** Lo que el informe daba a entender, que se
+**La conversión de la base (Bajo, arreglada en la tarea 16).** Lo que el informe daba a entender, que se
 perdieran las filas que solo están en el WAL, **no pasa**: se copian (500 de 500 en la sonda, con y sin
-`-shm`). El fallo está después. `encryptInPlace` pone la base cifrada en el sitio de la vieja y **luego**
-borra el `-wal` de la vieja, que sigue entero. Si el proceso muere entre las dos cosas:
+`-shm`). El fallo está después. `encryptInPlace` ponía la base cifrada en el sitio de la vieja y **luego**
+borraba el `-wal` de la vieja, que seguía entero. Si el proceso moría entre las dos cosas:
 
 1. En el siguiente arranque la base ya consta como cifrada, así que nadie borra ese `-wal`.
 2. SQLite lo toma por suyo y **vuelca sus páginas en claro sobre la base cifrada**.
@@ -274,8 +274,23 @@ el corte. Que ese `-wal` sigue ahí en ese momento se comprobó aparte.
 en ese instante. No se sabe de ningún caso, y la ventana no se midió. Quien ya tiene la base cifrada no
 corre este riesgo.
 
-**Arreglo propuesto:** vaciar el WAL de la base vieja (`wal_checkpoint(TRUNCATE)`) antes de copiarla, y no
-seguir si no se puede. Con eso, el mismo corte dejó la base abriendo con sus 500 filas.
+**Hecho el 23 dic 2026 (tarea 16).** Sustituir la base es ahora lo último que se hace: antes se vuelca el
+`-wal` en la base vieja (`wal_checkpoint(TRUNCATE)`; si no se puede entero, no se sigue) y se borran sus
+diarios. Al reproducirlo con tests salieron otros dos defectos en la misma función:
+
+| Caso | Antes | Ahora |
+|---|---|---|
+| Morir justo tras sustituir, con todo o con parte de los datos en el `-wal` | Base destruida | 500 de 500 filas en tres arranques seguidos, y nada en claro en el disco |
+| Fallo al renombrar | **Borraba la base vieja**, la única copia, y lo reintentaba | La vieja se queda y se reintenta en el siguiente arranque |
+| Un `-journal` a medias (móviles que no usan WAL) | **No se podía abrir**: se leía en solo lectura, y SQLite se niega (`SQLITE_READONLY_ROLLBACK`) | Se deshace lo que estaba a medias y se copia |
+
+Tests: cinco nuevos en `DatabaseEncryptionTest` (instrumentados, en el TECNO). Cuatro fallaban con el código
+anterior; el quinto, morir **antes** de sustituir, no llegó a terminar con él. La muerte se simula con una
+excepción en el momento de sustituir. **Sin comprobar:** una actualización real desde la 1.5, y un corte de
+corriente, que no es lo mismo que la muerte del proceso.
+
+**Lo que no arregla:** a quien ya le hubiera pasado con la 1.6, la 1.7 o la 1.8 no le devuelve nada. Y si la
+base vieja ya venía corrupta de antes, el SQLite del sistema la sigue borrando sin avisar.
 
 ### E-7 (Medio, mecanismo confirmado) — R2 destruye la clave efímera con una cabecera sin autenticar
 
@@ -791,7 +806,7 @@ Cada punto se corrige en la tarea de su hallazgo, en el mismo commit que el cód
 | ✅ Especificación (ES y EN) §5.7, `DISENO-ratchet.md` §1.13 y dosier técnico | Citan M2b sin su alcance | Lo mismo que `formal/README.md` | E-9 |
 | ✅ `PLAN-privacidad-y-confianza.md` §3 | «Nada modelado todavía» | Que M1, M2 y M2b existen desde el 11 oct 2026, y qué falta | E-9 |
 | ✅ Especificación (ES y EN) §2 | — | Que un PeerID que no sea Ed25519 no tiene `S` y se rechaza | E-6 |
-| ✅ `security-model.md` §7 | La conversión de la base solo sustituye tras comprobar la copia | Que un corte justo después puede destruirla, hasta la tarea 16 | E-6 |
+| ✅ `security-model.md` §7 | La conversión de la base solo sustituye tras comprobar la copia | Que un corte justo después podía destruirla, hasta la 1.8 (tarea 16) | E-6 |
 
 ---
 
@@ -853,5 +868,5 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 13b | Sin host, «conectado» y «enviado» (hallado en la 13) | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Comprobado en el TECNO con un fallo inyectado. Llega a los usuarios con el versionCode 11 |
 | 14 | Claves que se quedaban en memoria, E-5/E-21 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Arranque comprobado en el TECNO. Falta una llamada entre dos móviles: PRUEBAS-PENDIENTES §23. Llega a los usuarios con el versionCode 11 |
 | 15 | Documentación de E-6 y E-9 | ✅ 23 dic 2026 (solo documentos; los cinco puntos de E-6 comprobados, dos con sondas que no se quedan en el repo) |
-| 16 | Un corte al cifrar la base vieja la destruye (hallado en la 15; parte de E-6) | Pendiente. Reproducido, y el arreglo propuesto probado en la sonda |
+| 16 | Un corte al cifrar la base vieja la destruye (hallado en la 15; parte de E-6) | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Tests en el TECNO; sin probar una actualización real desde la 1.5. Llega a los usuarios con el versionCode 11 |
 | — | Cierre (versionCode 11) | Pendiente |

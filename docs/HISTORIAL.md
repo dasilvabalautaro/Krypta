@@ -2161,3 +2161,14 @@ into `SQLite format 3`, and with whole restarts the ending was different: the se
 unconverted database, the system SQLite declared it corrupt and deleted it, and the third created an empty one.
 Only upgrades from 1.5 or earlier can hit it, once, in a very short window, and we know of no case. A
 `wal_checkpoint(TRUNCATE)` before copying avoids it; that is task 16.
+
+**23 Dec 2026 — the swap goes last, and the hang that was a freeze (task 16).** The fix is an order: fold the
+old `-wal` into the old database, delete its journals, and only then rename the encrypted copy over it. Writing
+the tests against the old code first paid off twice. One showed that when the rename failed, the code *deleted
+the old database* and tried again, with nothing else holding the history. Another showed that a phone without
+WAL, killed in mid-transaction, left a journal that a read-only open refuses to roll back, so the conversion
+could never start. The first run on the TECNO also hung for four minutes with the encrypted copy at zero
+bytes. It was not SQLite: `Hiber/` in logcat showed HiOS freezing the test package seconds after it started, as an
+instrumented test has no screen. One process per test finishes in time. That may also be what happened on
+9 Sep 2026, when `sqlcipher_export` "hung" on this same phone (alive, no error, no progress) and we wrote the
+copy by hand instead. We have not gone back to check, and the hand-written copy works.

@@ -45,19 +45,32 @@ object DatabaseEncryption {
      * incompleta, dejan la base vieja intacta y el intento se repite en el siguiente arranque:
      * el historial de mensajes no tiene copia de seguridad de ninguna clase, así que aquí no
      * vale el "casi seguro que ha ido bien".
+     *
+     * **La sustitución es lo último que se hace** (tarea 16 de docs/AUDITORIA-2026-12-18.md). Un
+     * diario (`-wal` o `-journal`) lleva el nombre de la base, no su contenido: si la cifrada ocupa
+     * el sitio de la vieja con el diario de la vieja todavía al lado, SQLite lo toma por suyo y
+     * escribe esas páginas en claro encima. Antes se borraba después de sustituir, y morir en medio
+     * destruía el historial. Por eso aquí el diario se recoge y se quita **antes**.
      */
-    fun encryptInPlace(db: File, passphrase: ByteArray) {
+    fun encryptInPlace(db: File, passphrase: ByteArray) = encryptInPlace(db, passphrase, File::renameTo)
+
+    /** Con [sustituir] aparte para que un test pueda matar el proceso justo antes o justo después. */
+    internal fun encryptInPlace(db: File, passphrase: ByteArray, sustituir: (File, File) -> Boolean) {
         if (!needsEncrypting(db)) return
         SqlCipher.load()
 
         val encrypted = File(db.parentFile, db.name + ".cipher.tmp")
-        listOf(encrypted, File(encrypted.path + "-journal"), File(encrypted.path + "-wal")).forEach { it.delete() }
+        encrypted.delete()
+        quitarDiarios(encrypted)
 
+        // Con escritura, aunque solo se lea: hace falta para recoger el `-wal`, y para deshacer un
+        // `-journal` que quedara a medias (en solo lectura SQLite se niega a abrir la base).
         val origen = android.database.sqlite.SQLiteDatabase.openDatabase(
-            db.absolutePath, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY,
+            db.absolutePath, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE,
         )
         val esperado: Map<String, Int>
         try {
+            recogerWal(origen)
             val destino = SQLiteDatabase.openOrCreateDatabase(encrypted, passphrase, null, null)
             try {
                 copiarEsquema(origen, destino)
@@ -72,13 +85,27 @@ object DatabaseEncryption {
 
         verificar(encrypted, passphrase, esperado)
 
-        check(encrypted.renameTo(db) || (db.delete() && encrypted.renameTo(db))) {
-            "no se pudo sustituir la base por su versión cifrada"
-        }
-        // Los -wal/-shm de la base vieja no valen para la nueva: hay que quitarlos, o SQLite
-        // intentaria aplicar un diario que no le corresponde.
-        listOf("-wal", "-shm", "-journal").forEach { File(db.path + it).delete() }
+        // Ya no llevan nada: la base vieja está entera en su fichero y sigue valiendo sin ellos.
+        quitarDiarios(db)
+        // `rename` reemplaza el destino de una vez. Si falla no se borra la vieja para reintentarlo:
+        // es la única copia, y el siguiente arranque lo intentará de nuevo.
+        check(sustituir(encrypted, db)) { "no se pudo sustituir la base por su versión cifrada" }
         Log.i(TAG, "base de datos cifrada (" + esperado.size + " tablas, " + esperado.values.sum() + " filas)")
+    }
+
+    /** Vuelca el `-wal` en el fichero de la base. Si no puede volcarlo entero, no se sigue. */
+    private fun recogerWal(origen: android.database.sqlite.SQLiteDatabase) {
+        val ocupado = origen.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { c ->
+            !c.moveToFirst() || c.getInt(0) != 0
+        }
+        check(!ocupado) { "no se pudo recoger el diario de la base en claro: no se cifra todavía" }
+    }
+
+    /** Borra los ficheros que SQLite deja al lado de [base]. Solo con la base cerrada y recogida. */
+    private fun quitarDiarios(base: File) {
+        listOf("-wal", "-shm", "-journal").map { File(base.path + it) }.forEach {
+            check(it.delete() || !it.exists()) { "no se pudo borrar " + it.name }
+        }
     }
 
     /** Copia tablas e índices tal como los definió Room, sin interpretarlos. */

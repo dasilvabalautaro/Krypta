@@ -79,9 +79,8 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   rest of E-8, and E-10; ratchet state format 4), task 9 (E-11, the file store) and task 10 (E-14, sizes and
   v1 replay), task 11 (E-4, identity stored in the clear), task 12 (E-2/E-3, keys on disk before use) and
   task 13 (E-18, bridge and WAN-loop concurrency), 13b (no native host, yet "connected" and "sent"), task 14 (E-5/E-21, keys kept in memory) and
-  task 15 (docs of E-6/E-9); next, task 16 (**open**: a process death right after `DatabaseEncryption` swaps the
-  file leaves the old plaintext `-wal`, which SQLite then writes over the encrypted DB; ≤ 1.5 upgrades only),
-  then closing with versionCode 11. Never call it independent or external.
+  task 15 (docs of E-6/E-9) and task 16 (a cut while encrypting an old plaintext DB; ≤ 1.5 upgrades only);
+  next, closing with versionCode 11. Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
@@ -215,11 +214,16 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
 - Every schema change = a `Migration` + version bump (DB is v11). A PRAGMA that returns a row goes
   through `query`, not `execSQL`. SQLCipher is only obtained through `SqlCipher.openHelperFactory`
   (it loads the native lib; forgetting it crashed every launch after the first).
+- **A SQLite journal belongs to a file name, not to its content** (E-6, 23 Dec 2026): before replacing a
+  database file, fold its `-wal` in (`wal_checkpoint(TRUNCATE)`) and delete its journals; the swap goes last.
+  And never delete the only copy to retry a failed `rename`.
 - **If the logic is SQL, test it on the JVM**: keep the query in a `const` and run the same string
   with sqlite-jdbc (`ContactUpsertSqlTest`, `MessageWindowSqlTest`, `RatchetSeenPruneSqlTest`).
 - `:app:connectedDebugAndroidTest` **uninstalls the app and wipes the identity** — ask first.
   `:data`'s instrumented tests are safe (own package `chat.neto.krypta.data.test`) but must run one
   class at a time (`adb shell am instrument -w -e class …`); a stale `-journal` blocks the next run.
+  On the TECNO run one **method** per process (`-e class Clase#metodo`): HiOS freezes the test package ~5 s
+  after it starts and the run looks hung (`Hiber/` in logcat). `am force-stop` its package, never the app's.
 - `FLAG_SECURE` is set per screen (chat only). `adb shell screencap` is black there: use
   `uiautomator dump` or the in-app ⋮ → Capturar (it draws the view on a software canvas; `PixelCopy`
   would be black). Popups inherit the flag and cannot be captured at all.
