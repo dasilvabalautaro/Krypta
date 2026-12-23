@@ -496,19 +496,25 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   produce; el ViewModel decide la burbuja.
 - `FileStore` (interfaz en `:core`, impl `DiskFileStore` en `:app`) — **reensambla archivos
   troceados**: junta la meta + los trozos (en cualquier orden) y, al completarse, escribe el
-  archivo en el almacenamiento interno (`filesDir/krypta_files/<fileId>/<name>`) devolviendo su
+  archivo en el almacenamiento interno (`filesDir/krypta_files/received/<clave>`) devolviendo su
   descriptor. **v2 (5 jul): staging en disco** — cada trozo/meta se escribe al llegar en
-  `krypta_files/staging/<fileId>/` (tmp+rename atómico), así que una transferencia a medias
+  `krypta_files/incoming/<clave>/` (tmp+rename atómico), así que una transferencia a medias
   **sobrevive a la muerte del proceso** y las reentregas son idempotentes; al completar se
   concatena desde disco (`DiskFileStoreTest`). **Dos fases (14 dic 2026, D-3 de
   [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md))**: al ensamblar se deja la marca
-  `assembled` en el staging y **no** se borra; lo borra `FileStore.commit(fileId)`, que
+  `assembled` en el staging y **no** se borra; lo borra `FileStore.commit(conversationId, fileId)`, que
   `ChatService.onReceived` llama cuando la transacción del ratchet ya confirmó la fila. Antes se
   borraba al ensamblar, dentro de la transacción: si la fila no se guardaba (disco lleno, muerte
   del proceso), la reentrega encontraba un staging sin meta, devolvía null y el sobre se
   confirmaba sin archivo. Con la marca, la reentrega de cualquier sobre del archivo devuelve el
   mismo descriptor sin reescribirlo. Si la reentrega no llega nunca, el ensamblado queda sin fila:
   el barrido de 24 h limpia el staging, pero no borra el archivo, porque no sabe si su fila existe.
+  **v4 (23 dic 2026, E-11 de [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md)): ningún nombre del
+  disco viene de fuera** — `<clave>` es SHA-256 de (conversación, `fileId`), también en `sent/`, y el
+  nombre que mandó el otro solo se enseña (`FileNames`). Los trozos tienen que sumar lo anunciado, y un
+  id que ya existe en el historial no llega a tocar el disco (`ChatService.alreadyHave`). Lo guardado
+  antes (`krypta_files/<fileId>/<name>`) se lee y se borra por la ruta de su descriptor, y una
+  transferencia a medias en `staging/<fileId>/` se adopta al llegar el siguiente trozo.
   **v3 (9 sep 2026): cifrado en reposo** — todo lo que escribe el almacén (trozos y meta del
   staging, archivo ensamblado y la copia propia del emisor en `sent/`) va cifrado con
   `FileVault` (AES-256-GCM, clave de 32 B envuelta por el Keystore, marca `KFV1`). La UI ya no
@@ -534,8 +540,8 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   un proceso muerto o una pantalla cerrada a mitad. `retryFailed` va lanzado y sin plazo: con uno, un
   directo de 30 s impedía llegar al buzón. **Borrado local (17 jul 2026)**:
   `clearConversation(contact)` vacía el chat **solo en este dispositivo** — borra los
-  mensajes de Room y, para cada burbuja de archivo, pide `FileStore.deleteLocal(fileId,
-  localPath)` (staging pendiente + ensamblado + copia propia, p. ej. la nota de voz en
+  mensajes de Room y, para cada burbuja de archivo, pide `FileStore.deleteLocal(conversationId,
+  fileId, localPath)` (staging pendiente + ensamblado + copia propia, p. ej. la nota de voz en
   `sent/`; `DiskFileStore` **se niega a borrar fuera de `krypta_files/`** porque el path
   sale de un descriptor persistido); `deleteContact(contact)` además elimina el contacto —
   el bucle WAN relee los contactos de Room en cada ciclo (`announceAndFind`), así que su

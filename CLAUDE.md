@@ -76,11 +76,12 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   (client, E-15/E-16), task 4 (calls, E-19/E-20), task 5 (epoch-0 digests, E-12) and task 6 (E-13, the
   `V` announcement; DB v11) **done 23 Dec**, also for versionCode 11, as is 6b (messages stuck in
   `PENDING` for good, found on the way), task 7 (E-7 and two of the three E-8 defects) and task 8 (the
-  rest of E-8, and E-10; ratchet state format 4); next, wave 3 of its §6. Never call it independent or external.
+  rest of E-8, and E-10; ratchet state format 4) and task 9 (E-11, the file store); next, the rest of
+  wave 3 of its §6. Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
-  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20, §23, §24, §26, §27 (and §25, one phone).
+  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20, §23, §24, §26, §27, §28 (and §25, one phone).
 
 ## Rules learned the hard way
 
@@ -105,6 +106,10 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   goes through `RatchetSessions` (`send`, `receive`, `persist`), which checks under the conversation lock
   that it still exists; deleting takes the same lock, in one transaction. A bare `messages.save` with a
   contact read earlier leaves orphans under a PeerID the user erased.
+- **Nothing the other side sends names anything on disk** (E-11, 23 Dec 2026): not the `fileId`, not the file
+  name. Paths are a hash of (conversation, `fileId`); replacing slashes still let a file called `sent` land
+  in the store's own folder. An id that already exists is checked **before** touching the disk: guarding only
+  the row left the content replaceable.
 - Anything the receiver sends in reaction to an incoming envelope (rehook, hello) is **launched**,
   never awaited on the mailbox path, and rate-limited per contact.
 - Read receipts carry **only what just went from unread to read** (`markIncomingRead` returns it), in

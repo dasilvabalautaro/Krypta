@@ -103,6 +103,17 @@ reenviaba su fila, que es el descriptor, y el receptor lo guardaba como una burb
 archivo. Desde entonces el emisor reintenta mandando `F` + todos los `K` con el mismo `fileId`, y el
 receptor descarta cualquier `D` que llegue. No cambia ningún formato.
 
+**Un archivo lo describe el otro extremo**, así que el receptor (desde el 23 dic 2026, E-11 de
+[AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md)):
+
+- lo identifica por **(conversación, `fileId`)**, nunca solo por el `fileId`;
+- **no usa el `fileId` ni el `<nombre>` como ruta**: en disco el nombre es un hash de los dos
+  identificadores, y `<nombre>` solo se muestra, sin caracteres de control ni marcas de dirección y
+  recortado a 200 bytes;
+- lo da por completo solo si los trozos suman **exactamente** `<tamaño>`; admite hasta 12 MiB, 512
+  trozos y 64 KiB por trozo;
+- si ya tiene un mensaje con ese id, confirma el sobre y no guarda nada.
+
 Un tipo `A`–`Z` que la versión no conoce decodifica como `Unsupported` y se descarta sin pintar
 nada. Unos bytes sin forma de sobre decodifican como `null`, y la capa superior los trata como texto
 legado (mensajes anteriores a que existieran los sobres).

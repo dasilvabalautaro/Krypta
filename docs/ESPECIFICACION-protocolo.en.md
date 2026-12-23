@@ -106,6 +106,17 @@ is the descriptor, and the receiver stored it as a file bubble with no file. Sin
 retries by sending `F` + every `K` with the same `fileId`, and the receiver drops any `D` that
 arrives. No format changed.
 
+**A file is described by the other end**, so the receiver (since 23 Dec 2026, E-11 of
+[AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md)):
+
+- identifies it by **(conversation, `fileId`)**, never by `fileId` alone;
+- **does not use the `fileId` or the `<name>` as a path**: on disk the name is a hash of the two
+  identifiers, and `<name>` is only displayed, without control characters or direction marks and cut to
+  200 bytes;
+- considers it complete only if the chunks add up to **exactly** `<size>`; it accepts up to 12 MiB, 512
+  chunks and 64 KiB per chunk;
+- if it already has a message with that id, acks the envelope and stores nothing.
+
 A type `A`–`Z` unknown to this version decodes as `Unsupported` and is dropped without rendering
 anything. Bytes that are not shaped like an envelope decode as `null`, and the upper layer treats
 them as legacy text (messages from before envelopes existed).

@@ -1416,6 +1416,22 @@ el build nuevo; el segundo, uno que reciba y cualquiera que escriba.
 3. - [ ] **Llamar y contestar.** Una llamada entrante suena una vez y se contesta como siempre (la señal
      sale ahora después de guardar el sobre).
 
+## 28. Archivos con nombres internos (E-11) — **PENDIENTE**
+
+Arreglado el 23 dic 2026 y cubierto por tests en la JVM; detalle en
+[AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md) §4. Dos móviles, el que recibe con el build nuevo.
+
+1. - [ ] **Actualizar encima.** Con fotos, notas de voz y un PDF recibidos y enviados en el build
+     anterior, instalar el nuevo: todo se sigue viendo, oyendo y abriendo.
+2. - [ ] **Recibir y abrir.** Un PDF, una nota de voz y un GIF llegan y se abren. El PDF aparece en la otra
+     app con su nombre de verdad, no con el interno.
+3. - [ ] **Nombre muy largo.** Mandar un archivo cuyo nombre pase de 230 caracteres: llega, se abre y
+     conserva la extensión.
+4. - [ ] **Actualizar a mitad.** Cerrar la app que recibe a mitad de un archivo de varios MB, instalar el
+     build nuevo y abrirla: el archivo se completa.
+5. - [ ] **Vaciar un chat** con adjuntos de antes y de después: los de los otros chats siguen ahí. Con un
+     build de depuración, `run-as <paquete> ls files/krypta_files/received` ya no lista los de ese chat.
+
 ## 10. DCUtR directo en celular (gate de NAT) — **BLOQUEADO por hardware**
 Requiere **2 SIMs de operadoras distintas** (CGNAT real). Medir si la conexión sube a
 directa (DCUtR) o se queda en relay.

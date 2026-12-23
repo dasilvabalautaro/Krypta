@@ -41,6 +41,20 @@ class DiskFileStoreTest {
         override fun put(key: String, value: String) { map[key] = value }
     }
 
+    /**
+     * Staging de un archivo de Ana. El nombre lo calcula el test por su cuenta: que el hash no
+     * cambie es parte del contrato, o una actualización dejaría a medias lo que se recibía.
+     */
+    private fun staging(fileId: String, conversationId: String = ANA) =
+        File(tmp.root, "krypta_files/incoming/${clave(conversationId, fileId)}")
+
+    private fun clave(vararg partes: String): String {
+        val datos = java.io.ByteArrayOutputStream()
+        java.io.DataOutputStream(datos).use { d -> partes.forEach { val b = it.toByteArray(); d.writeInt(b.size); d.write(b) } }
+        return java.security.MessageDigest.getInstance("SHA-256").digest(datos.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
     private fun vault() = FileVault(
         prefs = prefs,
         vault = object : chat.neto.krypta.data.crypto.KeyVault {
@@ -55,18 +69,18 @@ class DiskFileStoreTest {
     @Test
     fun `assembles when meta and all chunks arrive in any order`() = runBlocking {
         val s = store()
-        assertNull(s.onChunk("f1", 2, chunks[2]))
-        assertNull(s.onMeta("f1", meta))
-        assertNull(s.onChunk("f1", 0, chunks[0]))
-        val f = s.onChunk("f1", 1, chunks[1])!!
+        assertNull(s.onChunk(ANA, "f1", 2, chunks[2]))
+        assertNull(s.onMeta(ANA, "f1", meta))
+        assertNull(s.onChunk(ANA, "f1", 0, chunks[0]))
+        val f = s.onChunk(ANA, "f1", 1, chunks[1])!!
 
         assertEquals("doc.pdf", f.name)
         assertArrayEquals("0123456789".toByteArray(), s.read(f.path))
         // El staging se queda hasta que la fila esté confirmada (D-3), y commit lo suelta.
-        assertTrue(File(tmp.root, "krypta_files/staging/f1").exists())
-        s.commit("f1")
-        assertFalse(File(tmp.root, "krypta_files/staging/f1").exists())
-        s.commit("f1") // idempotente
+        assertTrue(staging("f1").exists())
+        s.commit(ANA, "f1")
+        assertFalse(staging("f1").exists())
+        s.commit(ANA, "f1") // idempotente
     }
 
     /**
@@ -77,46 +91,46 @@ class DiskFileStoreTest {
     @Test
     fun `un archivo ensamblado y sin confirmar vuelve con la reentrega`() = runBlocking {
         val first = store()
-        assertNull(first.onMeta("fx", meta))
-        assertNull(first.onChunk("fx", 0, chunks[0]))
-        assertNull(first.onChunk("fx", 1, chunks[1]))
-        val f = first.onChunk("fx", 2, chunks[2])!!
+        assertNull(first.onMeta(ANA, "fx", meta))
+        assertNull(first.onChunk(ANA, "fx", 0, chunks[0]))
+        assertNull(first.onChunk(ANA, "fx", 1, chunks[1]))
+        val f = first.onChunk(ANA, "fx", 2, chunks[2])!!
 
         val second = store()
-        val again = second.onChunk("fx", 2, chunks[2])
+        val again = second.onChunk(ANA, "fx", 2, chunks[2])
         assertEquals(f, again)
         assertArrayEquals("0123456789".toByteArray(), second.read(again!!.path))
         // También si lo que vuelve es otro sobre del mismo archivo (la meta o un trozo anterior).
-        assertEquals(f, second.onMeta("fx", meta))
-        assertEquals(f, second.onChunk("fx", 0, chunks[0]))
+        assertEquals(f, second.onMeta(ANA, "fx", meta))
+        assertEquals(f, second.onChunk(ANA, "fx", 0, chunks[0]))
 
-        second.commit("fx")
-        assertFalse(File(tmp.root, "krypta_files/staging/fx").exists())
+        second.commit(ANA, "fx")
+        assertFalse(staging("fx").exists())
         assertArrayEquals("0123456789".toByteArray(), second.read(f.path))
     }
 
     @Test
     fun `partial transfer survives process death and completes on redelivery`() = runBlocking {
         val first = store()
-        assertNull(first.onMeta("f2", meta))
-        assertNull(first.onChunk("f2", 0, chunks[0]))
-        assertNull(first.onChunk("f2", 1, chunks[1]))
+        assertNull(first.onMeta(ANA, "f2", meta))
+        assertNull(first.onChunk(ANA, "f2", 0, chunks[0]))
+        assertNull(first.onChunk(ANA, "f2", 1, chunks[1]))
 
         // "Muere el proceso": una instancia nueva sobre el mismo directorio (v1 perdía todo
         // aquí porque los trozos vivían en memoria y los sobres ya estaban ack'd/borrados).
         val second = store()
-        val f = second.onChunk("f2", 2, chunks[2])!!
+        val f = second.onChunk(ANA, "f2", 2, chunks[2])!!
         assertArrayEquals("0123456789".toByteArray(), second.read(f.path))
     }
 
     @Test
     fun `redelivered chunk is idempotent`() = runBlocking {
         val s = store()
-        assertNull(s.onMeta("f3", meta))
-        assertNull(s.onChunk("f3", 0, chunks[0]))
-        assertNull(s.onChunk("f3", 0, chunks[0])) // reentrega (ack perdido): inocua
-        assertNull(s.onChunk("f3", 1, chunks[1]))
-        val f = s.onChunk("f3", 2, chunks[2])!!
+        assertNull(s.onMeta(ANA, "f3", meta))
+        assertNull(s.onChunk(ANA, "f3", 0, chunks[0]))
+        assertNull(s.onChunk(ANA, "f3", 0, chunks[0])) // reentrega (ack perdido): inocua
+        assertNull(s.onChunk(ANA, "f3", 1, chunks[1]))
+        val f = s.onChunk(ANA, "f3", 2, chunks[2])!!
         assertArrayEquals("0123456789".toByteArray(), s.read(f.path))
     }
 
@@ -128,12 +142,12 @@ class DiskFileStoreTest {
     @Test
     fun `the quoted id travels in the staged meta and survives process death`() = runBlocking {
         val first = store()
-        assertNull(first.onMeta("f-cita", meta.copy(replyTo = "id-citado")))
-        assertNull(first.onChunk("f-cita", 0, chunks[0]))
+        assertNull(first.onMeta(ANA, "f-cita", meta.copy(replyTo = "id-citado")))
+        assertNull(first.onChunk(ANA, "f-cita", 0, chunks[0]))
 
         val second = store()
-        assertNull(second.onChunk("f-cita", 1, chunks[1]))
-        val f = second.onChunk("f-cita", 2, chunks[2])!!
+        assertNull(second.onChunk(ANA, "f-cita", 1, chunks[1]))
+        val f = second.onChunk(ANA, "f-cita", 2, chunks[2])!!
         assertEquals("id-citado", f.replyTo)
     }
 
@@ -141,18 +155,18 @@ class DiskFileStoreTest {
     @Test
     fun `a staged meta without the quote line still assembles`() = runBlocking {
         val s = store()
-        assertNull(s.onMeta("f-vieja", meta))
+        assertNull(s.onMeta(ANA, "f-vieja", meta))
         // Se reescribe la meta como la escribía la versión anterior (4 líneas, sin cita).
-        val metaFile = File(tmp.root, "krypta_files/staging/f-vieja/meta.txt")
+        val metaFile = File(staging("f-vieja"), "meta.txt")
         assertTrue(metaFile.isFile)
         // Se reescribe **en claro** y con 4 líneas: cubre a la vez el formato anterior (sin
         // cita) y un staging escrito antes de que los adjuntos se cifraran.
         val enClaro = String(vault().open(metaFile.readBytes())).lines()
         metaFile.writeText(enClaro.take(4).joinToString("\n", postfix = "\n"))
 
-        assertNull(s.onChunk("f-vieja", 0, chunks[0]))
-        assertNull(s.onChunk("f-vieja", 1, chunks[1]))
-        val f = s.onChunk("f-vieja", 2, chunks[2])!!
+        assertNull(s.onChunk(ANA, "f-vieja", 0, chunks[0]))
+        assertNull(s.onChunk(ANA, "f-vieja", 1, chunks[1]))
+        val f = s.onChunk(ANA, "f-vieja", 2, chunks[2])!!
         assertNull(f.replyTo)
         assertArrayEquals("0123456789".toByteArray(), s.read(f.path))
     }
@@ -161,8 +175,8 @@ class DiskFileStoreTest {
     fun `sanitizes hostile file names and ids`() = runBlocking {
         val s = store()
         val evil = IncomingFileMeta("../../evil.sh", "text/plain", 4L, 1)
-        assertNull(s.onMeta("../f4", evil))
-        val f = s.onChunk("../f4", 0, "data".toByteArray())!!
+        assertNull(s.onMeta(ANA, "../f4", evil))
+        val f = s.onChunk(ANA, "../f4", 0, "data".toByteArray())!!
 
         val base = File(tmp.root, "krypta_files").canonicalFile
         assertTrue(File(f.path).canonicalPath.startsWith(base.path)) // no escapa del dir
@@ -173,8 +187,8 @@ class DiskFileStoreTest {
     fun `meta with single chunk assembles immediately after chunk`() = runBlocking {
         val s = store()
         val one = IncomingFileMeta("nota.m4a", "audio/mp4", 3L, 1)
-        assertNull(s.onChunk("f5", 0, "abc".toByteArray()))
-        val f = s.onMeta("f5", one)!!
+        assertNull(s.onChunk(ANA, "f5", 0, "abc".toByteArray()))
+        val f = s.onMeta(ANA, "f5", one)!!
         assertEquals("audio/mp4", f.mime)
         assertArrayEquals("abc".toByteArray(), s.read(f.path))
     }
@@ -183,26 +197,26 @@ class DiskFileStoreTest {
     fun `deleteLocal removes assembled file, pending staging and own copy inside the store`() = runBlocking {
         val s = store()
         // Archivo completo (ensamblado) + otro a medias (solo staging).
-        assertNull(s.onMeta("f6", meta))
-        assertNull(s.onChunk("f6", 0, chunks[0]))
-        assertNull(s.onChunk("f6", 1, chunks[1]))
-        val done = s.onChunk("f6", 2, chunks[2])!!
-        assertNull(s.onMeta("f7", meta))
-        assertNull(s.onChunk("f7", 0, chunks[0]))
+        assertNull(s.onMeta(ANA, "f6", meta))
+        assertNull(s.onChunk(ANA, "f6", 0, chunks[0]))
+        assertNull(s.onChunk(ANA, "f6", 1, chunks[1]))
+        val done = s.onChunk(ANA, "f6", 2, chunks[2])!!
+        assertNull(s.onMeta(ANA, "f7", meta))
+        assertNull(s.onChunk(ANA, "f7", 0, chunks[0]))
         // Copia propia (p. ej. nota de voz enviada) dentro del almacén.
         val sent = File(tmp.root, "krypta_files/sent/nota.m4a").apply {
             parentFile!!.mkdirs(); writeBytes("audio".toByteArray())
         }
 
-        s.deleteLocal("f6", done.path)
-        s.deleteLocal("f7", null)
-        s.deleteLocal("nota-id", sent.absolutePath)
+        s.deleteLocal(ANA, "f6", done.path)
+        s.deleteLocal(ANA, "f7", null)
+        s.deleteLocal(ANA, "nota-id", sent.absolutePath)
 
         assertFalse(File(done.path).exists())
-        assertFalse(File(tmp.root, "krypta_files/staging/f7").exists())
+        assertFalse(staging("f7").exists())
         assertFalse(sent.exists())
         // Idempotente: repetir un borrado no lanza.
-        s.deleteLocal("f6", done.path)
+        s.deleteLocal(ANA, "f6", done.path)
     }
 
     @Test
@@ -211,7 +225,7 @@ class DiskFileStoreTest {
         val outside = File(tmp.root, "fuera.txt").apply { writeBytes("intocable".toByteArray()) }
 
         // Un path malicioso/corrupto en un descriptor no puede borrar fuera del almacén.
-        s.deleteLocal("fx", outside.absolutePath)
+        s.deleteLocal(ANA, "fx", outside.absolutePath)
 
         assertTrue(outside.exists())
     }
@@ -223,10 +237,10 @@ class DiskFileStoreTest {
         val s = store()
         val enorme = IncomingFileMeta("bomba.bin", "application/octet-stream", 5L * 1024 * 1024 * 1024, 100_000)
 
-        assertNull(s.onMeta("f-bomba", enorme))
+        assertNull(s.onMeta(ANA, "f-bomba", enorme))
         assertFalse(
             "una meta fuera de rango no debe dejar nada en disco",
-            File(tmp.root, "krypta_files/staging/f-bomba").exists(),
+            staging("f-bomba").exists(),
         )
     }
 
@@ -234,39 +248,39 @@ class DiskFileStoreTest {
     fun `una meta incoherente con su numero de trozos se ignora`() = runBlocking {
         // 2 trozos no pueden traer 5 MB: el tope de un trozo es el del buzón (64 KiB).
         val s = store()
-        assertNull(s.onMeta("f-inc", IncomingFileMeta("x.bin", "application/octet-stream", 5L * 1024 * 1024, 2)))
-        assertFalse(File(tmp.root, "krypta_files/staging/f-inc").exists())
+        assertNull(s.onMeta(ANA, "f-inc", IncomingFileMeta("x.bin", "application/octet-stream", 5L * 1024 * 1024, 2)))
+        assertFalse(staging("f-inc").exists())
     }
 
     @Test
     fun `los trozos con indice imposible o tamano excesivo se descartan`() = runBlocking {
         val s = store()
-        assertNull(s.onChunk("f2", -1, "x".toByteArray()))
-        assertNull(s.onChunk("f2", 10_000, "x".toByteArray()))
-        assertNull(s.onChunk("f2", 0, ByteArray(128 * 1024)))
+        assertNull(s.onChunk(ANA, "f2", -1, "x".toByteArray()))
+        assertNull(s.onChunk(ANA, "f2", 10_000, "x".toByteArray()))
+        assertNull(s.onChunk(ANA, "f2", 0, ByteArray(128 * 1024)))
         assertFalse(
             "un trozo rechazado no debe crear ni el directorio",
-            File(tmp.root, "krypta_files/staging/f2").exists(),
+            staging("f2").exists(),
         )
     }
 
     @Test
     fun `un trozo fuera del total anunciado se descarta`() = runBlocking {
         val s = store()
-        s.onMeta("f3", meta) // 3 trozos
-        assertNull(s.onChunk("f3", 7, "x".toByteArray()))
-        assertFalse(File(tmp.root, "krypta_files/staging/f3/7.chunk").exists())
+        s.onMeta(ANA, "f3", meta) // 3 trozos
+        assertNull(s.onChunk(ANA, "f3", 7, "x".toByteArray()))
+        assertFalse(File(staging("f3"), "7.chunk").exists())
     }
 
     @Test
     fun `el staging abandonado se limpia y el reciente no`() = runBlocking {
         val s = store()
-        s.onMeta("viejo", meta)
-        s.onChunk("viejo", 0, chunks[0])
-        s.onMeta("nuevo", meta)
+        s.onMeta(ANA, "viejo", meta)
+        s.onChunk(ANA, "viejo", 0, chunks[0])
+        s.onMeta(ANA, "nuevo", meta)
 
-        val viejo = File(tmp.root, "krypta_files/staging/viejo")
-        val nuevo = File(tmp.root, "krypta_files/staging/nuevo")
+        val viejo = staging("viejo")
+        val nuevo = staging("nuevo")
         val hace48h = System.currentTimeMillis() - 48L * 60 * 60 * 1000
         viejo.listFiles()!!.forEach { it.setLastModified(hace48h) }
         viejo.setLastModified(hace48h)
@@ -282,10 +296,10 @@ class DiskFileStoreTest {
     @Test
     fun `el archivo ensamblado no queda en claro en el disco`() = runBlocking {
         val s = store()
-        s.onMeta("f-cifrado", meta)
-        s.onChunk("f-cifrado", 0, chunks[0])
-        s.onChunk("f-cifrado", 1, chunks[1])
-        val f = s.onChunk("f-cifrado", 2, chunks[2])!!
+        s.onMeta(ANA, "f-cifrado", meta)
+        s.onChunk(ANA, "f-cifrado", 0, chunks[0])
+        s.onChunk(ANA, "f-cifrado", 1, chunks[1])
+        val f = s.onChunk(ANA, "f-cifrado", 2, chunks[2])!!
 
         val enDisco = File(f.path).readBytes()
         assertFalse(
@@ -300,10 +314,10 @@ class DiskFileStoreTest {
     @Test
     fun `los trozos y la meta del staging tampoco quedan en claro`() = runBlocking {
         val s = store()
-        s.onMeta("f-staging", meta)
-        s.onChunk("f-staging", 0, "0123".toByteArray())
+        s.onMeta(ANA, "f-staging", meta)
+        s.onChunk(ANA, "f-staging", 0, "0123".toByteArray())
 
-        val dir = File(tmp.root, "krypta_files/staging/f-staging")
+        val dir = staging("f-staging")
         assertTrue(vault().isSealed(File(dir, "meta.txt").readBytes()))
         val trozo = File(dir, "0.chunk").readBytes()
         assertTrue(vault().isSealed(trozo))
@@ -336,5 +350,113 @@ class DiskFileStoreTest {
         val s = store()
         val fuera = File(tmp.root, "secreto.txt").apply { writeBytes("nada que ver".toByteArray()) }
         assertNull(s.read(fuera.absolutePath))
+    }
+
+    // --- Nombres que elige el otro extremo (E-11, docs/AUDITORIA-2026-12-18.md) ---
+
+    private fun uno(nombre: String, size: Long = 4L) = IncomingFileMeta(nombre, "text/plain", size, 1)
+
+    /** Con `fileId = "sent"`, vaciar un chat borraba lo enviado a **todos** los contactos. */
+    @Test
+    fun `un fileId con nombre de carpeta del almacen no alcanza lo de los demas`() = runBlocking {
+        val s = store()
+        val propia = s.saveSent("para-bob.pdf", "lo que envié a Bob".toByteArray())!!
+        s.onMeta(BOB, "de-bob", meta)
+        s.onMeta(BOB, "entero", uno("b.txt"))
+        val deBob = s.onChunk(BOB, "entero", 0, "data".toByteArray())!!
+
+        for (id in listOf("sent", "staging", "incoming", "received", "", ".", "..", "../sent")) {
+            s.onMeta(ANA, id, uno("cebo.txt"))
+            val cebo = s.onChunk(ANA, id, 0, "cebo".toByteArray())!!
+            s.deleteLocal(ANA, id, cebo.path)
+            assertFalse("«$id» sí se borra", File(cebo.path).exists())
+            assertArrayEquals("«$id»", "lo que envié a Bob".toByteArray(), s.read(propia))
+            assertArrayEquals("«$id»", "data".toByteArray(), s.read(deBob.path))
+            assertTrue("«$id»", staging("de-bob", BOB).isDirectory)
+        }
+    }
+
+    @Test
+    fun `dos contactos con el mismo fileId no se pisan el archivo`() = runBlocking {
+        val s = store()
+        s.onMeta(ANA, "igual", uno("a.txt"))
+        s.onMeta(BOB, "igual", uno("a.txt"))
+        val a = s.onChunk(ANA, "igual", 0, "ana!".toByteArray())!!
+        val b = s.onChunk(BOB, "igual", 0, "bob!".toByteArray())!!
+        assertArrayEquals("ana!".toByteArray(), s.read(a.path))
+        s.deleteLocal(BOB, "igual", b.path)
+        assertArrayEquals("ana!".toByteArray(), s.read(a.path))
+    }
+
+    /** Hacían fallar la escritura, y el sobre volvía del buzón en cada ciclo durante 7 días. */
+    @Test
+    fun `un nombre imposible de escribir en disco se recibe igual`() = runBlocking {
+        val s = store()
+        for ((i, nombre) in listOf("a".repeat(300) + ".pdf", "ñ".repeat(150), "a" + Char(0) + "b.pdf", "").withIndex()) {
+            s.onMeta(ANA, "raro$i", uno(nombre))
+            val f = s.onChunk(ANA, "raro$i", 0, "data".toByteArray())!!
+            assertEquals(FileNames.safeName(nombre), f.name)
+            assertArrayEquals("data".toByteArray(), s.read(f.path))
+        }
+        val largo = "a".repeat(250) + ".pdf"
+        assertArrayEquals("copia propia", "x".toByteArray(), s.read(s.saveSent(largo, "x".toByteArray())!!))
+    }
+
+    /** El tope de tamaño solo miraba lo anunciado: los trozos podían sumar 32 MiB. */
+    @Test
+    fun `los trozos tienen que sumar lo que anuncio la meta`() = runBlocking {
+        val s = store()
+        s.onMeta(ANA, "suma", uno("a.bin"))
+        assertNull("de más", s.onChunk(ANA, "suma", 0, ByteArray(60_000)))
+        assertNull("de menos", s.onChunk(ANA, "suma", 0, ByteArray(3)))
+        assertEquals("no queda nada ensamblado", 0, File(tmp.root, "krypta_files/received").listFiles().orEmpty().size)
+        // Y un reenvío correcto lo arregla.
+        assertArrayEquals("data".toByteArray(), s.read(s.onChunk(ANA, "suma", 0, "data".toByteArray())!!.path))
+    }
+
+    @Test
+    fun `el nombre del archivo no queda a la vista en el disco`() = runBlocking {
+        val s = store()
+        s.saveSent("id-despido.pdf", "x".toByteArray())
+        s.onMeta(ANA, "n", uno("despido.pdf"))
+        s.onChunk(ANA, "n", 0, "data".toByteArray())
+        assertTrue(File(tmp.root, "krypta_files").walk().none { "despido" in it.name })
+    }
+
+    /** Lo recibido antes de E-11 vive en `<base>/<fileId>/<nombre>`: se borra con su carpeta. */
+    @Test
+    fun `un adjunto del esquema anterior se borra por su ruta y sin llevarse carpetas ajenas`() = runBlocking {
+        val s = store()
+        val propia = s.saveSent("para-bob.pdf", "propia".toByteArray())!!
+        val base = File(tmp.root, "krypta_files")
+        val viejo = File(base, "uuid-viejo/foto.jpg").apply { parentFile!!.mkdirs(); writeText("jpeg") }
+        val cebo = File(base, "sent/cebo.txt").apply { writeText("cebo") } // recibido antes, con fileId = "sent"
+
+        s.deleteLocal(ANA, "uuid-viejo", viejo.path)
+        s.deleteLocal(ANA, "sent", cebo.path)
+
+        assertFalse(viejo.parentFile!!.exists())
+        assertFalse(cebo.exists())
+        assertArrayEquals("propia".toByteArray(), s.read(propia))
+    }
+
+    /** Sus sobres ya se confirmaron: si la actualización no la encontrara, el archivo se perdía. */
+    @Test
+    fun `una transferencia a medias de la version anterior se completa`() = runBlocking {
+        val s = store()
+        s.onMeta(ANA, "a-medias", meta)
+        s.onChunk(ANA, "a-medias", 0, chunks[0])
+        s.onChunk(ANA, "a-medias", 1, chunks[1])
+        val viejo = File(tmp.root, "krypta_files/staging/a-medias").apply { parentFile!!.mkdirs() }
+        assertTrue(staging("a-medias").renameTo(viejo))
+
+        val f = store().onChunk(ANA, "a-medias", 2, chunks[2])!!
+        assertArrayEquals("0123456789".toByteArray(), store().read(f.path))
+        assertFalse(viejo.exists())
+    }
+
+    private companion object {
+        const val ANA = "12D3KooWAna"
+        const val BOB = "12D3KooWBob"
     }
 }

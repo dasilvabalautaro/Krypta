@@ -226,12 +226,12 @@ class CallServiceTest {
     }
 
     private class FakeFileStore : chat.neto.krypta.core.FileStore {
-        override suspend fun onMeta(fileId: String, m: chat.neto.krypta.core.IncomingFileMeta) = null
-        override suspend fun onChunk(fileId: String, index: Int, bytes: ByteArray) = null
+        override suspend fun onMeta(conversationId: String, fileId: String, m: chat.neto.krypta.core.IncomingFileMeta) = null
+        override suspend fun onChunk(conversationId: String, fileId: String, index: Int, bytes: ByteArray) = null
         override suspend fun read(path: String): ByteArray? = null
         override suspend fun saveSent(name: String, bytes: ByteArray): String? = null
-        override suspend fun deleteLocal(fileId: String, path: String?) = Unit
-        override suspend fun commit(fileId: String) = Unit
+        override suspend fun deleteLocal(conversationId: String, fileId: String, path: String?) = Unit
+        override suspend fun commit(conversationId: String, fileId: String) = Unit
     }
 
     private class FakeAudioEngine : AudioEngine {

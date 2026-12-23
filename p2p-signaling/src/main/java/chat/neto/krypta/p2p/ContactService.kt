@@ -145,7 +145,7 @@ internal class ContactService(
         for (m in all) {
             val c = runCatching { hooks.content(contact, m) }.getOrNull()
             if (c is MessageContent.File) {
-                runCatching { fileStore.deleteLocal(m.id, c.localPath) }
+                runCatching { fileStore.deleteLocal(contact.id, m.id, c.localPath) }
             }
         }
         return all.size

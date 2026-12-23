@@ -73,7 +73,7 @@ internal class FileTransfer(
                 outbox.persistOwn(contact, message)
             } catch (e: ContactGoneException) {
                 // Sin fila, nadie borraría nunca la copia.
-                runCatching { fileStore.deleteLocal(fileId, ownCopy) }
+                runCatching { fileStore.deleteLocal(contact.id, fileId, ownCopy) }
                 throw e
             }
             transmitFile(contact, message, name, mime, bytes, replyTo)

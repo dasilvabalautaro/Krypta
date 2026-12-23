@@ -90,7 +90,7 @@ del §6.
 | E-8 | `past`/`skipped`: desalojo prematuro, contaminación desde la época 0, `SkippedKey` sin `bound` | Media | Medio | Los tres confirmados y arreglados (tareas 7 y 8). `PN` no era el arreglo | 7 y 8 |
 | E-9 | `openDetachedZero` inalcanzable; P7/W-2 desfasadas; alcance de Tamarin | Inform. | Informativo | P7/W-2 confirmada (vía E-12); el resto sin verificar | 5 |
 | E-10 | Atomicidad: efectos dentro de la transacción, `sincePrune`, borrado de contacto, `PENDING` | Media | Medio | Confirmado y arreglado (tareas 6b y 8) | 6b y 8 |
-| E-11 | `DiskFileStore`: `fileId` = `sent`/`staging`, colisiones entre chats, 32 MiB en memoria | Media | Medio | Confirmado (lectura) | Oleada 3 |
+| E-11 | `DiskFileStore`: `fileId` = `sent`/`staging`, colisiones entre chats, 32 MiB en memoria | Media | Medio | Reproducido y arreglado (23 dic 2026) | 9 |
 | E-12 | `deleteSession` borra las huellas fijadas de la época 0; bloqueos de linaje | Media | Medio | Borrado confirmado; los bloqueos sin verificar | 5 (y 7) |
 | E-13 | Un `V` suprimido congela la versión; `announcedProtocol` sin `MAX` | Media | Medio | Confirmado | 6 |
 | E-14 | `V` estático sin relleno (33 B); bordes del relleno; validación de sobres | Baja | Bajo | Sin verificar | Oleada 3 |
@@ -303,6 +303,34 @@ Además, `isSaneMeta` no comprueba que la suma real de los trozos coincida con `
 de 255 bytes, o con un NUL, hace fallar la escritura. Eso no es un `RatchetException`, así que el
 sobre vuelve del buzón en cada ciclo durante 7 días. **Arreglo:** nombres internos derivados por
 hash (`conversationId`, `fileId`), suma real igual a `size`, y validar longitud y caracteres.
+
+**Hecho el 23 dic 2026 (tarea 9).** Todo se reprodujo antes contra el almacén anterior: `sent` y
+`staging` borraban lo ajeno, los nombres imposibles hacían fallar la escritura, y un trozo de 60.000 B
+completaba un archivo anunciado de 4. Ahora:
+
+- **Nombres internos.** En disco todo se llama con el SHA-256 de (conversación, `fileId`), en
+  `incoming/` y `received/`; también las copias propias de `sent/`. De paso, el nombre de un adjunto deja
+  de leerse en el disco.
+- **Suma exacta.** Si los trozos no suman `size`, el archivo no se completa. La memoria queda acotada
+  por el tamaño anunciado (12 MiB como mucho).
+- **Nombre y tipo solo para mostrar.** `FileNames` quita controles y marcas de dirección (con ellas un
+  `.apk` se lee como `.jpg`) y recorta a 200 bytes conservando la extensión. Al abrir con otra app se
+  usa el mismo nombre saneado.
+- **Lo anterior sigue valiendo.** Los adjuntos ya guardados se leen y se borran por su ruta, sin tocar
+  las carpetas del almacén aunque su `fileId` se llamara como una de ellas. Una transferencia a medias
+  se completa tras actualizar.
+
+**Hallado al hacerlo, y arreglado:**
+
+- Dos contactos con el mismo `fileId` se **pisaban el archivo**.
+- Un `fileId` que ya estaba en el historial no reescribía la fila (D-5), pero **sí el contenido**: un
+  contacto podía cambiar por dentro un archivo ya recibido. Con el id de un mensaje de texto, dejaba en
+  disco un archivo sin fila, que nada borra.
+- Un archivo propio con un nombre de más de unos 218 bytes se quedaba **sin copia**, y no se podía
+  reenviar.
+
+**Queda abierto:** un contacto puede dejar a medias muchos archivos distintos y ocupar disco hasta el
+barrido de 24 h, que solo corre cuando llega otra pieza. El `fileId` en blanco va con E-14.
 
 ### E-12 (Medio) — Las huellas fijadas se borran con el contacto
 
@@ -638,4 +666,5 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 6b | Mensajes en «enviando…» para siempre (hallado en la 6; parte de E-10) | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Falta en móvil: PRUEBAS-PENDIENTES §25. Llega a los usuarios con el versionCode 11 |
 | 7 | Cambios de linaje sin pérdidas, E-7 (y dos defectos de E-8) | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian; estado del ratchet en formato 3). Falta en móvil: PRUEBAS-PENDIENTES §26. Llega a los usuarios con el versionCode 11 |
 | 8 | Lo que queda de E-8, y E-10 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian; estado del ratchet en formato 4). Falta en móvil: PRUEBAS-PENDIENTES §27. Llega a los usuarios con el versionCode 11 |
-| — | Oleada 3 y cierre | Pendiente |
+| 9 | Nombres del almacén de archivos, E-11 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Falta en móvil: PRUEBAS-PENDIENTES §28. Llega a los usuarios con el versionCode 11 |
+| — | Resto de la oleada 3 (E-2/E-3, E-14, E-18, E-4/E-5/E-21, documentación de E-6/E-9) y cierre | Pendiente |

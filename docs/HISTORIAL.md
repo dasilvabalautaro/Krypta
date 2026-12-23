@@ -2080,3 +2080,13 @@ it then failed; what an envelope proves was written after it, and lost for good 
 redelivery is a duplicate. The rule from D-3 had covered files and stopped there. Making the prune counter
 thread-safe, which was only tidiness, showed that it started from zero in every process: on a phone that
 kills the app before 64 messages, it had never pruned.
+
+**23 Dec 2026 — the folder called "sent" (E-11).** The file store built its paths from the `fileId` and the
+name the other side sends, and only replaced slashes, which stops a path from leaving the store but not from
+landing on another part of it. A file whose id was `sent` went into the folder with our own copies, and
+emptying that chat deleted what had been sent to everyone. Cleaning names better would have been a longer
+list of cases; now no name on disk comes from outside, it is a hash of the conversation and the id. Adding
+the conversation was in the plan as a detail, and the probe showed it mattered on its own: two contacts using
+the same id overwrote each other's file. The other surprise was next door. D-5 had made sure a known id never
+rewrites its row, but the check ran after the chunks had been stored and assembled, so the bubble stayed the
+same and the file behind it changed.

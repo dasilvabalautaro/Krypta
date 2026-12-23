@@ -307,12 +307,12 @@ class ChatViewModelTest {
 
     private class RecordingFileStore : FileStore {
         val saved: MutableList<String> = Collections.synchronizedList(mutableListOf())
-        override suspend fun onMeta(fileId: String, meta: IncomingFileMeta): AssembledFile? = null
-        override suspend fun onChunk(fileId: String, index: Int, bytes: ByteArray): AssembledFile? = null
-        override suspend fun commit(fileId: String) {}
+        override suspend fun onMeta(conversationId: String, fileId: String, meta: IncomingFileMeta): AssembledFile? = null
+        override suspend fun onChunk(conversationId: String, fileId: String, index: Int, bytes: ByteArray): AssembledFile? = null
+        override suspend fun commit(conversationId: String, fileId: String) {}
         override suspend fun read(path: String): ByteArray? = null
         override suspend fun saveSent(name: String, bytes: ByteArray): String { saved += name; return "/vault/$name" }
-        override suspend fun deleteLocal(fileId: String, path: String?) {}
+        override suspend fun deleteLocal(conversationId: String, fileId: String, path: String?) {}
     }
 
     /** Ningún test elige nada del sistema: un `Uri` no se puede construir en la JVM. */

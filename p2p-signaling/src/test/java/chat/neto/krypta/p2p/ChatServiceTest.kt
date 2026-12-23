@@ -305,9 +305,9 @@ class ChatServiceTest {
         private val chunks = mutableMapOf<Int, ByteArray>()
         /** Simula un fallo de staging (p. ej. escritura a disco) al guardar un trozo. */
         var failOnChunk = false
-        override suspend fun onMeta(fileId: String, m: chat.neto.krypta.core.IncomingFileMeta) =
+        override suspend fun onMeta(conversationId: String, fileId: String, m: chat.neto.krypta.core.IncomingFileMeta) =
             run { meta = m; assemble() }
-        override suspend fun onChunk(fileId: String, index: Int, bytes: ByteArray) =
+        override suspend fun onChunk(conversationId: String, fileId: String, index: Int, bytes: ByteArray) =
             run {
                 if (failOnChunk) error("staging: no se pudo escribir el trozo")
                 chunks[index] = bytes
@@ -331,7 +331,7 @@ class ChatServiceTest {
         override suspend fun read(path: String): ByteArray? = saved[path]
         override suspend fun saveSent(name: String, bytes: ByteArray): String? =
             if (failSaveSent) null else "/fake/sent/$name".also { saved[it] = bytes }
-        override suspend fun deleteLocal(fileId: String, path: String?) {
+        override suspend fun deleteLocal(conversationId: String, fileId: String, path: String?) {
             deleted.add(fileId to path)
         }
         /**
@@ -340,7 +340,7 @@ class ChatServiceTest {
          * el staging al ensamblar, antes de que la fila estuviera confirmada (D-3).
          */
         val commits = mutableListOf<String>()
-        override suspend fun commit(fileId: String) {
+        override suspend fun commit(conversationId: String, fileId: String) {
             commits.add(fileId)
             meta = null
             chunks.clear()
@@ -3927,6 +3927,30 @@ class ChatServiceTest {
 
         assertEquals(1, avisos)
         assertEquals(MessageStatus.READ, messages.findById("d-2")!!.status)
+    }
+
+    /**
+     * E-11 de docs/AUDITORIA-2026-12-18.md: la fila no se reescribía, pero el contenido sí. Un
+     * contacto podía cambiar por dentro un archivo ya recibido, o usar el id de otro mensaje y dejar
+     * en disco un archivo sin fila, que nadie borra.
+     */
+    @Test
+    fun `un archivo con un id que ya existe no toca el disco`() = runTest {
+        kotlinx.coroutines.runBlocking {
+            val r = Receptor()
+            suspend fun manda(id: String, texto: String) {
+                assertTrue(r.buzon(cipher.encrypt(secret, MessageEnvelope.encodeFileMeta(id, "a.txt", "text/plain", texto.length.toLong(), 1))))
+                assertTrue(r.buzon(cipher.encrypt(secret, MessageEnvelope.encodeFileChunk(id, 0, texto.toByteArray()))))
+            }
+            manda("f1", "original")
+            manda("f1", "cambiado")
+            assertArrayEquals(r.rastro(), "original".toByteArray(), r.files.assembled)
+
+            assertTrue(r.buzon(cipher.encrypt(secret, MessageEnvelope.encodeText("t1", "hola".toByteArray()))))
+            manda("t1", "sin fila")
+            assertArrayEquals(r.rastro(), "original".toByteArray(), r.files.assembled)
+            assertEquals(r.rastro(), listOf("f1", "t1"), r.messages.saved.map { it.id })
+        }
     }
 
     // --- Atomicidad de la recepción y del borrado (E-10, docs/AUDITORIA-2026-12-18.md) --------

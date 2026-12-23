@@ -28,10 +28,14 @@ data class AssembledFile(
  * mensajes independientes y en cualquier orden; esta interfaz los junta y, cuando están todos
  * (y hay meta), escribe el archivo en disco y devuelve su descriptor. La implementación
  * (con acceso a almacenamiento) vive en la capa de app; se inyecta vía Hilt.
+ *
+ * El `fileId` y el nombre los elige **el otro extremo**: un archivo se identifica siempre por
+ * (conversación, `fileId`), para que un contacto no alcance lo de otro, y ninguno de los dos
+ * nombra nada en disco (E-11 de docs/AUDITORIA-2026-12-18.md).
  */
 interface FileStore {
     /** Registra la meta; devuelve el archivo si los trozos ya estaban todos, o null. */
-    suspend fun onMeta(fileId: String, meta: IncomingFileMeta): AssembledFile?
+    suspend fun onMeta(conversationId: String, fileId: String, meta: IncomingFileMeta): AssembledFile?
 
     /**
      * Guarda un trozo; devuelve el archivo si con este se completó (y hay meta), o null.
@@ -40,13 +44,13 @@ interface FileStore {
      * guarda su fila falla, la reentrega de cualquiera de sus sobres vuelve a devolver el
      * archivo (D-3 de docs/AUDITORIA-2026-12-14.md).
      */
-    suspend fun onChunk(fileId: String, index: Int, bytes: ByteArray): AssembledFile?
+    suspend fun onChunk(conversationId: String, fileId: String, index: Int, bytes: ByteArray): AssembledFile?
 
     /**
      * Segunda fase: la fila del archivo ya está confirmada en la base, así que su staging se
      * puede borrar. Se llama **después** de la transacción, nunca dentro. No lanza si no existe.
      */
-    suspend fun commit(fileId: String)
+    suspend fun commit(conversationId: String, fileId: String)
 
     /**
      * Contenido **en claro** de un adjunto del almacén, o null si no está (o no es del
@@ -63,8 +67,8 @@ interface FileStore {
 
     /**
      * Borra los restos locales de un archivo al vaciar su chat: el staging pendiente y el
-     * ensamblado de [fileId], y la copia local en [path] (p. ej. una nota de voz enviada)
-     * si pertenece al almacén. No lanza si no existen.
+     * ensamblado de [fileId] **en esa conversación**, y la copia local en [path] (p. ej. una nota
+     * de voz enviada) si pertenece al almacén. No lanza si no existen.
      */
-    suspend fun deleteLocal(fileId: String, path: String?)
+    suspend fun deleteLocal(conversationId: String, fileId: String, path: String?)
 }

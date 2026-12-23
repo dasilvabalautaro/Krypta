@@ -416,8 +416,8 @@ protocolo ≥ 2; para el resto, con PeerID de origen y destino. Detalle completo
 Fase 8, sin cambios de protocolo (todo ocurre en el dispositivo):
 
 - `ChatService.clearConversation` borra los mensajes de Room de esa conversación y, por
-  cada mensaje con un fichero adjunto, llama a `FileStore.deleteLocal(fileId, localPath)`
-  (staging pendiente + directorio ensamblado + la copia propia, p. ej. una nota de voz
+  cada mensaje con un fichero adjunto, llama a `FileStore.deleteLocal(conversationId,
+  fileId, localPath)` (staging pendiente + archivo ensamblado + la copia propia, p. ej. una nota de voz
   enviada). `DiskFileStore` se niega a borrar nada fuera de `krypta_files/`, porque la ruta
   viene de un descriptor persistido, no de una entrada de usuario.
 - `ChatService.deleteContact` vacía la conversación y además borra el contacto de Room. No

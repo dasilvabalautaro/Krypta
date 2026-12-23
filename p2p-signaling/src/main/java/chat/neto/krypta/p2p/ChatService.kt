@@ -1028,17 +1028,19 @@ class ChatService @Inject constructor(
                 return null
             }
             is MessageEnvelope.Decoded.FileMeta -> {
+                if (alreadyHave(contact, decoded.fileId, afterCommit)) return null
                 val f = fileStore.onMeta(
-                    decoded.fileId,
+                    contact.id, decoded.fileId,
                     chat.neto.krypta.core.IncomingFileMeta(
                         decoded.name, decoded.mime, decoded.size, decoded.totalChunks, replyTo,
                     ),
                 )
-                return f?.let { afterCommit += { fileStore.commit(decoded.fileId) }; persistFile(contact, decoded.fileId, it, ts) }
+                return f?.let { afterCommit += { fileStore.commit(contact.id, decoded.fileId) }; persistFile(contact, decoded.fileId, it, ts) }
             }
             is MessageEnvelope.Decoded.FileChunk -> {
-                val f = fileStore.onChunk(decoded.fileId, decoded.index, decoded.bytes)
-                return f?.let { afterCommit += { fileStore.commit(decoded.fileId) }; persistFile(contact, decoded.fileId, it, ts) }
+                if (alreadyHave(contact, decoded.fileId, afterCommit)) return null
+                val f = fileStore.onChunk(contact.id, decoded.fileId, decoded.index, decoded.bytes)
+                return f?.let { afterCommit += { fileStore.commit(contact.id, decoded.fileId) }; persistFile(contact, decoded.fileId, it, ts) }
             }
             is MessageEnvelope.Decoded.Call -> {
                 afterCommit += { _callSignals.tryEmit(contact to decoded) }
@@ -1084,6 +1086,23 @@ class ChatService @Inject constructor(
         )
         messages.save(message)
         return message
+    }
+
+    /**
+     * ¿Hay ya un mensaje con el id de este archivo? Entonces ni se toca el disco. La guarda de
+     * [persistFile] protege la **fila**, pero llega tarde para el contenido: los trozos ya se habían
+     * vuelto a guardar y a ensamblar, así que un contacto podía cambiar por dentro un archivo que ya
+     * había mandado, o dejar en disco uno sin fila, que nadie borra (E-11 de
+     * docs/AUDITORIA-2026-12-18.md). De paso se suelta el staging que quedara.
+     */
+    private suspend fun alreadyHave(
+        contact: Contact,
+        fileId: String,
+        afterCommit: MutableList<suspend () -> Unit>,
+    ): Boolean {
+        if (messages.findById(fileId) == null) return false
+        afterCommit += { fileStore.commit(contact.id, fileId) }
+        return true
     }
 
     /**

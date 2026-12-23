@@ -3,6 +3,7 @@ package chat.neto.krypta.ui
 import android.content.Context
 import android.media.MediaDataSource
 import androidx.compose.runtime.staticCompositionLocalOf
+import chat.neto.krypta.data.FileNames
 import java.io.File
 
 /**
@@ -50,7 +51,8 @@ class BytesMediaSource(private val bytes: ByteArray) : MediaDataSource() {
  */
 fun stageForExternalApp(context: Context, name: String, bytes: ByteArray): File? = runCatching {
     val dir = File(context.cacheDir, OPEN_DIR).apply { mkdirs() }
-    File(dir, name.replace(Regex("[/\\\\]"), "_")).apply { writeBytes(bytes) }
+    // El nombre lo puso el otro extremo: largo o con caracteres raros, no se creaba el fichero.
+    File(dir, FileNames.safeName(name)).apply { writeBytes(bytes) }
 }.getOrNull()
 
 /** Vacía las copias en claro que se dejaron para abrir con otra app. */
