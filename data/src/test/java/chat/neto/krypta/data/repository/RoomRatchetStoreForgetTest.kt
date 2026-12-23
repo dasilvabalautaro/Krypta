@@ -141,4 +141,13 @@ class RoomRatchetStoreForgetTest {
         assertTrue(store.seen(ana, "primera"))
         assertTrue(store.seen(ana, "segunda"))
     }
+
+    /** Un proceso que muere siempre antes de las 64 inserciones también tiene que podar. */
+    @Test
+    fun `la primera insercion de cada proceso poda`() = runTest {
+        repeat(600) { i -> store.markSeen(ana, "vieja$i", at = 1_000L + i) }
+        val hoy = 90L * 24 * 60 * 60 * 1000
+        RoomRatchetStore(JdbcDao(db)).markSeen(ana, "nueva", at = hoy)
+        assertEquals("las 500 últimas", 500, filas().size)
+    }
 }

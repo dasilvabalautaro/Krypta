@@ -3,6 +3,10 @@ package chat.neto.krypta.p2p
 import chat.neto.krypta.core.KeyExchange
 import chat.neto.krypta.core.RatchetStore
 import chat.neto.krypta.core.TransactionRunner
+import chat.neto.krypta.core.model.Contact
+import chat.neto.krypta.core.repository.ContactRepository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 /** Almacén de ratchet en memoria, con la misma semántica que el de Room. */
 class FakeRatchetStore : RatchetStore {
@@ -13,7 +17,11 @@ class FakeRatchetStore : RatchetStore {
     val permanent = mutableSetOf<Pair<String, String>>()
 
     override suspend fun load(conversationId: String) = sessions[conversationId]
+    /** Hace fallar el **siguiente** guardado: el proceso muere, o el disco se llena, sin confirmar. */
+    var failNextSave = false
+
     override suspend fun save(conversationId: String, state: ByteArray) {
+        if (failNextSave) { failNextSave = false; error("Room: transacción sin confirmar") }
         sessions[conversationId] = state
     }
 
@@ -27,8 +35,13 @@ class FakeRatchetStore : RatchetStore {
         permanent += fijadas
     }
 
-    override suspend fun seen(conversationId: String, digest: String) =
-        (conversationId to digest) in seen || ("" to digest) in seen
+    /** Se ejecuta con el cerrojo de la conversación ya cogido: para cruzar otra operación ahí. */
+    var duringSeen: (suspend () -> Unit)? = null
+
+    override suspend fun seen(conversationId: String, digest: String): Boolean {
+        duringSeen?.also { duringSeen = null }?.invoke()
+        return (conversationId to digest) in seen || ("" to digest) in seen
+    }
 
     override suspend fun markSeen(conversationId: String, digest: String, at: Long, permanent: Boolean) {
         seen += conversationId to digest
@@ -54,13 +67,30 @@ class RollbackTransactionRunner(private val store: FakeRatchetStore) : Transacti
     }
 }
 
+/** Contactos para los tests que no los miran: existe cualquiera por el que se pregunte. */
+object EverybodyKnown : ContactRepository {
+    override suspend fun findById(id: String) = Contact(id = id, displayName = id, peerId = id, publicKey = ByteArray(0), sharedSecret = null)
+    override suspend fun findByPeerId(peerId: String) = findById(peerId)
+    override fun observeAll(): Flow<List<Contact>> = emptyFlow()
+    override suspend fun upsert(contact: Contact) = Unit
+    override suspend fun delete(id: String) = Unit
+    override suspend fun setVerified(id: String, verified: Boolean) = Unit
+    override suspend fun setBlocked(id: String, blocked: Boolean) = Unit
+    override suspend fun markAnnounced(id: String, protocol: Int, at: Long) = Unit
+    override suspend fun reportConfirmed(id: String, protocol: Int, at: Long) = Unit
+    override suspend fun raiseConfirmed(id: String, protocol: Int) = Unit
+    override suspend fun forgetConfirmations() = Unit
+}
+
 /** [RatchetSessions] listo para un test, con X25519 del JDK y almacén en memoria. */
 fun testSessions(
     keyExchange: KeyExchange,
     store: FakeRatchetStore = FakeRatchetStore(),
+    contacts: ContactRepository = EverybodyKnown,
 ): RatchetSessions = RatchetSessions(
     ratchet = Ratchet(JdkCurve25519()),
     store = store,
     transactions = RollbackTransactionRunner(store),
     keyExchange = keyExchange,
+    contacts = contacts,
 )

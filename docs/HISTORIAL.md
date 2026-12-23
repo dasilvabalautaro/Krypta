@@ -2060,3 +2060,23 @@ old code with enough seeds, but there the test was wrong, which is why the same 
 `HEAD` before touching anything. What stays open is said plainly: a fake header can still send a pair back
 to epoch 0 every 5 minutes. It costs forward secrecy until the next reply, no longer a message, and it is
 still in the way of the post-quantum work.
+
+**23 Dec 2026 — the field that was always zero (E-8).** The epoch moves with every message received and only
+three old chains were kept, so an envelope waiting in the mailbox while the pair chatted directly was
+unreadable after two round trips, acknowledged and gone. The header has carried `PN`, Signal's answer to
+exactly this, since the first version, unused; the review and the plan both said to use it. A test written
+to show it working showed it was always 0. Taking turns, the receiver jumps two epochs at once, so each side
+writes in every other one and `PN` counts the empty one in between. Making it useful means another header.
+Keeping 256 chains for 8 days instead of 3 for ever needs nothing on the wire, and what it exposes is only
+what never arrived.
+
+**23 Dec 2026 — the contact that came back after being deleted (E-10).** The review suspected that something
+arriving while a contact was being deleted could leave orphan rows. It did, and receiving was the smaller
+half: anything holding a copy of the contact read a moment earlier (a send, a file, a missed call, an
+announcement) wrote a message or a ratchet session under the PeerID the user had just erased. Checking
+before saving is not enough unless deleting waits for the same lock, so now it does. The other defects were
+about which side of the commit things belong on. A call signal went out from inside the transaction, even if
+it then failed; what an envelope proves was written after it, and lost for good if that failed, because the
+redelivery is a duplicate. The rule from D-3 had covered files and stopped there. Making the prune counter
+thread-safe, which was only tidiness, showed that it started from zero in every process: on a phone that
+kills the app before 64 messages, it had never pruned.

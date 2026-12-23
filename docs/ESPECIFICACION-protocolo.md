@@ -351,15 +351,18 @@ perdía a las dos (E-8 de [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md)).
 ```
 send(C, sobre, pad, persistir):
     con el cerrojo de C:
+        si C ya no es un contacto: error                       -- nada se guarda ni sale
         (st', wire) ← encrypt(cargar(C), sobre, pad)
         en una transacción: persistir(wire); guardar(C, st')
     -- los bytes salen DESPUÉS: si el envío falla, el estado ya avanzó y no se repite clave
 
 receive(C, wire, persistir):
     con el cerrojo de C:
+        si C ya no es un contacto: error                       -- no se confirma
         si visto(C, SHA-256(wire)): devolver Duplicado        -- se confirma en el buzón
         (st', p) ← decrypt(cargar(C), S, wire)                -- si lanza, nada se guarda
-        en una transacción: persistir(p); guardar(C, st'); marcarVisto(C, SHA-256(wire))
+        en una transacción: persistir(p); apuntar(C, wire); guardar(C, st'); marcarVisto(C, SHA-256(wire))
+    -- la llamada suena, el anuncio se contesta y se avisa DESPUÉS de confirmar
 ```
 
 - **Cerrojo por conversación** (`Mutex`, desde el 14 sep 2026, H-0). Sin él, dos operaciones que
@@ -369,14 +372,18 @@ receive(C, wire, persistir):
   Dentro de la transacción **solo se escribe en la base**: lo que vive fuera de ella no se deshace
   si falla. El staging en disco de un archivo ensamblado se suelta **después** de confirmar
   (`FileStore.commit`), así que la reentrega de cualquiera de sus sobres devuelve el mismo
-  archivo (desde el 14 dic 2026, D-3 de [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md)).
+  archivo (desde el 14 dic 2026, D-3 de [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md)). Desde el
+  23 dic 2026 (E-10) esperan también la señal de llamada y la respuesta a un `V`. Y al revés: lo que se
+  **apunta** por haber abierto el sobre (qué versión demuestra, el aviso R3) va dentro, porque después
+  de confirmar la reentrega es un duplicado y no se volvería a apuntar.
 - **Deduplicación**: huella SHA-256 del sobre de red. Se conserva si tiene menos de **8 días**
   (margen sobre los 7 de TTL del buzón) **o** está entre las **500** más recientes de la
   conversación; se poda una de cada 64 inserciones. **Las huellas de sobres de la época 0 no se
   podan nunca** ni gastan cupo de las 500 (columna `pinned`, base v10, desde el 11 oct 2026). Es una
   **pieza de seguridad**: es lo único que impide reproducir un sobre de la época 0 (W-2).
 - **Estado ilegible** → sesión nueva en la época 0 con `L` = ahora (la conversación se reengancha
-  sola). **Borrar el contacto** olvida la sesión; **vaciar el chat** no.
+  sola). **Borrar el contacto** olvida la sesión; **vaciar el chat** no. Los dos toman el cerrojo de `C`,
+  y el borrado es una sola transacción: lo que se cruce con él no deja nada (desde el 23 dic 2026, E-10).
 - **Al borrar el contacto** se borran sus huellas, salvo las de la época 0: `S` será la misma si se le
   vuelve a añadir. Esas se conservan sin el contacto ni la fecha (`conversationId` vacío, `seenAt` 0),
   y `visto(C, h)` mira también entre ellas (desde el 23 dic 2026, E-12 de

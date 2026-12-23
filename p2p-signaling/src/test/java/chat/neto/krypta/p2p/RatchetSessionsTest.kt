@@ -138,6 +138,7 @@ class RatchetSessionsTest {
                 override fun localPeerId() = alice
                 override fun sharedSecretWith(peerId: String) = secret
             },
+            contacts = EverybodyKnown,
         )
         val contact = Contact(id = bob, displayName = bob, peerId = bob, publicKey = ByteArray(0), sharedSecret = secret)
         // Sesión ya existente: lo que se prueba es el cerrojo, no el arranque.
@@ -187,6 +188,7 @@ class RatchetSessionsTest {
                 override fun localPeerId() = bob
                 override fun sharedSecretWith(peerId: String) = secret
             },
+            contacts = EverybodyKnown,
         )
 
         val enviados = mutableListOf<ByteArray>()

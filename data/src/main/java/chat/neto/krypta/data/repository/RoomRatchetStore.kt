@@ -7,6 +7,7 @@ import chat.neto.krypta.data.KryptaDatabase
 import chat.neto.krypta.data.dao.RatchetDao
 import chat.neto.krypta.data.entity.RatchetSeenEntity
 import chat.neto.krypta.data.entity.RatchetSessionEntity
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 class RoomRatchetStore @Inject constructor(
@@ -24,8 +25,11 @@ class RoomRatchetStore @Inject constructor(
     override suspend fun seen(conversationId: String, digest: String): Boolean =
         dao.countSeen(conversationId, digest) > 0
 
-    /** Inserciones desde la última poda, por conversación (ver [PRUNE_EVERY]). */
-    private val sincePrune = mutableMapOf<String, Int>()
+    /**
+     * Inserciones desde la última poda, por conversación (ver [PRUNE_EVERY]). Concurrente: el cerrojo de
+     * `RatchetSessions` es por conversación, y que Room serialice a los escritores no es cosa nuestra.
+     */
+    private val sincePrune = ConcurrentHashMap<String, Int>()
 
     override suspend fun markSeen(conversationId: String, digest: String, at: Long, permanent: Boolean) {
         dao.insertSeen(RatchetSeenEntity(conversationId, digest, at, pinned = permanent))
@@ -35,11 +39,11 @@ class RoomRatchetStore @Inject constructor(
         // esto no era cosmética de test, lo pagaba el usuario. Se poda una de cada
         // [PRUNE_EVERY], que no afecta a la corrección: la ventana es "8 días o 500 últimas",
         // y unas pocas filas de más entre podas no cambian lo que se conserva.
-        val n = (sincePrune[conversationId] ?: 0) + 1
-        if (n < PRUNE_EVERY) {
-            sincePrune[conversationId] = n
-            return
-        }
+        //
+        // La primera de cada proceso también poda: contando desde cero, uno que muriera siempre antes
+        // de las [PRUNE_EVERY] (los móviles que matan la app) no podaba nunca.
+        val n = sincePrune.merge(conversationId, PRUNE_EVERY) { previous, _ -> previous + 1 } ?: PRUNE_EVERY
+        if (n < PRUNE_EVERY) return
         sincePrune[conversationId] = 0
         dao.pruneSeen(conversationId, at - SEEN_RETENTION_MS, SEEN_PER_CONVERSATION)
     }

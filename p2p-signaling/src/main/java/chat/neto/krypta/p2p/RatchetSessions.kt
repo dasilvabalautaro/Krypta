@@ -4,12 +4,16 @@ import chat.neto.krypta.core.KeyExchange
 import chat.neto.krypta.core.RatchetStore
 import chat.neto.krypta.core.TransactionRunner
 import chat.neto.krypta.core.model.Contact
+import chat.neto.krypta.core.repository.ContactRepository
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** El contacto se borró mientras se le enviaba o se recibía algo suyo: no se ha guardado nada. */
+class ContactGoneException(id: String) : Exception("el contacto ${short(id)} ya no está")
 
 /**
  * Une el [Ratchet] (que no guarda nada) con su almacén, y **es el sitio donde viven las dos
@@ -31,6 +35,11 @@ import javax.inject.Singleton
  *    clave gastada. Una recepción cruzada con un envío hacía lo mismo por otro camino: guardaba
  *    su estado encima del del envío y **devolvía el contador hacia atrás**. Lo encontró la
  *    revisión del protocolo; los tests de propiedades no podían, porque son secuenciales.
+ *
+ * Y desde el 23 dic 2026 (E-10 de `docs/AUDITORIA-2026-12-18.md`), una tercera: **borrar un contacto
+ * pasa por el mismo cerrojo**, y nada se guarda de quien ya no está. Todo lo que envía o recibe trabaja
+ * con una copia del contacto leída antes; sin esto, lo que se cruzaba con el borrado dejaba mensajes sin
+ * contacto y una sesión con el PeerID de alguien a quien el usuario acababa de borrar.
  */
 @Singleton
 class RatchetSessions @Inject constructor(
@@ -38,6 +47,7 @@ class RatchetSessions @Inject constructor(
     private val store: RatchetStore,
     private val transactions: TransactionRunner,
     private val keyExchange: KeyExchange,
+    private val contacts: ContactRepository,
 ) {
 
     /**
@@ -49,18 +59,25 @@ class RatchetSessions @Inject constructor(
 
     private fun lockFor(conversationId: String): Mutex = locks.computeIfAbsent(conversationId) { Mutex() }
 
+    /** Con el cerrojo de [contact] y la seguridad de que sigue existiendo mientras dure [block]. */
+    private suspend fun <T> locked(contact: Contact, block: suspend () -> T): T = lockFor(contact.id).withLock {
+        if (contacts.findById(contact.id) == null) throw ContactGoneException(contact.id)
+        block()
+    }
+
+    /**
+     * Guarda algo de [contact] que no pasa por el ratchet (la clave estática, una fila local) en una
+     * transacción, si sigue existiendo. Lanza [ContactGoneException] si no.
+     */
+    suspend fun <T> persist(contact: Contact, block: suspend () -> T): T =
+        locked(contact) { transactions.inTransaction(block) }
+
+    /** Sin que entre ni salga nada de [contact] mientras tanto (vaciar el chat). */
+    suspend fun <T> exclusive(contact: Contact, block: suspend () -> T): T = lockFor(contact.id).withLock { block() }
+
     /** Resultado de [receive]: o se abrió, o era una reentrega que ya se procesó. */
     sealed interface Received<out T> {
-        data class Opened<T>(
-            val value: T,
-            /**
-             * El sobre hizo pasar a otro linaje en una conversación que ya había salido de la época 0
-             * (en la sesión de ese momento o en una anterior, que un relevo pudo devolver a la 0):
-             * el otro reinstaló o restauró, o alguien con S forzó una sesión (W-4). Es el linaje
-             * nuevo, para el aviso del chat (R3, `docs/DISENO-ratchet.md` §1.13); null si no.
-             */
-            val restartedTo: Long? = null,
-        ) : Received<T>
+        data class Opened<T>(val value: T) : Received<T>
 
         /**
          * Ciphertext ya visto. El buzón reentrega lo que no se acusa, y su clave ya está
@@ -82,7 +99,7 @@ class RatchetSessions @Inject constructor(
         pad: Boolean = false,
         v4: Boolean = false,
         persist: suspend (ciphertext: ByteArray) -> T,
-    ): T = lockFor(contact.id).withLock {
+    ): T = locked(contact) {
         val sealed = ratchet.encrypt(stateFor(contact, v4), plaintext, pad, v4)
         transactions.inTransaction {
             val value = persist(sealed.ciphertext)
@@ -95,17 +112,27 @@ class RatchetSessions @Inject constructor(
      * Descifra [wire] de [contact] y persiste con [persist] (que recibe el texto en claro) en la
      * misma transacción que el avance del ratchet. Lanza [RatchetException] si no se puede
      * abrir; en ese caso no se ha guardado nada y el mensaje se puede volver a intentar.
+     *
+     * [alongside] corre después de [persist] **en la misma transacción**: es para lo que hay que apuntar
+     * por haber abierto el sobre, diga lo que diga. Fuera de ella, si fallaba se perdía para siempre,
+     * porque la reentrega sale como duplicado (E-10). `restartedTo` es el linaje nuevo si el sobre hizo
+     * pasar a otro en una conversación que ya había salido de la época 0 (en la sesión de ese momento o
+     * en una anterior, que un relevo pudo devolver a la 0): el otro reinstaló o restauró, o alguien con
+     * S forzó una sesión (W-4). Es para el aviso del chat (R3, `docs/DISENO-ratchet.md` §1.13).
+     *
+     * Los dos escriben **solo en la base**: lo demás no se deshace con la transacción.
      */
     suspend fun <T> receive(
         contact: Contact,
         wire: ByteArray,
         v4: Boolean = false,
+        alongside: suspend (restartedTo: Long?) -> Unit = {},
         persist: suspend (plaintext: ByteArray) -> T,
-    ): Received<T> = lockFor(contact.id).withLock {
+    ): Received<T> = locked(contact) {
         // Dentro del cerrojo también: dos entregas del mismo sobre a la vez (buzón y directo)
         // pasarían las dos la comprobación y las dos lo abrirían desde el mismo estado.
         val digest = digestOf(wire)
-        if (store.seen(contact.id, digest)) return@withLock Received.Duplicate
+        if (store.seen(contact.id, digest)) return@locked Received.Duplicate
 
         // Fuera de la transacción a propósito: descifrar es una función pura y puede costar un
         // X25519. Lo que no puede quedar a medias es lo de dentro.
@@ -114,11 +141,12 @@ class RatchetSessions @Inject constructor(
         val restarted = opened.state.lineage.takeIf { it != before.lineage && before.established }
         transactions.inTransaction {
             val value = persist(opened.plaintext)
+            alongside(restarted)
             store.save(contact.id, opened.state.encode())
             // Los de la época 0 no se podan: esa época se rederiva del secreto compartido, y lo
             // único que impide reproducirlos pasada la ventana es esta huella (W-2).
             store.markSeen(contact.id, digest, System.currentTimeMillis(), permanent = Ratchet.isEpochZero(wire))
-            Received.Opened(value, restartedTo = restarted)
+            Received.Opened(value)
         }
     }
 
@@ -135,9 +163,9 @@ class RatchetSessions @Inject constructor(
      * y se sigue abriendo (E-7). Lo que sí consigue es devolver la pareja a la época 0.
      */
     suspend fun relay(contact: Contact, wire: ByteArray, v4: Boolean = false, now: Long = System.currentTimeMillis()): Long? =
-        lockFor(contact.id).withLock {
+        locked(contact) {
             val current = stateFor(contact, v4)
-            val lineage = ratchet.relayTarget(current, secretOf(contact), wire, now) ?: return@withLock null
+            val lineage = ratchet.relayTarget(current, secretOf(contact), wire, now) ?: return@locked null
             val restarted = ratchet.restart(current, secretOf(contact), lineage, v4, now)
             transactions.inTransaction { store.save(contact.id, restarted.encode()) }
             lineage
@@ -146,8 +174,19 @@ class RatchetSessions @Inject constructor(
     /**
      * Olvida la sesión (al borrar el contacto). Volver a añadirlo arranca un linaje nuevo. Las huellas
      * de la época 0 se quedan, sin nombre: `S` será la misma y podrían reproducirse (E-12).
+     *
+     * [alongside] borra **en la misma transacción** el resto de lo suyo, el contacto incluido: desde que
+     * se suelta el cerrojo, quien tenga una copia vieja ya no puede guardar nada. [before] corre antes,
+     * también con el cerrojo, para lo que está fuera de la base (los archivos).
      */
-    suspend fun forget(contact: Contact) = lockFor(contact.id).withLock { store.deleteSession(contact.id) }
+    suspend fun forget(contact: Contact, before: suspend () -> Unit = {}, alongside: suspend () -> Unit = {}) =
+        lockFor(contact.id).withLock {
+            before()
+            transactions.inTransaction {
+                alongside()
+                store.deleteSession(contact.id)
+            }
+        }
 
     /**
      * Estado guardado o, si no hay —o no se puede leer—, una sesión nueva en la época 0.

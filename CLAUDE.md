@@ -75,12 +75,12 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   has the bug), then back to D-1/D-2 and §13 (**(a) measured 23 Dec, fails**), then the rest: task 3
   (client, E-15/E-16), task 4 (calls, E-19/E-20), task 5 (epoch-0 digests, E-12) and task 6 (E-13, the
   `V` announcement; DB v11) **done 23 Dec**, also for versionCode 11, as is 6b (messages stuck in
-  `PENDING` for good, found on the way) and task 7 (E-7 and two of the three E-8 defects; ratchet state
-  format 3); next, task 8 (the rest of E-8, and E-10). Never call it independent or external.
+  `PENDING` for good, found on the way), task 7 (E-7 and two of the three E-8 defects) and task 8 (the
+  rest of E-8, and E-10; ratchet state format 4); next, wave 3 of its §6. Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
-  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20, §23, §24, §26 (and §25, one phone).
+  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20, §23, §24, §26, §27 (and §25, one phone).
 
 ## Rules learned the hard way
 
@@ -98,8 +98,13 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   exactly that and acked lost messages). An id that already exists is never rewritten.
 - **Inside the ratchet transaction only the database is written** (D-3, 14 Dec 2026): disk,
   flows and signals are not rolled back with it. Either the side effect is idempotent under
-  redelivery or it runs after the commit (`FileStore.commit` releases a file's staging only once
-  its row is committed).
+  redelivery or it runs after the commit (`afterCommit` in `ChatService`: file staging, call signals,
+  answers to a `V`). The converse holds too (E-10): what must be **recorded** because an envelope opened
+  goes inside, since after the commit its redelivery is a duplicate and nobody records it.
+- **A `Contact` in hand may already be deleted** (E-10, 23 Dec 2026). Whatever saves something of a contact
+  goes through `RatchetSessions` (`send`, `receive`, `persist`), which checks under the conversation lock
+  that it still exists; deleting takes the same lock, in one transaction. A bare `messages.save` with a
+  contact read earlier leaves orphans under a PeerID the user erased.
 - Anything the receiver sends in reaction to an incoming envelope (rehook, hello) is **launched**,
   never awaited on the mailbox path, and rate-limited per contact.
 - Read receipts carry **only what just went from unread to read** (`markIncomingRead` returns it), in
@@ -161,7 +166,9 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   ahead in the session we leave, so `reset` parks it (`SuspendedSession`) for relays **and** adoptions. The
   relay's trigger is unauthenticated: it may start a session, never destroy one. It can still force epoch 0.
 - Ratchet state that can be re-derived from `S` (epoch 0) never shares a quota, or a lookup key, with state
-  that cannot: `past` is capped apart, and skipped keys carry their proposal (E-8).
+  that cannot: `past` and `skipped` are capped apart, and skipped keys carry their proposal (E-8).
+- **`PN` is always 0 when taking turns** (E-8, 23 Dec 2026): each side writes in every other epoch, so it
+  cannot close the chain that matters. Late envelopes open because 256 retired chains are kept, 8 days.
 - When a property test fails on new seeds, run the same seeds against `HEAD` before deciding what broke.
 - Lineages must be monotonic per identity: a "virgin" session must not adopt a lower lineage
   (`RatchetPropertyTest` seed 102). Relay is v4-only (seed 504), and it alone may go down, with a fresh proposal.

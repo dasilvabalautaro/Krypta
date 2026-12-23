@@ -809,7 +809,6 @@ class ChatService @Inject constructor(
     suspend fun recordMissedCall(contact: Contact, callId: String, at: Long? = null) {
         contact.sharedSecret ?: return
         val id = missedCallId(contact.id, callId)
-        if (messages.findById(id) != null) return
         val now = System.currentTimeMillis()
         val message = Message(
             id = id,
@@ -819,7 +818,12 @@ class ChatService @Inject constructor(
             timestamp = (at ?: now).coerceIn(now - MISSED_CALL_MAX_AGE_MS, now),
             status = MessageStatus.DELIVERED,
         )
-        messages.save(message)
+        val nueva = try {
+            sessions.persist(contact) { (messages.findById(id) == null).also { if (it) messages.save(message) } }
+        } catch (e: ContactGoneException) {
+            false
+        }
+        if (!nueva) return
         emitIncoming(contact, message)
         logLine("📞 llamada perdida de ${short(contact.peerId)}")
     }
@@ -829,6 +833,7 @@ class ChatService @Inject constructor(
      * linaje en una sesión que ya había salido de la época 0. Lo normal es que haya reinstalado o
      * restaurado; si no, alguien con su identidad o la nuestra forzó una sesión (W-4), y esto es lo
      * único que lo deja ver. Una sola fila por linaje, y sin notificación: no es un mensaje suyo.
+     * Va en la transacción del sobre que lo provoca: después de ella podía perderse (E-10).
      */
     private suspend fun recordSessionRestart(contact: Contact, lineage: Long) {
         val id = sessionRestartId(contact.id, lineage)
@@ -905,16 +910,18 @@ class ChatService @Inject constructor(
         if (contact.blocked) return null
         if (contact.sharedSecret == null) return null
 
-        // Archivos ensamblados por este sobre: su staging se suelta solo cuando la transacción
-        // que guarda su fila ha confirmado (D-3 de docs/AUDITORIA-2026-12-14.md). Si algo lanza
-        // antes, no se llega aquí y la reentrega vuelve a encontrar el archivo.
-        val assembled = mutableListOf<String>()
+        // Lo que este sobre provoca fuera de la base (soltar el staging de un archivo, hacer sonar una
+        // llamada, contestar a un anuncio) espera a que la transacción que lo guarda haya confirmado
+        // (D-3 de docs/AUDITORIA-2026-12-14.md, E-10 de la del 18). Si algo lanza antes, no se llega
+        // aquí y la reentrega empieza de cero.
+        val afterCommit = mutableListOf<suspend () -> Unit>()
         val message =
-            if (Ratchet.looksLikeRatchet(ciphertext)) openRatchet(contact, ciphertext, mailboxId, ts, assembled)
-            else openLegacy(contact, ciphertext, mailboxId, ts, assembled)
-        for (fileId in assembled) {
-            runCatching { fileStore.commit(fileId) }
-                .onFailure { logLine("staging de $fileId sin limpiar: ${(it.message ?: "$it").take(60)}") }
+            if (Ratchet.looksLikeRatchet(ciphertext)) openRatchet(contact, ciphertext, mailboxId, ts, afterCommit)
+            else openLegacy(contact, ciphertext, mailboxId, ts, afterCommit)
+        // Un fallo aquí no puede impedir el acuse: lo recibido ya está guardado.
+        for (action in afterCommit) {
+            runCatching { action() }
+                .onFailure { logLine("⚠ tras guardar un sobre: ${(it.message ?: "$it").take(60)}") }
         }
         // El aviso al usuario va FUERA de la transacción del ratchet: dentro alargaría el
         // bloqueo de la base por algo que no tiene nada que ver con persistir.
@@ -935,7 +942,7 @@ class ChatService @Inject constructor(
         ciphertext: ByteArray,
         mailboxId: String?,
         ts: Long?,
-        assembled: MutableList<String>,
+        afterCommit: MutableList<suspend () -> Unit>,
     ): Message? {
         // Solo «no se pudo abrir» ([RatchetException], el único error de `Ratchet.decrypt`) cae al
         // camino v1. Cualquier otro —Room al guardar, el staging de un trozo, leer el estado—
@@ -944,16 +951,18 @@ class ChatService @Inject constructor(
         // ratchet), devolvía null y el sobre se confirmaba y se perdía (O-1 de
         // docs/AUDITORIA-2026-10-12.md).
         val recibido = try {
-            sessions.receive(contact, ciphertext, kdf4(contact)) { plain -> persistEnvelope(contact, plain, mailboxId, ts, assembled) }
+            sessions.receive(
+                contact, ciphertext, kdf4(contact),
+                alongside = { restartedTo ->
+                    caps.learnFromRatchet(contact, ciphertext)
+                    restartedTo?.let { recordSessionRestart(contact, it) }
+                },
+            ) { plain -> persistEnvelope(contact, plain, mailboxId, ts, afterCommit) }
         } catch (e: RatchetException) {
-            return openLegacy(contact, ciphertext, mailboxId, ts, assembled, parecíaRatchet = true)
+            return openLegacy(contact, ciphertext, mailboxId, ts, afterCommit, parecíaRatchet = true)
         }
         return when (recibido) {
-            is RatchetSessions.Received.Opened -> {
-                caps.learnFromRatchet(contact, ciphertext)
-                recibido.restartedTo?.let { recordSessionRestart(contact, it) }
-                recibido.value
-            }
+            is RatchetSessions.Received.Opened -> recibido.value
             // Ya procesado: devolver null lo ack'ea en el buzón, que es lo correcto — está
             // entregado y su clave, gastada.
             RatchetSessions.Received.Duplicate -> null
@@ -966,7 +975,7 @@ class ChatService @Inject constructor(
         ciphertext: ByteArray,
         mailboxId: String?,
         ts: Long?,
-        assembled: MutableList<String>,
+        afterCommit: MutableList<suspend () -> Unit>,
         parecíaRatchet: Boolean = false,
     ): Message? {
         val plain = runCatching { cipher.decrypt(requireNotNull(contact.sharedSecret), ciphertext) }
@@ -984,23 +993,22 @@ class ChatService @Inject constructor(
             if (parecíaRatchet && !caps.relayIfBehind(contact, ciphertext)) caps.rehook(contact)
             return null
         }
-        return persistEnvelope(contact, plain, mailboxId, ts, assembled)
+        return sessions.persist(contact) { persistEnvelope(contact, plain, mailboxId, ts, afterCommit) }
     }
 
     /**
      * Ramifica por el contenido de un sobre **ya descifrado** y persiste lo que corresponda.
      * No avisa al usuario: eso lo hace [onReceived] al salir, fuera de la transacción.
      *
-     * Puede correr dentro de la transacción del ratchet, así que aquí solo se escribe en la
-     * base: el `fileId` de un archivo ensamblado se apunta en [assembled] y [onReceived] suelta
-     * su staging cuando la transacción ya ha confirmado (D-3).
+     * Corre dentro de una transacción, así que aquí solo se escribe en la base: todo lo demás se
+     * apunta en [afterCommit], y [onReceived] lo hace cuando ya ha confirmado (D-3, E-10).
      */
     private suspend fun persistEnvelope(
         contact: Contact,
         plain: ByteArray,
         mailboxId: String?,
         ts: Long?,
-        assembled: MutableList<String>,
+        afterCommit: MutableList<suspend () -> Unit>,
     ): Message? {
         val envelope = MessageEnvelope.decode(plain)
         // La cita es un envoltorio: se abre aquí para que el resto ramifique por el contenido
@@ -1016,7 +1024,7 @@ class ChatService @Inject constructor(
             }
             is MessageEnvelope.Decoded.Hello -> {
                 // Nos dice qué versión habla y qué tiene apuntado de nosotros. No crea burbuja.
-                caps.onHello(contact, decoded)
+                caps.onHello(contact, decoded)?.let { responder -> afterCommit += { responder() } }
                 return null
             }
             is MessageEnvelope.Decoded.FileMeta -> {
@@ -1026,14 +1034,14 @@ class ChatService @Inject constructor(
                         decoded.name, decoded.mime, decoded.size, decoded.totalChunks, replyTo,
                     ),
                 )
-                return f?.let { assembled += decoded.fileId; persistFile(contact, decoded.fileId, it, ts) }
+                return f?.let { afterCommit += { fileStore.commit(decoded.fileId) }; persistFile(contact, decoded.fileId, it, ts) }
             }
             is MessageEnvelope.Decoded.FileChunk -> {
                 val f = fileStore.onChunk(decoded.fileId, decoded.index, decoded.bytes)
-                return f?.let { assembled += decoded.fileId; persistFile(contact, decoded.fileId, it, ts) }
+                return f?.let { afterCommit += { fileStore.commit(decoded.fileId) }; persistFile(contact, decoded.fileId, it, ts) }
             }
             is MessageEnvelope.Decoded.Call -> {
-                _callSignals.tryEmit(contact to decoded)
+                afterCommit += { _callSignals.tryEmit(contact to decoded) }
                 return null
             }
             // Un descriptor es la burbuja **local** de un archivo, nunca algo que viaje: solo lo

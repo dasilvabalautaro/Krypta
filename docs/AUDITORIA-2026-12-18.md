@@ -89,7 +89,7 @@ del §6.
 | E-7 | R2 reinicia la sesión con una cabecera sin autenticar y destruye `nextPriv` | Media | Medio | ✅ Pérdida reproducida y arreglada (23 dic 2026) | 7 |
 | E-8 | `past`/`skipped`: desalojo prematuro, contaminación desde la época 0, `SkippedKey` sin `bound` | Media | Medio | Los tres confirmados y arreglados (tareas 7 y 8). `PN` no era el arreglo | 7 y 8 |
 | E-9 | `openDetachedZero` inalcanzable; P7/W-2 desfasadas; alcance de Tamarin | Inform. | Informativo | P7/W-2 confirmada (vía E-12); el resto sin verificar | 5 |
-| E-10 | Atomicidad: efectos dentro de la transacción, `sincePrune`, borrado de contacto, `PENDING` | Media | Medio | Parcial (ver §4) | 8 |
+| E-10 | Atomicidad: efectos dentro de la transacción, `sincePrune`, borrado de contacto, `PENDING` | Media | Medio | Confirmado y arreglado (tareas 6b y 8) | 6b y 8 |
 | E-11 | `DiskFileStore`: `fileId` = `sent`/`staging`, colisiones entre chats, 32 MiB en memoria | Media | Medio | Confirmado (lectura) | Oleada 3 |
 | E-12 | `deleteSession` borra las huellas fijadas de la época 0; bloqueos de linaje | Media | Medio | Borrado confirmado; los bloqueos sin verificar | 5 (y 7) |
 | E-13 | Un `V` suprimido congela la versión; `announcedProtocol` sin `MAX` | Media | Medio | Confirmado | 6 |
@@ -270,6 +270,25 @@ mismo linaje, ni bajar cuando nadie contesta, ni las sesiones aparcadas. Está d
   filas huérfanas).
 - **Confirmado y arreglado el 23 dic 2026:** los mensajes que quedaban en `PENDING` para siempre si el
   proceso moría a mitad de envío. Ver el final de E-13.
+
+**Hecho el 23 dic 2026 (tarea 8).** Cada caso, reproducido en `ChatServiceTest` antes de arreglarlo:
+
+- **Efectos dentro de la transacción.** Si el guardado fallaba, la señal de llamada **salía igual**, y otra
+  vez en la reentrega (`CallService` descarta la repetida por su `callId`), y la respuesta a un anuncio salía por un anuncio sin guardar y gastaba su tope de
+  5 min. Ahora esperan a que la transacción confirme.
+- **Lo que se apuntaba después de confirmar** (la versión que demuestra el sobre, el aviso R3) va ahora
+  dentro. Si falla, el sobre no se confirma y vuelve entero.
+- **La carrera al borrar un contacto existe, y era más ancha.** No solo dejaba mensajes sin contacto:
+  también una **sesión con el PeerID del borrado**, y no solo al recibir. Un envío, un archivo, una llamada
+  perdida o un anuncio que estuviera en marcha hacían lo mismo. Borrar toma ahora el cerrojo de la
+  conversación y es una sola transacción; quien llega después no guarda nada.
+- **Vaciar el chat** tenía la misma ventana: un archivo que llegara en medio perdía su fila y se quedaba
+  en disco para siempre.
+- **`sincePrune`** es ahora concurrente. Al mirarlo salió otra cosa: contaba desde cero en cada proceso, así
+  que uno que muriera siempre antes de 64 mensajes **no podaba nunca** las huellas. La primera de cada
+  proceso también poda.
+
+La transacción del borrado se probó en el TECNO con Room (`DeleteContactTransactionTest`, base en memoria).
 
 ### E-11 (Medio, confirmado) — Nombres remotos en el almacén de archivos
 
@@ -618,5 +637,5 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 6 | Anuncio hasta confirmar, E-13 | ✅ 23 dic 2026 (código y tests; solo Kotlin, el AAR no cambia; **base v11**). Falta en móvil: PRUEBAS-PENDIENTES §24. Llega a los usuarios con el versionCode 11 |
 | 6b | Mensajes en «enviando…» para siempre (hallado en la 6; parte de E-10) | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Falta en móvil: PRUEBAS-PENDIENTES §25. Llega a los usuarios con el versionCode 11 |
 | 7 | Cambios de linaje sin pérdidas, E-7 (y dos defectos de E-8) | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian; estado del ratchet en formato 3). Falta en móvil: PRUEBAS-PENDIENTES §26. Llega a los usuarios con el versionCode 11 |
-| 8 | Lo que queda de E-8, y E-10 | Pendiente |
+| 8 | Lo que queda de E-8, y E-10 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian; estado del ratchet en formato 4). Falta en móvil: PRUEBAS-PENDIENTES §27. Llega a los usuarios con el versionCode 11 |
 | — | Oleada 3 y cierre | Pendiente |

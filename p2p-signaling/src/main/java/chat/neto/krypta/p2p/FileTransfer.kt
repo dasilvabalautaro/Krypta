@@ -69,7 +69,13 @@ internal class FileTransfer(
         )
         // Reservado antes de guardarlo: si no, un ciclo WAN podía verlo en PENDING sin dueño.
         return outbox.inFlight.holdNew(fileId) {
-            messages.save(message)
+            try {
+                outbox.persistOwn(contact, message)
+            } catch (e: ContactGoneException) {
+                // Sin fila, nadie borraría nunca la copia.
+                runCatching { fileStore.deleteLocal(fileId, ownCopy) }
+                throw e
+            }
             transmitFile(contact, message, name, mime, bytes, replyTo)
         }
     }

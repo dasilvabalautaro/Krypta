@@ -412,7 +412,9 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   reentrega legítima es indistinguible de una repetición), y un estado ilegible reengancha la
   conversación en la época 0 en vez de romperla. Cambiar de linaje (por relevo o por adopción) deja la
   sesión anterior **aparcada** en el estado, con lo justo para abrir lo que venía de camino, 8 días
-  como mucho (E-7). Al borrar el contacto se va todo menos las huellas
+  como mucho (E-7), y las cadenas retiradas duran lo mismo, hasta 256 (E-8). Todo lo que se guarda de un
+  contacto comprueba con el cerrojo cogido que sigue existiendo, y borrarlo toma ese mismo cerrojo: lo que
+  se cruza con el borrado lanza `ContactGoneException` y no deja nada (E-10). Al borrar el contacto se va todo menos las huellas
   de la época 0, que quedan sin PeerID ni fecha (E-12). Cubierto por `RatchetSessionsTest`, que desde esa
   fecha incluye carreras reales con un almacén que suspende entre leer y guardar.
 - **Transporte v1 + v2 conviviendo** — `ChatService.onReceived` acepta las dos formas:

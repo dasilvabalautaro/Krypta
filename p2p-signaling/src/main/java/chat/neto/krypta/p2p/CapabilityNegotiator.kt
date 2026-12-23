@@ -206,6 +206,8 @@ internal class CapabilityNegotiator(
      * Y demuestra también **lo que él sabe de nosotros** (E-13): solo escribe por ratchet, relleno o
      * v4 a quien le consta que lo entiende. Es la confirmación de nuestro anuncio cuando el otro es
      * un cliente que no contesta a los que la piden.
+     *
+     * Va en la misma transacción que el sobre: solo escribe en la base.
      */
     suspend fun learnFromRatchet(contact: Contact, wire: ByteArray) {
         val header = Ratchet.Header.decode(wire) ?: return
@@ -246,9 +248,11 @@ internal class CapabilityNegotiator(
      *   [announceCapabilities] pare, o que vuelva a empezar. Y **si pide respuesta, se le contesta**
      *   con lo que ya sabemos de él, sin pedírsela a su vez.
      *
-     * Las respuestas van lanzadas (el camino del buzón es síncrono) y con tope por contacto.
+     * Las respuestas van lanzadas (el camino del buzón es síncrono) y con tope por contacto. Aquí
+     * solo se escribe en la base, porque esto corre dentro de la transacción del ratchet: la respuesta
+     * se **devuelve**, y quien llama la lanza cuando ha confirmado (E-10). Null si no hay ninguna.
      */
-    suspend fun onHello(contact: Contact, hello: MessageEnvelope.Decoded.Hello) {
+    suspend fun onHello(contact: Contact, hello: MessageEnvelope.Decoded.Hello): (() -> Unit)? {
         val antes = contact.peerProtocol
         val ahora = maxOf(antes, hello.protocol)
         when {
@@ -266,25 +270,30 @@ internal class CapabilityNegotiator(
             // Acotada: nadie puede tenernos en una versión que no hemos hablado.
             contacts.reportConfirmed(contact.id, conocida.coerceIn(0, PROTOCOL_VERSION), clock())
         }
-        when {
-            conocida != null && conocida < PROTOCOL_VERSION && contact.announcedProtocol >= PROTOCOL_VERSION ->
+        return when {
+            conocida != null && conocida < PROTOCOL_VERSION && contact.announcedProtocol >= PROTOCOL_VERSION -> ({
                 launchHello(
                     actualizado, estatico = true, limiter = lastHello,
                     enviado = "↔ anuncio repetido a ${short(contact.peerId)} (nos tenía como v$conocida)",
                     fallido = "↔ anuncio a ${short(contact.peerId)} no salió; se repite al próximo aviso",
                 )
-            antes < RATCHET_MIN_PROTOCOL && ahora >= RATCHET_MIN_PROTOCOL && usesRatchet(actualizado) ->
+            })
+            antes < RATCHET_MIN_PROTOCOL && ahora >= RATCHET_MIN_PROTOCOL && usesRatchet(actualizado) -> ({
                 launchHello(
                     actualizado, estatico = false, limiter = lastHello,
                     enviado = "↔ primer sobre por ratchet a ${short(contact.peerId)}",
                     fallido = "↔ primer sobre por ratchet a ${short(contact.peerId)} no salió",
                 )
-            hello.asks -> launchHello(
-                // Si nos tiene por debajo puede haber perdido la sesión: por la clave estática.
-                actualizado, estatico = (conocida ?: 0) < PROTOCOL_VERSION, limiter = lastHello,
-                enviado = "↔ anuncio de ${short(contact.peerId)} confirmado",
-                fallido = "↔ no salió la confirmación a ${short(contact.peerId)}; se repite cuando vuelva a pedirla",
-            )
+            })
+            hello.asks -> ({
+                launchHello(
+                    // Si nos tiene por debajo puede haber perdido la sesión: por la clave estática.
+                    actualizado, estatico = (conocida ?: 0) < PROTOCOL_VERSION, limiter = lastHello,
+                    enviado = "↔ anuncio de ${short(contact.peerId)} confirmado",
+                    fallido = "↔ no salió la confirmación a ${short(contact.peerId)}; se repite cuando vuelva a pedirla",
+                )
+            })
+            else -> null
         }
     }
 

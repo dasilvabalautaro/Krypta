@@ -169,8 +169,13 @@ class ChatServiceTest {
         val saved = mutableListOf<Message>()
         /** Simula un fallo de Room al persistir (disco lleno, etc.). */
         var failOnSave = false
-        override fun observeConversation(conversationId: String): Flow<List<Message>> =
-            flowOf(saved.filter { it.conversationId == conversationId })
+        /** Corre después de leer la conversación y antes de devolverla: la ventana de quien la recorre. */
+        var afterRead: (suspend () -> Unit)? = null
+        override fun observeConversation(conversationId: String): Flow<List<Message>> = kotlinx.coroutines.flow.flow {
+            val leidos = saved.filter { it.conversationId == conversationId }
+            afterRead?.also { afterRead = null }?.invoke()
+            emit(leidos)
+        }
         override fun observeRecent(conversationId: String, limit: Int): Flow<List<Message>> =
             flowOf(saved.filter { it.conversationId == conversationId }.sortedBy { it.timestamp }.takeLast(limit))
         override suspend fun countSince(conversationId: String, id: String): Int {
@@ -188,8 +193,11 @@ class ChatServiceTest {
                     .groupingBy { it.conversationId }.eachCount(),
             )
         // Como Room (@Insert REPLACE): un save con el mismo id sustituye, no duplica.
+        /** Hace fallar una sola vez el guardado de lo que cumpla la condición. */
+        var failOnceIf: ((Message) -> Boolean)? = null
         override suspend fun save(message: Message) {
             if (failOnSave) error("Room: disco lleno")
+            if (failOnceIf?.invoke(message) == true) { failOnceIf = null; error("Room: disco lleno") }
             val i = saved.indexOfFirst { it.id == message.id }
             if (i >= 0) saved[i] = message else saved.add(message)
         }
@@ -246,7 +254,13 @@ class ChatServiceTest {
             )
         }
         override suspend fun findById(id: String) = store[id]
-        override suspend fun findByPeerId(peerId: String) = store.values.find { it.peerId == peerId }
+        /** Corre justo después de resolver a quien escribe, antes de que nadie use la copia. */
+        var afterResolve: (suspend () -> Unit)? = null
+        override suspend fun findByPeerId(peerId: String): Contact? {
+            val encontrado = store.values.find { it.peerId == peerId }
+            afterResolve?.also { afterResolve = null }?.invoke()
+            return encontrado
+        }
         override suspend fun delete(id: String) { store.remove(id) }
         override suspend fun setVerified(id: String, verified: Boolean) {
             store[id]?.let { store[id] = it.copy(verified = verified) }
@@ -269,7 +283,10 @@ class ChatServiceTest {
                     else it.copy(confirmedProtocol = protocol)
             }
         }
+        /** Hace fallar una vez [raiseConfirmed]. */
+        var failNextRaise = false
         override suspend fun raiseConfirmed(id: String, protocol: Int) {
+            if (failNextRaise) { failNextRaise = false; error("Room: disco lleno") }
             store[id]?.let { store[id] = it.copy(confirmedProtocol = maxOf(it.confirmedProtocol, protocol)) }
         }
         override suspend fun forgetConfirmations() {
@@ -3910,6 +3927,173 @@ class ChatServiceTest {
 
         assertEquals(1, avisos)
         assertEquals(MessageStatus.READ, messages.findById("d-2")!!.status)
+    }
+
+    // --- Atomicidad de la recepción y del borrado (E-10, docs/AUDITORIA-2026-12-18.md) --------
+
+    /** Un receptor con todo a la vista. Las sesiones miran los mismos contactos, como en la app. */
+    private inner class Receptor(peer: Contact = contactoV2, scope: CoroutineScope = scopeInmediato()) {
+        val signaling = FakeSignaling()
+        val messages = FakeMessages()
+        val contacts = FakeContacts(listOf(peer))
+        val store = FakeRatchetStore()
+        val files = FakeFileStore()
+        val chat = ChatService(
+            signaling, cipher, messages, contacts, FakeKeyExchange(), RendezvousService(), files, scope,
+            testSessions(FakeKeyExchange(), store, contacts),
+        )
+        val señales = mutableListOf<MessageEnvelope.Decoded.Call>()
+        init { scopeInmediato().launch { chat.callSignals.collect { señales += it.second } } }
+
+        suspend fun buzon(wire: ByteArray) = signaling.registeredMailboxProcessor!!(contact.peerId, wire, "env", 1L, "")
+        fun nadaDe(id: String) = messages.saved.none { it.conversationId == id } && store.sessions[id] == null
+        fun rastro() = "mensajes=${messages.saved.map { it.id }} sesiones=${store.sessions.keys} log=${chat.log.value}"
+    }
+
+    private fun porRatchet(sobre: ByteArray): ByteArray {
+        val (ratchet, estado) = emisorRatchet()
+        return ratchet.encrypt(estado, sobre, v4 = true).ciphertext
+    }
+
+    /** La señal salía aunque el sobre no se hubiera guardado, y otra vez al reentregarse. */
+    @Test
+    fun `una senal de llamada sale una vez y solo si se confirmo lo recibido`() = runTest {
+        kotlinx.coroutines.runBlocking {
+            val r = Receptor()
+            val wire = porRatchet(MessageEnvelope.encodeCall("invite", "llamada", 5L))
+            r.store.failNextSave = true
+            assertFalse("sin confirmar no se acusa", r.buzon(wire))
+            assertTrue("ni suena", r.señales.isEmpty())
+            assertTrue(r.buzon(wire))
+            assertEquals(listOf("llamada"), r.señales.map { it.callId })
+        }
+    }
+
+    /** La respuesta a un anuncio salía aunque el anuncio no se guardara, y gastaba el tope de 5 min. */
+    @Test
+    fun `la respuesta a un anuncio espera a que se confirme`() = runTest {
+        conRatchet {
+            kotlinx.coroutines.runBlocking {
+                val r = Receptor()
+                val wire = porRatchet(MessageEnvelope.encodeHello(ChatService.PROTOCOL_VERSION, knows = ChatService.PROTOCOL_VERSION, asks = true))
+                r.store.failNextSave = true
+                assertFalse(r.buzon(wire))
+                assertTrue("no se contesta a lo que no se guardó", r.signaling.sentAll.isEmpty())
+                assertTrue(r.buzon(wire))
+                assertEquals("y se contesta una vez", 1, r.signaling.sentAll.size)
+            }
+        }
+    }
+
+    /**
+     * Lo que se apunta al abrir un sobre iba después de confirmar: si fallaba, el buzón lo reentregaba,
+     * salía como duplicado y no se volvía a apuntar nunca.
+     */
+    @Test
+    fun `lo que demuestra un sobre se apunta con el o el sobre vuelve`() = runTest {
+        kotlinx.coroutines.runBlocking {
+            val r = Receptor()
+            val wire = porRatchet(MessageEnvelope.encodeText("t1", "hola".toByteArray()))
+            r.contacts.failNextRaise = true
+            assertFalse(r.buzon(wire))
+            assertTrue(r.buzon(wire))
+            assertEquals(ChatService.PROTOCOL_VERSION, r.contacts.store.getValue(contact.id).confirmedProtocol)
+        }
+    }
+
+    /** El aviso de sesión reiniciada (R3) es lo único que deja ver un secuestro: no se puede perder. */
+    @Test
+    fun `el aviso de sesion reiniciada no se pierde si falla al guardarse`() = runTest {
+        conRatchet {
+            val p = Pareja()
+            kotlinx.coroutines.runBlocking {
+                p.conversar()
+                val ratchet = Ratchet(JdkCurve25519())
+                val otra = ratchet.initial(
+                    p.secreto, p.anaDeBob.peerId, p.bobDeAna.peerId, lineage = System.currentTimeMillis() + 60_000L, v4 = true,
+                )
+                val wire = ratchet.encrypt(otra, MessageEnvelope.encodeText("m1", "soy Ana".toByteArray()), v4 = true).ciphertext
+                p.mensajesBob.failOnceIf = { it.id != "m1" }
+                val buzon = p.sigBob.registeredMailboxProcessor!!
+                assertFalse("sin el aviso no se confirma", buzon(p.anaDeBob.peerId, wire, "e", 1L, ""))
+                assertTrue(buzon(p.anaDeBob.peerId, wire, "e", 1L, ""))
+                assertEquals(1, p.avisosDeReinicio(p.mensajesBob))
+            }
+        }
+    }
+
+    /** El usuario borra al contacto cuando ya se sabe de quién es el sobre, y antes de guardarlo. */
+    @Test
+    fun `lo que llega de un contacto recien borrado no deja nada`() = runTest {
+        kotlinx.coroutines.runBlocking {
+            for (wire in listOf(
+                porRatchet(MessageEnvelope.encodeText("t1", "tarde".toByteArray())),
+                cipher.encrypt(secret, MessageEnvelope.encodeText("t2", "tarde, v1".toByteArray())),
+            )) {
+                val r = Receptor()
+                r.contacts.afterResolve = { r.chat.deleteContact(contactoV2) }
+                r.signaling.registeredDirectProcessor!!(contact.peerId, wire)
+                assertTrue(r.rastro(), r.nadaDe(contact.id))
+            }
+        }
+    }
+
+    /** Lo mismo con los dos a la vez: el sobre se está guardando mientras se borra. */
+    @Test
+    fun `borrar un contacto mientras se guarda lo suyo no deja nada`() = runTest {
+        kotlinx.coroutines.runBlocking {
+            val r = Receptor()
+            val wire = porRatchet(MessageEnvelope.encodeText("t1", "a la vez".toByteArray()))
+            var borrado: kotlinx.coroutines.Job? = null
+            r.store.duringSeen = {
+                borrado = launch { r.chat.deleteContact(contactoV2) }
+                repeat(20) { kotlinx.coroutines.yield() }
+            }
+            r.buzon(wire)
+            borrado!!.join()
+            assertTrue(r.rastro(), r.nadaDe(contact.id))
+            assertTrue(r.contacts.store.isEmpty())
+        }
+    }
+
+    /** Un envío con la copia de antes de borrar dejaba la fila y una sesión con el PeerID del borrado. */
+    @Test
+    fun `enviar a un contacto recien borrado no deja nada`() = runTest {
+        conRatchet {
+            kotlinx.coroutines.runBlocking {
+                for (peer in listOf(contactoV2, contact)) {
+                    val r = Receptor(peer)
+                    r.chat.deleteContact(peer)
+                    assertTrue(runCatching { r.chat.send(peer, "tarde".toByteArray()) }.isFailure)
+                    assertTrue(runCatching { r.chat.sendFile(peer, "a.pdf", "application/pdf", ByteArray(10)) }.isFailure)
+                    r.chat.recordMissedCall(peer, "llamada")
+                    assertTrue(r.rastro(), r.nadaDe(peer.id))
+                    assertTrue("nada sale hacia él", r.signaling.sentAll.isEmpty())
+                    assertEquals("ni la copia del archivo se queda", r.files.saved.keys.toList(), r.files.deleted.map { it.second })
+                }
+            }
+        }
+    }
+
+    /** Vaciar el chat mientras llega un archivo borraba su fila y dejaba el archivo en disco. */
+    @Test
+    fun `vaciar el chat mientras llega algo no borra la fila sin borrar el archivo`() = runTest {
+        kotlinx.coroutines.runBlocking {
+            val r = Receptor()
+            var llegada: kotlinx.coroutines.Job? = null
+            r.messages.afterRead = {
+                llegada = launch {
+                    r.buzon(cipher.encrypt(secret, MessageEnvelope.encodeFileMeta("f1", "a.pdf", "application/pdf", 3, 1)))
+                    r.buzon(cipher.encrypt(secret, MessageEnvelope.encodeFileChunk("f1", 0, byteArrayOf(1, 2, 3))))
+                }
+                repeat(20) { kotlinx.coroutines.yield() }
+            }
+            r.chat.clearConversation(contactoV2)
+            llegada!!.join()
+            val fila = r.messages.saved.any { it.id == "f1" }
+            val borrado = r.files.deleted.any { it.first == "f1" }
+            assertTrue("o está entero o no está: fila=$fila borrado=$borrado", fila != borrado)
+        }
     }
 }
 

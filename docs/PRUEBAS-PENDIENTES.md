@@ -1401,6 +1401,21 @@ nuevo. Con el build de pruebas (`-PidPrueba`), que no toca la identidad de la ap
      automática y comprobar que siguen escribiéndose.
 3. - [ ] **Reloj atrasado.** Lo mismo, atrasando 2 horas: se pierde como mucho el primero.
 
+## 27. Mensajes que llegan tarde y borrar a mitad (E-8, E-10) — **PENDIENTE**
+
+Arreglado el 23 dic 2026 y cubierto por tests; detalle en
+[AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md) §4. El primero y el tercero necesitan dos móviles con
+el build nuevo; el segundo, uno que reciba y cualquiera que escriba.
+
+1. - [ ] **Actualizar encima.** Con una conversación empezada en el build anterior, instalar el nuevo y
+     escribirse en los dos sentidos: todo llega y no sale el aviso de sesión reiniciada. Vale hacerlo a
+     la vez que §26.1.
+2. - [ ] **Borrar mientras llega.** Mientras el otro manda un archivo de varios MB, borrar su contacto.
+     No reaparece ningún chat ni notificación suya, tampoco tras cerrar y abrir la app. Al volver a
+     añadirlo, el chat está vacío y los mensajes nuevos van en los dos sentidos.
+3. - [ ] **Llamar y contestar.** Una llamada entrante suena una vez y se contesta como siempre (la señal
+     sale ahora después de guardar el sobre).
+
 ## 10. DCUtR directo en celular (gate de NAT) — **BLOQUEADO por hardware**
 Requiere **2 SIMs de operadoras distintas** (CGNAT real). Medir si la conexión sube a
 directa (DCUtR) o se queda en relay.

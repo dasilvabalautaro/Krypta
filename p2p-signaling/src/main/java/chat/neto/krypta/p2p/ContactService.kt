@@ -132,6 +132,14 @@ internal class ContactService(
      * El contacto se conserva. Sin cambio de protocolo: al otro lado no le afecta.
      */
     suspend fun clearConversation(contact: Contact) {
+        // Con el cerrojo de la conversación (E-10): un archivo que llegara entre leer la lista y borrar
+        // las filas perdía la suya y se quedaba en disco para siempre.
+        val n = sessions.exclusive(contact) { deleteFiles(contact).also { messages.deleteConversation(contact.id) } }
+        logLine("🗑 chat vaciado ($n mensaje(s)) de ${short(contact.peerId)}")
+    }
+
+    /** Borra los archivos locales de los mensajes de [contact]; devuelve cuántos mensajes hay. */
+    private suspend fun deleteFiles(contact: Contact): Int {
         val all = runCatching { messages.observeConversation(contact.id).first() }
             .getOrDefault(emptyList())
         for (m in all) {
@@ -140,8 +148,7 @@ internal class ContactService(
                 runCatching { fileStore.deleteLocal(m.id, c.localPath) }
             }
         }
-        messages.deleteConversation(contact.id)
-        logLine("🗑 chat vaciado (${all.size} mensaje(s)) de ${short(contact.peerId)}")
+        return all.size
     }
 
     /**
@@ -151,12 +158,15 @@ internal class ContactService(
      * vuelve a derivar el mismo secreto (la verificación habrá que repetirla).
      */
     suspend fun deleteContact(contact: Contact) {
-        clearConversation(contact)
+        // Todo de una vez y con el cerrojo de la conversación (E-10): lo que estuviera llegando o
+        // saliendo en ese momento se guardaba después, sin contacto al que pertenecer.
         // La sesión del ratchet se va con el contacto: volver a añadirlo arranca un linaje
         // nuevo, y quedársela sería guardar material de una conversación que ya no existe.
         // Vaciar el chat, en cambio, NO la toca: vaciar no es romper la sesión.
-        runCatching { sessions.forget(contact) }
-        contacts.delete(contact.id)
+        sessions.forget(contact, before = { deleteFiles(contact) }) {
+            messages.deleteConversation(contact.id)
+            contacts.delete(contact.id)
+        }
         hooks.refreshAllowedPeers()
         hooks.forgetPresence(contact.peerId)
         logLine("🗑 contacto eliminado: ${short(contact.peerId)}")

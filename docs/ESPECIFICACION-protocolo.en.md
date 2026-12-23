@@ -354,15 +354,18 @@ was lost after two (E-8 of [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md)).
 ```
 send(C, envelope, pad, persist):
     holding C's lock:
+        if C is no longer a contact: error                   -- nothing is saved or sent
         (st', wire) ← encrypt(load(C), envelope, pad)
         in one transaction: persist(wire); save(C, st')
     -- the bytes go out AFTERWARDS: if sending fails, the state has already advanced and no key repeats
 
 receive(C, wire, persist):
     holding C's lock:
+        if C is no longer a contact: error                   -- not acknowledged
         if seen(C, SHA-256(wire)): return Duplicate          -- acknowledged to the mailbox
         (st', p) ← decrypt(load(C), S, wire)                -- if it throws, nothing is saved
-        in one transaction: persist(p); save(C, st'); markSeen(C, SHA-256(wire))
+        in one transaction: persist(p); record(C, wire); save(C, st'); markSeen(C, SHA-256(wire))
+    -- the call rings, the announcement is answered and the user is alerted AFTER the commit
 ```
 
 - **Per-conversation lock** (`Mutex`, since 14 Sep 2026, H-0). Without it, two operations that cross
@@ -372,14 +375,19 @@ receive(C, wire, persist):
   Inside the transaction **only the database is written**: what lives outside it is not undone if
   it fails. The on-disk staging of an assembled file is released **after** the commit
   (`FileStore.commit`), so redelivering any of its envelopes returns the same file (since
-  14 Dec 2026, D-3 of [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md)).
+  14 Dec 2026, D-3 of [AUDITORIA-2026-12-14.md](AUDITORIA-2026-12-14.md)). Since 23 Dec 2026 (E-10) the
+  call signal and the answer to a `V` wait too. And the other way round: what is **recorded** because
+  the envelope opened (the version it proves, the R3 notice) goes inside, because after the commit a
+  redelivery is a duplicate and it would never be recorded.
 - **Deduplication**: SHA-256 fingerprint of the wire envelope. Kept if younger than **8 days**
   (margin over the mailbox's 7-day TTL) **or** among the conversation's **500** most recent; pruned
   once every 64 inserts. **Fingerprints of epoch-0 envelopes are never pruned**, nor do they count
   towards the 500 (`pinned` column, database v10, since 11 Oct 2026). It is a **security component**:
   it is the only thing preventing the replay of an epoch-0 envelope (W-2).
 - **Unreadable state** → new session in epoch 0 with `L` = now (the conversation rehooks by
-  itself). **Deleting the contact** forgets the session; **clearing the chat** does not.
+  itself). **Deleting the contact** forgets the session; **clearing the chat** does not. Both take `C`'s lock, and
+  deletion is a single transaction: whatever crosses with it leaves nothing behind (since 23 Dec 2026,
+  E-10).
 - **Deleting the contact** deletes its fingerprints, except the epoch-0 ones: `S` will be the same if
   the contact is added again. Those are kept without the contact or the date (empty `conversationId`,
   `seenAt` 0), and `seen(C, h)` looks among them too (since 23 Dec 2026, E-12 of

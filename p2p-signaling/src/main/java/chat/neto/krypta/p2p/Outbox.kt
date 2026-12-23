@@ -80,7 +80,7 @@ internal class Outbox(
         if (!usesRatchet(contact)) {
             val wire = cipher.encrypt(requireNotNull(contact.sharedSecret), envelope)
             val message = build()
-            messages.save(message)
+            persistOwn(contact, message)
             return@withContext Outgoing(message, wire)
         }
         lateinit var wire: ByteArray
@@ -90,6 +90,9 @@ internal class Outbox(
         }
         Outgoing(message, wire)
     }
+
+    /** Guarda un mensaje propio que no avanza el ratchet. Lanza si [contact] ya no está (E-10). */
+    suspend fun persistOwn(contact: Contact, message: Message) = sessions.persist(contact) { messages.save(message) }
 
     /** Cifra y envía un sobre "en crudo" (meta/trozo) sin crear un Message: directo → buzón. */
     suspend fun sendRaw(contact: Contact, envelope: ByteArray) {
