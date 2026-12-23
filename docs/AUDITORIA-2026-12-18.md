@@ -869,4 +869,4 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 14 | Claves que se quedaban en memoria, E-5/E-21 | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Arranque comprobado en el TECNO. Falta una llamada entre dos móviles: PRUEBAS-PENDIENTES §23. Llega a los usuarios con el versionCode 11 |
 | 15 | Documentación de E-6 y E-9 | ✅ 23 dic 2026 (solo documentos; los cinco puntos de E-6 comprobados, dos con sondas que no se quedan en el repo) |
 | 16 | Un corte al cifrar la base vieja la destruye (hallado en la 15; parte de E-6) | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Tests en el TECNO; sin probar una actualización real desde la 1.5. Llega a los usuarios con el versionCode 11 |
-| — | Cierre (versionCode 11) | Pendiente |
+| — | Cierre (versionCode 11) | ✅ 23 dic 2026: AAB de la 1.9 generado y comprobado ([PLAY-STORE.md](PLAY-STORE.md)). Falta subirlo a Play, y las pruebas entre dos móviles |

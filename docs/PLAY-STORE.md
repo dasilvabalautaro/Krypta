@@ -78,7 +78,7 @@ casillas según se vayan cerrando; lo que está hecho lleva la fecha de verifica
 > destruye sus sockets, con todos los ajustes de la guía puestos. Una sonda que con la app abierta
 > tarda 1 s esperó 4 min 52 s, hasta abrir la app (PRUEBAS §13, 23 dic). El push de Google queda
 > **descartado** por decisión del autor. La vía es una «guardia» de receptores propios que evita el
-> congelado: ya está en el código de Krypta (sin publicar) y falta repetir (a). Queda también (b).
+> congelado: sale en la 1.9 (versionCode 11) y falta repetir (a) con ella. Queda también (b).
 >
 > **Lo que haría retirar o frenar versiones:** que el fallo aparezca fuera de Transsion, o que
 > §19/§20 encuentren un mensaje que no se descifra o que se pierde.
@@ -100,6 +100,7 @@ tiene que ser creciente).
 | 8           | 1.7         | 18 oct 2026  | **subido a Play** (lo confirma el autor el 12 dic) — protocolo v4, acuse en la entrega directa, acuses de lectura acotados, contenido de los avisos, base v10, una retirada del buzón a la vez |
 | 9           | 1.7.1       | 12 dic 2026  | **subido a Play** (aceptado el 12 dic, lo confirma el autor) — mismo código que la 1.7 (solo cambia la versión), tras la aprobación de Google |
 | 10          | 1.8         | 14 dic 2026  | **subido a Play** (aceptado el 14 dic, lo confirma el autor) — salida totalmente pública. D-1…D-8 (plazos en Go, latido, staging, ids que no se reescriben, plazos del buzón, cancelación), foto/GIF a pantalla completa, mensaje respondido marcado, lista en tarjetas |
+| 11          | 1.9         | 23 dic 2026  | **generado, sin subir** — arreglos de la revisión interna del 18 dic (E-1…E-21), guardia contra el congelado de HiOS, registro del gasto de batería, base v11 |
 
 > **11 oct 2026:** según el autor, Play está en la **última fase de verificación antes de salir a
 > producción**.
@@ -218,6 +219,38 @@ tiene que ser creciente).
 > `com.android.tools.build.bundletool.BundleToolMain` y `--aapt2=<build-tools>/aapt2`. El AVD
 > `Pixel_8` no arranca: su imagen (`android-35/google_apis_playstore`) está incompleta. La de
 > `android-35/google_apis` se reinstaló entera el 14 dic.
+
+> ✅ **Versión 11 (1.9), 23 dic 2026.** Cierra [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md).
+> **Generada; falta que el autor la suba.** El AAB es
+> `app/build/outputs/bundle/release/app-release.aab` (93,06 MB, SHA-256 `27699a9e…dfe3563dd6b`), con
+> una copia en `~/Downloads/Krypta/krypta-1.9-release.aab`. Se comprobó:
+>
+> - los 582 tests JVM pasan, `lintRelease` da 0 errores, y los tests de Go del puente pasan (69; otros
+>   10 se omiten solos);
+> - firmado con `krypta.jks`, mismo certificado SHA-256 que la 1.8 (`77:DA:A5:4C…27:EF:25`);
+> - `versionCode 11` / `1.9`, `minSdk 30`, `targetSdk 36` en el manifiesto;
+> - las 12 `.so` a `0x4000`; el AAR lleva dentro `4d721ca`, limpio, en las 4 ABIs, y Go no ha cambiado
+>   desde ese commit; los símbolos nativos y el `proguard.map` van en `BUNDLE-METADATA`;
+> - **los mismos 18 permisos** que la 1.8, así que no hay nada nuevo que declarar en Console. Aparte de la
+>   versión, el manifiesto solo cambia un receptor no exportado: sale `CallActionReceiver` y entra
+>   `DeliveryGuard`;
+> - **la actualización 1.8 → 1.9** en un emulador desechable (Android 15), con APK universales sacados de
+>   los dos AAB. Es la primera que migra la base de **v10 a v11**. En la 1.8, sin red, se creó un contacto
+>   con un PeerID desechable y dos mensajes. Con la 1.9 encima se arrancó **dos veces** en frío (~1,2 s,
+>   sin cierres): contacto, mensajes y PeerID iguales. Se borró el contacto antes de dar red, y al volver
+>   la red la app pasó sola de «sin conexión» a «conectado». El Diagnóstico dio DHT, relay en los dos
+>   nodos y wake. Después se borró el AVD.
+>
+> Esos dos APK se firmaron con la clave de depuración, no con la real: la firma se comprobó en el AAB.
+>
+> **Lo que no se comprobó:** nada entre dos móviles (PRUEBAS §16, §19, §20, §23, §24 y §26–§30); el paso
+> del estado del ratchet del formato 2 (1.8) al 4 en un build *release*, que pide un contacto real; y la
+> guardia de HiOS con mensajes y llamadas de verdad (§13 (a)), que por decisión del autor se mide ya con
+> la versión de Play.
+>
+> Para repetir la prueba: las imágenes de emulador instaladas habían perdido su `system.img`, y se añadió
+> `system-images;android-35;default;x86_64`. En ella el modo avión **no corta el WiFi**: hay que apagarlo
+> con `cmd wifi set-wifi-enabled disabled` y comprobarlo con un `ping` antes de crear el contacto.
 
 ## Listo
 

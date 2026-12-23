@@ -47,7 +47,9 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   protocol v3, uploaded 4 Oct); versionCode 8 (1.7, protocol v4, AAR from `913d8f8`) was built on
   18 Oct and uploaded; versionCode 9 (1.7.1, same code, only the version bumped) was built on 12 Dec and
   accepted by Play the same day; versionCode 10 (1.8, D-1…D-8 + chat polish, AAR from `5037412`)
-  was built on 14 Dec for the fully public release and accepted by Play the same day; its 1.7.1 → 1.8 upgrade checked on an emulator.
+  was built on 14 Dec for the fully public release and accepted by Play the same day; its 1.7.1 → 1.8 upgrade checked on an emulator;
+  versionCode 11 (1.9, E-1…E-21 + `DeliveryGuard`, DB v11, AAR from `4d721ca`) was built on 23 Dec, its
+  1.8 → 1.9 upgrade checked on an emulator, and is **not uploaded yet**.
   **Open
   blocker**: background delivery fails on phones that freeze processes (TECNO/HiOS; 8 h without a
   WAN cycle on 3–4 Oct; on 18 Oct, with the 12 Oct build, it received only with the app open and
@@ -60,7 +62,7 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   when), although a probe showed it works. The way forward is a **guard**: HiOS never freezes an app with an
   executing component, so a chain of own receivers (`goAsync()`, 20 s each) kept a probe reachable
   (42/42 alerts in ~0.1 s, 30 min screen-off included, vs 1/12 without; wake lock and FGS do not help, and all alarms are held).
-  In Krypta since 23 Dec (`DeliveryGuard`, Transsion only, unreleased): 0/720 samples frozen in 14 min
+  In Krypta since 23 Dec (`DeliveryGuard`, Transsion only, ships in 1.9): 0/720 samples frozen in 14 min
   screen-off, vs 720/720 for Play's 1.8 beside it. Messages and a call between two phones, hours on end,
   battery, unplugged and (b), other brands, are still open. Publishing without the project's own conditions (a)/(b) is written down as a
   decision in PLAY-STORE.md (D-4), **confirmed by the author as written on 14 Dec 2026**: it
@@ -80,7 +82,7 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   v1 replay), task 11 (E-4, identity stored in the clear), task 12 (E-2/E-3, keys on disk before use) and
   task 13 (E-18, bridge and WAN-loop concurrency), 13b (no native host, yet "connected" and "sent"), task 14 (E-5/E-21, keys kept in memory) and
   task 15 (docs of E-6/E-9) and task 16 (a cut while encrypting an old plaintext DB; ≤ 1.5 upgrades only);
-  next, closing with versionCode 11. Never call it independent or external.
+  closed with versionCode 11 (1.9). Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).

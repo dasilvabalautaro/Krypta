@@ -236,7 +236,7 @@ salidas no se filtraban. El móvil conectaba con cualquiera que se anunciara baj
 rendezvous de una pareja y, peor, con cualquier **servidor de la DHT** que le presentara la propia
 consulta: a un extraño le bastaba con unirse a la DHT de los nodos para que los móviles le
 llamaran, y el handshake le daba además su PeerID. Y un bloqueado conservaba la conexión que ya
-tuviera abierta. Desde el versionCode 11 (todavía sin publicar) las salidas pasan por la misma
+tuviera abierta. Desde el versionCode 11 (1.9; generado el 23 dic 2026, aún sin subir a Play) las salidas pasan por la misma
 lista, salvo hacia los nodos configurados, y quien sale de ella pierde la conexión en el acto. **La
 versión que está en Play (1.8) y las anteriores siguen expuestas.** Coste: a un contacto que solo
 fuera alcanzable por un relay que tú no tienes configurado ya no se le llega por ahí.
@@ -440,8 +440,8 @@ Notas:
   **Hasta la 1.8** (E-6 de [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md)), si el proceso moría justo
   entre esa sustitución y el borrado del diario (`-wal`) de la base vieja, el arranque siguiente mezclaba los
   dos y **se perdían los contactos y el historial**, que además podían volver a quedar en claro en el disco.
-  Solo podía pasar una vez, al actualizar desde la 1.5 o anterior. Arreglado el 23 dic 2026 (sin publicar
-  todavía): el diario se vuelca y se borra **antes** de sustituir.
+  Solo podía pasar una vez, al actualizar desde la 1.5 o anterior. Arreglado en la 1.9 (generada el 23 dic
+  2026, aún sin subir a Play): el diario se vuelca y se borra **antes** de sustituir.
 - **Los adjuntos de `krypta_files/` también van cifrados** desde el 9 sep 2026 (AES-256-GCM,
   clave envuelta en el Keystore). Krypta los descifra en memoria para pintarlos o
   reproducirlos, así que no queda una copia en claro en disco — salvo cuando el usuario elige

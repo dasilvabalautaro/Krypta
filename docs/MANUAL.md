@@ -457,7 +457,7 @@ Fase 8, sin cambios de protocolo (todo ocurre en el dispositivo):
   lo vuelve a sembrar si lleva más de 15 min vencido (D-2, 14 dic 2026).
 - **`DeliveryGuard`** (solo en móviles de Transsion, 23 dic 2026): una cadena de receptores
   propios, siempre uno abierto, porque HiOS no congela una app con un componente en ejecución.
-  Aún no está en la versión de Play y falta medir la entrega entre dos móviles y la batería.
+  Sale en la 1.9 y falta medir la entrega entre dos móviles y la batería.
 - La supresión de notificaciones mientras la app está visible se controla con un observer
   de `ProcessLifecycleOwner` **en el hilo principal** (`@Volatile uiVisible`).
 

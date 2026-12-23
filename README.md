@@ -21,8 +21,10 @@ cuando el otro está desconectado.
 > y que un archivo recibido podía perderse si fallaba su guardado: arreglado el mismo día. Una
 > [revisión interna asistida por IA](docs/AUDITORIA-2026-12-18.md) del 18 dic dejó 21 hallazgos
 > (E-1…E-21). Ninguno permite a un tercero leer mensajes; los más serios son de disponibilidad del nodo,
-> metadatos y bordes del protocolo. Se están trabajando. La
-> entrega con la app cerrada **sigue fallando** en móviles que congelan procesos (TECNO/HiOS).
+> metadatos y bordes del protocolo. Se han trabajado todos: casi todos están arreglados, y lo que queda
+> abierto está escrito en ese documento. Los arreglos de la app salen en la 1.9 (generada el 23 dic, aún sin
+> subir a Play). La entrega con la app cerrada **falla** en móviles que congelan procesos (TECNO/HiOS);
+> la 1.9 lleva una medida contra eso, sin probar todavía entre dos móviles.
 > Antes de confiarle nada sensible, lee
 > [lo que Krypta no protege](docs/security-model.md#9-resumen-honesto-de-lo-que-krypta-no-protege).
 
@@ -67,7 +69,8 @@ cuando el otro está desconectado.
 - **La copia `.krbk` no incluye los mensajes**: perder el móvil es perder el historial.
 - En algunos móviles (comprobado en Transsion/HiOS), el sistema congela la app en segundo plano
   **aunque se ajuste la batería**: los mensajes no se avisan hasta abrirla (no se pierden: el nodo
-  los guarda 7 días) y las llamadas no suenan, quedan como perdidas. Sin arreglo dentro de la app; ver [docs/PLAY-STORE.md](docs/PLAY-STORE.md).
+  los guarda 7 días) y las llamadas no suenan, quedan como perdidas. La 1.9 intenta evitar el
+  congelado en esos móviles, pero falta medirlo entre dos teléfonos; ver [docs/PLAY-STORE.md](docs/PLAY-STORE.md).
 
 El detalle, sin rebajas, está en [docs/security-model.md](docs/security-model.md).
 
@@ -203,8 +206,10 @@ bridge) and that a received file could be lost if storing it failed; fixed the s
 internal AI-assisted review on 18 Dec 2026
 ([docs/AUDITORIA-2026-12-18.md](docs/AUDITORIA-2026-12-18.md), Spanish) left 21 findings
 (E-1…E-21). None lets a third party read messages; the most serious concern node availability, metadata
-and protocol edge cases. They are being worked on.
-Delivery with the app closed **still fails** on phones that freeze processes (TECNO/HiOS).
+and protocol edge cases. All have been worked through: most are fixed, and what stays open is written
+down there. The app-side fixes ship in 1.9 (built 23 Dec, not yet uploaded to Play).
+Delivery with the app closed **fails** on phones that freeze processes (TECNO/HiOS); 1.9 carries a
+countermeasure, not yet tested between two phones.
 The infrastructure nodes never see content
 but do see metadata; see [docs/security-model.md](docs/security-model.md) (Spanish) for the full,
 unsoftened threat model.
