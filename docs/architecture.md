@@ -1036,8 +1036,8 @@ Lo hecho ya no se lista aquí: está en las secciones de arriba y en
 [PLAN-senalizacion-descentralizada.md](PLAN-senalizacion-descentralizada.md). Lo que queda, por
 orden:
 
-1. **Entrega en segundo plano en móviles que congelan procesos** (Transsion/HiOS): sin arreglo
-   dentro de la app; decidir si bloquea la salida a producción
+1. **Entrega en segundo plano en móviles que congelan procesos** (Transsion/HiOS): llevar a Krypta
+   la «guardia» de receptores propios que funcionó en una sonda, y volver a medir. Sin FCM
    ([PRUEBAS-PENDIENTES.md](PRUEBAS-PENDIENTES.md) §13, [PLAY-STORE.md](PLAY-STORE.md)).
 2. **Pruebas con dos móviles** de lo que solo se ha visto en uno: ratchet en sus casos límite
    (§16), protocolo v4 (§19), los arreglos del 12 oct (§20).

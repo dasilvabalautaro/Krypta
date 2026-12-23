@@ -76,8 +76,9 @@ casillas según se vayan cerrando; lo que está hecho lleva la fecha de verifica
 > **Seguimiento, 23 dic 2026.** El punto 1 está hecho (sale en la 1.8) y (a) **está medida y no
 > pasa**: en el TECNO, HiOS congela Krypta 5 s después de pasar a segundo plano, retiene sus alarmas y
 > destruye sus sockets, con todos los ajustes de la guía puestos. Una sonda que con la app abierta
-> tarda 1 s esperó 4 min 52 s, hasta abrir la app (PRUEBAS §13, 23 dic). Queda (b), y decidir si se
-> adopta un push sin contenido.
+> tarda 1 s esperó 4 min 52 s, hasta abrir la app (PRUEBAS §13, 23 dic). El push de Google queda
+> **descartado** por decisión del autor. La vía es una «guardia» de receptores propios que evita el
+> congelado: funcionó en una sonda aparte y falta llevarla a Krypta y repetir (a). Queda también (b).
 >
 > **Lo que haría retirar o frenar versiones:** que el fallo aparezca fuera de Transsion, o que
 > §19/§20 encuentren un mensaje que no se descifra o que se pierde.

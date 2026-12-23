@@ -1959,3 +1959,14 @@ symptoms. The phone was measured before being touched, which is what made the pa
 having: 82 heartbeats in 8.7 days, the last one at the very second the author had opened the app.
 Then a probe took 1 s with the app open and 4 min 52 s in the background, until the app was opened.
 Autostart and background battery use were both allowed. D-1 and D-2 were real bugs, but not this one.
+
+**23 Dec 2026 — FCM measured, then ruled out; the guard (§13).** If none of our code runs while
+frozen, something outside has to wake the app, and the obvious candidate was a content-free push. A
+separate probe app measured it instead of arguing about it: all 26 pushes arrived, in about 0.6 s with
+the app frozen. The author ruled it out anyway, because Google would learn which phone receives
+something and when, which is exactly what Krypta promises not to give away. The same measurements held
+the way out: HiOS re-froze the probe after 5 s despite a wake lock and a foreground service, but not
+while one of its receivers was still open. HiOS's own configuration says so too (`checkExecutingCmp`).
+So instead of being woken, the app can avoid being frozen: a chain of its own receivers, each open for
+20 s and queueing the next one before closing. With the screen off for 30 min the probe answered 30
+alerts out of 30.

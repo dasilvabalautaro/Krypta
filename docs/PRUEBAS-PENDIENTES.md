@@ -692,6 +692,103 @@ no corre nada nuestro, y lo único que podría despertarlo (la alarma) también 
 entregar con la app cerrada en este móvil hace falta que la despierte **algo de fuera**. Queda por
 medir (b), otras marcas, y sigue siendo del autor la decisión sobre el push (opciones más abajo).
 
+### 🔎 23 dic 2026: un push FCM ajeno sí saca a una app del congelado, unos 5 s
+
+Visto en el mismo TECNO sin instalar nada: LinkedIn, que HiOS congela igual que a Krypta, recibió dos
+push de FCM esa mañana.
+
+- **07:21:41**, con el proceso **muerto**: el push lo arranca y LinkedIn publica su aviso 1,5 s después.
+  A los 5 s, congelada.
+- **07:23:41.117**, tras **114 s congelada**: `Hiber` la descongela (`reason=wakelock`), Google Play
+  Services encola el push 14 ms después y se entrega en 74 ms. **5 s más tarde vuelve a congelarla** y le
+  destruye los sockets.
+
+Es una sola muestra de cada caso, de otra app: indica que FCM puede despertar a Krypta, no que baste.
+Por eso se midió con una sonda propia (entrada siguiente).
+
+### ✅ 23 dic 2026: medido con una sonda propia. **FCM despierta a la app en ~0,6 s, y se puede aguantar despierta 20 s**
+
+App aparte (`chat.neto.sondafcm`, en `temp/`, fuera del repositorio; Krypta no cambia ni gana
+dependencias de Google). Cada ensayo de la tabla: abrir, pasar a segundo plano, esperar a `cgroup.freeze=1`,
+enviar un push solo de datos y anotar cuánto corre la app y si conecta por TLS con el nodo de São
+Paulo. TECNO por USB, con la pantalla encendida y la sonda **sin** exención de batería.
+
+**Llegaron los 26 push enviados** (27 con el de reposo, al final): 23 con la app congelada (0,54 a 0,83 s), 2 con el proceso muerto (1,3 y
+1,5 s) y 1 que no cuenta, porque HiOS la había descongelado antes. La primera conexión buena con el nodo
+sale entre 1,2 y 1,9 s después del envío (2,3 s en frío).
+
+| Tras el push | Prioridad | Ensayos | Tiempo despierta |
+|---|---|---|---|
+| Nada | alta | 3 | 4,8 s |
+| Conexiones cortas con el nodo | alta | 3 | 4,8 s, 4,8 s y 10,8 s |
+| Lo mismo + wake lock | alta | 3 | 4,8 s |
+| Lo mismo + servicio en primer plano corto | alta | 3 | 4,8 s, y otros 5 s cuando Android publica su aviso |
+| Lo mismo + servicio permanente, como Krypta hoy | alta | 1 | 4,9 s |
+| Lo mismo, proceso muerto | alta | 1 | 4,4 s |
+| Descarga seguida a ~1 MB/s | alta | 4 | 4,8 s en dos; los 20 s enteros en las otras dos |
+| Conexiones cortas | **normal** | 3 | 20 a 25 s |
+| Conexiones cortas + **receptor propio abierto** (`goAsync`) | alta | 3 | 22 a 25 s |
+| Lo mismo, proceso muerto | alta | 1 | 22,6 s |
+
+**Qué se saca:**
+- HiOS vuelve a congelar a los 5 s. **Ni el wake lock ni el servicio en primer plano lo evitan**: al
+  congelar, el wake lock se suelta.
+- **No congela mientras se ejecuta un componente de la app**: lo intenta y se echa atrás en milisegundos
+  (`reason=executingComponent`). Un receptor propio con `goAsync()` abierto mientras se retira el buzón
+  basta. La prioridad normal da lo mismo sin él, pero Android puede retrasarla en reposo, así que no
+  sirve como sustituta.
+- El tráfico también lo frena, pero no es fiable: congeló con 107 y 129 en su contador `speed` y no con
+  201 o más.
+
+**Qué no prueba:** otras marcas, el móvil desenchufado, muchos push seguidos (Google puede rebajar la
+prioridad alta si no acaban en un aviso visible), que suene una llamada, ni la retirada real del buzón con
+libp2p, que tarda más en arrancar que una conexión TLS. Medirlo no es adoptarlo: la decisión sobre el
+push, con su coste en metadatos y en dependencia de Google, sigue siendo del autor.
+
+**Reposo de 30 min con la pantalla apagada: también pasa** (1 ensayo, receptor propio, proceso vivo).
+Tras **1 795 s congelada** sin interrupción, el push llegó en 0,94 s, la primera conexión salió a los
+2,76 s y aguantó 24,8 s, con 9 conexiones buenas de 9. El móvil estaba cargando por USB, así que Android no
+entró en reposo profundo (`deviceidle` en `ACTIVE`): **falta medirlo desenchufado**.
+
+### 🚫 DECISIÓN (23 dic 2026): Krypta **no** usará FCM
+
+La medición de arriba dice que FCM funciona, pero el autor lo descarta: Google sabría qué móvil recibe
+algo y cuándo, y Krypta promete justo lo contrario. La sonda queda como referencia técnica.
+
+### ✅ 23 dic 2026: entrega en segundo plano **sin Google**, con una «guardia» de receptores propios
+
+**Qué respeta HiOS**, leído en el propio móvil (`/product/tranusf/config/hiber/hiber.json` 2.0.6 y
+`tran_usf.jar`):
+- Hay una **lista blanca del fabricante**. Signal (`org.thoughtcrime.securesms`) está en ella y no se
+  congela; WhatsApp y Telegram están en otra que les conserva los sockets. Krypta no está en ninguna.
+- El **servicio en primer plano está excluido** de las excepciones, con la pantalla encendida y apagada.
+- Al congelar se retiran **todas** las alarmas del uid, sin distinguir tipo: `setAlarmClock` no serviría.
+- Un widget o el bloqueo de aplicación de HiOS solo eximen con la pantalla encendida; una VPN, siempre.
+- **Una app con un componente en ejecución no se congela** (`checkExecutingCmp`). Es una regla expresa de
+  HiOS, y vale para cualquier app.
+
+**La guardia**: un receptor propio se queda abierto 20 s con `goAsync()` y deja encolado el siguiente
+antes de cerrarse, así que siempre hay uno en marcha. Medida con la sonda, con servicio permanente y una
+conexión abierta por WiFi a un Mac que hace de nodo y manda un aviso cada 7 s durante 45 s:
+
+| Guardia | Pantalla | Avisos contestados | Espera (mediana / máx.) | Cortes | Muestras congelada |
+|---|---|---|---|---|---|
+| no | encendida | 0 de 6 | – | 2 | 35 de 45 |
+| **sí** | encendida | **6 de 6** | 111 / 117 ms | 0 | 0 de 45 |
+| no | apagada | 1 de 6 | – | 1 | 35 de 45 |
+| **sí** | apagada | **6 de 6** | 110 / 290 ms | 0 | 0 de 45 |
+
+**Qué no prueba:** Krypta con libp2p, una llamada, el móvil desenchufado, el gasto de batería, horas
+seguidas ni otras marcas. Y es una regla de HiOS 2.0.6: el fabricante puede cambiarla.
+
+- [x] **30 min con la pantalla apagada y un aviso por minuto: pasa.** 30 de 30 contestados, mediana de
+  134 ms y máximo de 313 ms, una sola conexión sin cortes, 91 turnos con un hueco máximo de 13 ms entre
+  ellos. Salió congelada en 1 de 1 800 muestras: HiOS intenta congelar cada 5 s y deshace el intento en
+  milisegundos. La sonda gastó 5,2 s de CPU en total. Fue por USB, así que no dice nada de la batería.
+- [ ] Llevarla a Krypta y repetir la condición (a) con una build de Krypta, incluida una llamada.
+- [ ] Medir batería, desenchufado, con y sin guardia.
+- [ ] Pedir a Transsion la inclusión en su lista blanca, como tiene Signal.
+
 ### DECISIÓN (2 sep 2026): se deja como está, a la espera de más móviles
 El autor decide **no adoptar push por ahora** y tratar el caso del TECNO como
 **posiblemente particular**, hasta tener más muestras. Razonable con lo que hay: dos móviles,

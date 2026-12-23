@@ -55,7 +55,11 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   intact. **Condition (a) was measured on 23 Dec with Play's 1.8 and fails**: HiOS (`Hiber`) freezes
   the uid 5 s after backgrounding, holds its alarms and destroys its sockets, with every user
   setting right (82 heartbeats in 8.7 days instead of ~6,300). None of our code runs while frozen, so
-  something outside the app has to wake it; (b), other brands, and the content-free push decision are still open. Publishing without the project's own conditions (a)/(b) is written down as a
+  the app must avoid being frozen. **FCM is ruled out** (author, 23 Dec: Google would see who receives and
+  when), although a probe showed it works. The way forward is a **guard**: HiOS never freezes an app with an
+  executing component, so a chain of own receivers (`goAsync()`, 20 s each) kept a probe reachable
+  (42/42 alerts in ~0.1 s, 30 min screen-off included, vs 1/12 without; wake lock and FGS do not help, and all alarms are held).
+  Not yet in Krypta; battery, unplugged, libp2p, calls and (b), other brands, are still open. Publishing without the project's own conditions (a)/(b) is written down as a
   decision in PLAY-STORE.md (D-4), **confirmed by the author as written on 14 Dec 2026**: it
   commits to fixing D-1/D-2 before re-measuring §13, then (a), (b), and §19/§20 before any new
   feature next time the second phone is available.
