@@ -73,6 +73,12 @@ casillas según se vayan cerrando; lo que está hecho lleva la fecha de verifica
 > 3. La próxima vez que esté el segundo móvil, §19 y §20 van **antes** que cualquier función
 >    nueva.
 >
+> **Seguimiento, 23 dic 2026.** El punto 1 está hecho (sale en la 1.8) y (a) **está medida y no
+> pasa**: en el TECNO, HiOS congela Krypta 5 s después de pasar a segundo plano, retiene sus alarmas y
+> destruye sus sockets, con todos los ajustes de la guía puestos. Una sonda que con la app abierta
+> tarda 1 s esperó 4 min 52 s, hasta abrir la app (PRUEBAS §13, 23 dic). Queda (b), y decidir si se
+> adopta un push sin contenido.
+>
 > **Lo que haría retirar o frenar versiones:** que el fallo aparezca fuera de Transsion, o que
 > §19/§20 encuentren un mensaje que no se descifra o que se pierde.
 

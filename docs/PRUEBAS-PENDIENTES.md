@@ -638,9 +638,59 @@ la pantalla apagada): ningún latido nuevo. En todas las muestras el último seg
 04:33:39, con `u0a329:1` pendiente. La alarma, programada a 2 min, estuvo **retenida al menos
 41 min**. Al final el proceso era el mismo (mismo pid que a las 04:07) y no estaba congelado.
 
+> ⚠️ El «no congelado» de esta entrada (`isFrozen=false`) **no vale**: ver la corrección del 23 dic.
+
 Conclusión: en esta muestra el retraso lo pone el sistema, no el código. D-2 se corrige igual
 (latido sembrado al principio de `onReceive` y en cada ciclo WAN), porque es un riesgo real ante
 una muerte o un cuelgue a mitad de la retirada.
+
+### ❌ 23 dic 2026: la condición (a), medida con la 1.8 de Play. **HiOS congela el uid a los 5 s**
+
+La prueba de no regresión que pedía D-4, ya con D-1 y D-2 corregidos. **No pasa.** Condiciones, todas
+a favor: 1.8 instalada desde Play el 14 dic, FGS en marcha, bucket 5, exenta de batería, WiFi validado,
+pantalla encendida y móvil por USB. En Phone Master, inicio automático **permitido**; en Ajustes, uso
+en segundo plano activado; y la lista «Freezer» de Phone Master, vacía. No queda ningún ajuste por
+tocar de los que pide nuestra guía.
+
+**Muestra pasiva, antes de abrir la app** (proceso con 37 h de vida):
+- **82 latidos en 8,7 días**, donde a uno cada 2 min tocaban unos 6 300 (el 1,3 %). El último, a las
+  16:49:44 del 22 dic, coincide al segundo con la vez que el autor abrió la app.
+- El uid llevaba **5 813 s (97 min) congelado** sin interrupción, y lo descongeló abrir la app.
+
+**Medición con sonda** (depósito en São Paulo para el PeerID del móvil):
+
+| Sonda | App | Depositada | Recogida | Espera |
+|---|---|---|---|---|
+| A (control) | delante | 07:15:47 | 07:15:48 | 1 s |
+| B | en segundo plano desde las 07:15:56, congelada a las 07:16:01 | 07:16:03 | 07:20:55, 1 s después de abrir la app | 4 min 52 s |
+
+De las 07:16:02 a las 07:20:06, 14 muestras: `cgroup.freeze=1` y CPU clavada en 630/391 en todas.
+
+**Quién lo hace y cómo.** Es `Hiber`, un componente de HiOS dentro de `system_server`, y lo cuenta en
+logcat (esas líneas no las silencia el limitador). Al congelar un uid hace, en este orden:
+1. `freeze uid`: escribe 1 en el `cgroup.freeze` **del uid**;
+2. `proxy alarm`: **retiene sus alarmas**, y por eso no llega el latido;
+3. `begin socketDestroy`, 3 s después: **le destruye los sockets**, y por eso cae el wake.
+
+Los dos síntomas que se anotaban por separado desde septiembre (alarmas suprimidas y sockets tirados)
+son consecuencia del mismo congelado. A Krypta, en esta sesión, solo la sacó `reason=activity`.
+
+**Corrección a la entrada del 14 dic:** decía que el proceso «no estaba congelado» porque `dumpsys`
+daba `isFrozen=false`. Ese indicador es el del congelador de Android, que en este móvil está apagado
+(`use_freezer=false`), y **no ve el de HiOS**. Hoy daba `false` con el uid congelado, así que aquella
+muestra no probaba nada sobre el congelado. También responde a la duda del 18 oct («congelado o vivo
+pero sordo») para el cuadro de hoy: congelado.
+
+**Cómo repetirlo** (sin root; `<uid>` sale de `pm list packages -U chat.neto.krypta`):
+```
+adb shell cat /sys/fs/cgroup/uid_<uid>/cgroup.freeze      # 1 = congelada
+adb logcat -b all | grep -E 'Hiber/.*<uid>'               # quién, cuándo y por qué motivo
+```
+
+**Qué significa.** D-1 y D-2 eran fallos reales, pero no la causa de esto. Dentro de un uid congelado
+no corre nada nuestro, y lo único que podría despertarlo (la alarma) también está retenido. Para
+entregar con la app cerrada en este móvil hace falta que la despierte **algo de fuera**. Queda por
+medir (b), otras marcas, y sigue siendo del autor la decisión sobre el push (opciones más abajo).
 
 ### DECISIÓN (2 sep 2026): se deja como está, a la espera de más móviles
 El autor decide **no adoptar push por ahora** y tratar el caso del TECNO como
@@ -678,7 +728,7 @@ saberlo. Eso pesa en la ficha de la tienda y en el aviso al usuario, no solo en 
      o solo es una nota de compatibilidad para móviles Transsion.
 2. - [ ] Avisar al usuario cuando un mensaje lleva demasiado en "enviado" sin confirmar (hoy
      caduca en silencio a los 7 días). **No abordado**: es cambio de producto, no de este fallo.
-3. - [ ] **Prueba de no regresión, obligatoria antes de publicar**: repetir la medición de
+3. - [ ] ❌ **Hecha el 23 dic 2026 con la 1.8: no pasa** (ver esa entrada). **Prueba de no regresión, obligatoria antes de publicar**: repetir la medición de
      arriba (depositar la sonda + muestrear 4 min con la app cerrada) y ver el buzón a 0 **sin
      abrir la app**. Con dos móviles, además, §12.1.
 

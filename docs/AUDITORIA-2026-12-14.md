@@ -451,7 +451,7 @@ en PRUEBAS-PENDIENTES §21.
 | 3 | D-2, latido | ✅ Se programa al principio de `onReceive`; cada ciclo WAN lo resiembra si lleva más de 15 min vencido (`HeartbeatPolicy`, `ChatService.setWanCycleHook`) |
 | 4 | D-1, plazos en Go | ✅ `timeoutMs` en `StartDHT`, `MailboxFetch`, `MailboxPut` y `SendMessage`; `SetDeadline` en los streams; la retirada procesa hasta el plazo y acusa solo eso. Dobles que bloquean como el puente (`blockLikeTheBridge`). AAR regenerado |
 | 5 | D-3, archivos en dos fases | ✅ `FileStore.commit` tras la transacción; marca `assembled` en el staging |
-| 6 | Medición §13, §19 y §20 | ⏸ Necesita al autor y el segundo móvil |
+| 6 | Medición §13, §19 y §20 | §13 (a): ❌ medida el 23 dic, no pasa (HiOS congela el uid a los 5 s; PRUEBAS §13). §19 y §20: ⏸ necesitan el segundo móvil |
 | 7 | D-5 y D-6 | ✅ `persistFile` no reescribe un id existente; `UPDATE_STATUS_SQL` no rebaja un READ |
 | 8 | D-7, plazos en el nodo | ✅ Código y tests (`95bfdc8`). Desplegado el 14 dic en Dallas y luego en São Paulo (binario `626d6d63…`, PeerIDs conservados); `check-nodes.sh` en verde en los cuatro accesos (TCP y wss de cada nodo) |
 | 9 | D-8 y `runCatching` | ✅ Caché sincronizada; `runSuspendCatching` en el camino del ciclo WAN y del latido |

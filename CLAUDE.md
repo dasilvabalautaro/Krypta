@@ -52,7 +52,10 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   WAN cycle on 3–4 Oct; on 18 Oct, with the 12 Oct build, it received only with the app open and
   missed a call) — see [docs/PLAY-STORE.md](docs/PLAY-STORE.md) and PRUEBAS-PENDIENTES §13. On
   14 Dec `dumpsys` showed HiOS **holding** the heartbeat alarm (26+ min instead of 2) with the chain
-  intact. Publishing without the project's own conditions (a)/(b) is written down as a
+  intact. **Condition (a) was measured on 23 Dec with Play's 1.8 and fails**: HiOS (`Hiber`) freezes
+  the uid 5 s after backgrounding, holds its alarms and destroys its sockets, with every user
+  setting right (82 heartbeats in 8.7 days instead of ~6,300). None of our code runs while frozen, so
+  something outside the app has to wake it; (b), other brands, and the content-free push decision are still open. Publishing without the project's own conditions (a)/(b) is written down as a
   decision in PLAY-STORE.md (D-4), **confirmed by the author as written on 14 Dec 2026**: it
   commits to fixing D-1/D-2 before re-measuring §13, then (a), (b), and §19/§20 before any new
   feature next time the second phone is available.
@@ -62,7 +65,7 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   of `52a36a2` (read-only, nothing executed), findings **E-1…E-21** with our spot checks, revised
   severities and a numbered plan (§6). Agreed order: task 2 (node, E-16/E-17; **done and deployed to
   both VPS 23 Dec**) and task 1 (E-1, **done 23 Dec**; ships with versionCode 11, so Play's 1.8 still
-  has the bug), then back to D-1/D-2 and §13, then the rest. Never call it independent or external.
+  has the bug), then back to D-1/D-2 and §13 (**(a) measured 23 Dec, fails**), then the rest. Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
@@ -99,6 +102,10 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
 - The heartbeat schedules its next alarm **at the start** of `onReceive`, and every WAN cycle
   re-seeds it if it is >15 min overdue (D-2). On HiOS, `dumpsys alarm` **hides** held alarms
   from its pending list: read `Pending alarms per uid` and `dumpsys activity broadcasts history`.
+- `isFrozen=false` in `dumpsys activity processes` does **not** mean the app is running: it is
+  Android's freezer, and HiOS has its own, per uid. Read `/sys/fs/cgroup/uid_<uid>/cgroup.freeze`
+  and `adb logcat -b all | grep Hiber/` (it gives the time and the reason). We got this wrong on
+  14 Dec 2026.
 - In `suspend` code on the WAN/heartbeat path use `runSuspendCatching` (`SuspendCatching.kt`),
   not `runCatching`: the latter swallows our own cancellation, so a loop keeps going after its
   deadline and a timeout is logged as a network error. It rethrows only when the coroutine is

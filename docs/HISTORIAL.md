@@ -1947,3 +1947,15 @@ the Mac is 64-bit and cannot run 32-bit binaries, the TECNO is arm64-only, and t
 lost its `system.img`. What worked was the emulator booting its x86_64 Android kernel with a tiny
 initramfs holding the test built for `linux/386`: the old code panicked, the fixed one rejected the
 header.
+
+**23 Dec 2026 — background delivery on the TECNO, finally caught in the act (§13).** For three months
+the notes listed two separate OEM symptoms, alarms suppressed and sockets dropped, and wavered over
+whether the process was frozen. On 14 Dec we wrote that it wasn't, because `dumpsys` said
+`isFrozen=false`. That flag belongs to Android's own freezer, which is switched off on this phone.
+HiOS has another one, `Hiber`, which works per uid: `/sys/fs/cgroup/uid_<uid>/cgroup.freeze` read 1
+while `isFrozen` still said false. Its logcat lines tell the whole story: 5 s after Krypta leaves the
+screen it freezes the uid, takes over its alarms and, 3 s later, destroys its sockets. One cause, two
+symptoms. The phone was measured before being touched, which is what made the passive sample worth
+having: 82 heartbeats in 8.7 days, the last one at the very second the author had opened the app.
+Then a probe took 1 s with the app open and 4 min 52 s in the background, until the app was opened.
+Autostart and background battery use were both allowed. D-1 and D-2 were real bugs, but not this one.
