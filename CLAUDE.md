@@ -75,11 +75,12 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   has the bug), then back to D-1/D-2 and §13 (**(a) measured 23 Dec, fails**), then the rest: task 3
   (client, E-15/E-16), task 4 (calls, E-19/E-20), task 5 (epoch-0 digests, E-12) and task 6 (E-13, the
   `V` announcement; DB v11) **done 23 Dec**, also for versionCode 11, as is 6b (messages stuck in
-  `PENDING` for good, found on the way); next, task 7 (E-7). Never call it independent or external.
+  `PENDING` for good, found on the way) and task 7 (E-7 and two of the three E-8 defects; ratchet state
+  format 3); next, task 8 (the rest of E-8, and E-10). Never call it independent or external.
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
-  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20, §23, §24 (and §25, one phone).
+  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20, §23, §24, §26 (and §25, one phone).
 
 ## Rules learned the hard way
 
@@ -156,8 +157,14 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   contact fields are written **one column
   at a time** (`setVerified`, `setBlocked`, `markAnnounced`): a whole-row write from a stale copy
   undoes what the user did meanwhile (H-2, O-3).
+- **Changing lineage must not drop what is in flight** (E-7, 23 Dec 2026): the other side can be one epoch
+  ahead in the session we leave, so `reset` parks it (`SuspendedSession`) for relays **and** adoptions. The
+  relay's trigger is unauthenticated: it may start a session, never destroy one. It can still force epoch 0.
+- Ratchet state that can be re-derived from `S` (epoch 0) never shares a quota, or a lookup key, with state
+  that cannot: `past` is capped apart, and skipped keys carry their proposal (E-8).
+- When a property test fails on new seeds, run the same seeds against `HEAD` before deciding what broke.
 - Lineages must be monotonic per identity: a "virgin" session must not adopt a lower lineage
-  (`RatchetPropertyTest` seed 102). Relay is v4-only (seed 504).
+  (`RatchetPropertyTest` seed 102). Relay is v4-only (seed 504), and it alone may go down, with a fresh proposal.
 - Epoch-0 dedup digests are pinned: never pruned (W-2), and **not deleted with the contact**, because
   `S` is the same if they are re-added (E-12). They stay with an empty `conversationId` and no date, so
   the deleted contact's PeerID does not. The rest are kept 8 days or newest 500. v1 envelopes have no

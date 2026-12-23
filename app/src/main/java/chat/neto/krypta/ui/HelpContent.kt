@@ -217,15 +217,16 @@ object HelpContent {
                 "eso depende de seguir viva en tu móvil.",
         ),
         // W-6 de docs/ESPECIFICACION-protocolo.md: tras restaurar con el reloj atrasado, lo que
-        // escribe el otro se perdía. Desde el 11 oct 2026 el relevo lo arregla solo con contactos
+        // escribe el otro se perdía (y con el reloj adelantado también, hasta el 23 dic 2026, E-7).
+        // Desde el 11 oct 2026 el relevo lo arregla solo con contactos
         // que tengan la versión actual; con los demás, el remedio sigue siendo el de antes, y va en
         // el móvil restaurado, que no tiene historial que perder (el .krbk no lleva mensajes).
         HelpItem(
             category = "Problemas frecuentes",
             question = "Importé mi copia de seguridad y no me llegan los mensajes de un contacto",
-            answer = "Puede pasar si al importar el móvil tenía la fecha u hora atrasada. Si tu " +
-                "contacto tiene la versión actual de Krypta, se arregla solo: como mucho se " +
-                "pierde su primer mensaje. Si tiene una anterior, activa la fecha y hora " +
+            answer = "Puede pasar si al importar el móvil tenía mal la fecha u hora. Si los dos " +
+                "tenéis la versión actual de Krypta, se arregla solo en unos minutos, aunque " +
+                "pueden perderse sus primeros mensajes. Si tu contacto tiene una anterior, activa la fecha y hora " +
                 "automáticas, elimina ese contacto y vuelve a añadirlo con su PeerID (se borra " +
                 "esa conversación en tu móvil y tendréis que verificaros de nuevo). Para " +
                 "evitarlo, pon la hora automática antes de importar.",

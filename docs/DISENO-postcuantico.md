@@ -199,6 +199,10 @@ que nada se rompa ni se pierda.
 1. **No es retroactivo, y aquí duele más que en otros sitios.** Todo lo grabado antes de la
    primera ronda PQ de cada pareja queda vulnerable para siempre. El valor es estrictamente hacia
    adelante, lo que es un argumento para hacerlo pronto, no para hacerlo perfecto.
+   - **Condición previa, sin cumplir (23 dic 2026):** una cabecera sin autenticar puede forzar un
+     relevo que devuelve la pareja a la época 0, y con ella se va lo que la cadena de raíces hubiera
+     acumulado. Desde E-7 eso ya no pierde mensajes, pero el reinicio sigue ahí. Este diseño tiene que
+     resolverlo ([DISENO-ratchet.md](DISENO-ratchet.md) §1.14).
 2. **La época 0 sigue siendo clásica**, y tiene que serlo: es lo que permite escribir sin ronda
    previa. O sea que **el primer mensaje de una sesión es vulnerable a un adversario cuántico**.
    Y aquí hay que ser honestos: **Signal no tiene este hueco**, porque PQXDH pone material

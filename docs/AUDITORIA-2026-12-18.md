@@ -86,8 +86,8 @@ del §6.
 | E-4 | La identidad cae a claro si falla el Keystore, sin avisar | Baja | Bajo | Código confirmado; el modelo de seguridad no lo dice | Oleada 3 |
 | E-5 | Secretos sin borrar de memoria; caché de `S` sin desalojo | Baja | Bajo | Sin verificar | Oleada 3 |
 | E-6 | Endurecimientos: arranque del nodo sin cerrojo, tipo Ed25519, tope de HKDF | Inform. | Informativo | Sin verificar | Oleada 3 |
-| E-7 | R2 reinicia la sesión con una cabecera sin autenticar y destruye `nextPriv` | Media | Medio | Mecanismo confirmado; la pérdida falta probarla | 7 |
-| E-8 | `past`/`skipped`: desalojo prematuro, contaminación desde la época 0, `SkippedKey` sin `bound` | Media | Medio (prov.) | Sin verificar | 8 |
+| E-7 | R2 reinicia la sesión con una cabecera sin autenticar y destruye `nextPriv` | Media | Medio | ✅ Pérdida reproducida y arreglada (23 dic 2026) | 7 |
+| E-8 | `past`/`skipped`: desalojo prematuro, contaminación desde la época 0, `SkippedKey` sin `bound` | Media | Medio (prov.) | Dos de los tres confirmados y arreglados con la tarea 7; queda el retraso con `PN` sin usar | 7 y 8 |
 | E-9 | `openDetachedZero` inalcanzable; P7/W-2 desfasadas; alcance de Tamarin | Inform. | Informativo | P7/W-2 confirmada (vía E-12); el resto sin verificar | 5 |
 | E-10 | Atomicidad: efectos dentro de la transacción, `sincePrune`, borrado de contacto, `PENDING` | Media | Medio | Parcial (ver §4) | 8 |
 | E-11 | `DiskFileStore`: `fileId` = `sent`/`staging`, colisiones entre chats, 32 MiB en memoria | Media | Medio | Confirmado (lectura) | Oleada 3 |
@@ -189,6 +189,25 @@ arreglarlo.** **Arreglo:** R2 como sesión *candidata*, que no destruye la vigen
 sobre autenticado del linaje nuevo. Es condición previa del trabajo post-cuántico: si R2 puede
 devolver la sesión a la época 0 clásica cada 5 min, anularía lo que acumule el ratchet PQ.
 
+**Hecho el 23 dic 2026 (tarea 7).** La pérdida es real, y más amplia de lo que dice arriba. Reproducido
+con tests que fallaban en el código anterior:
+
+| Caso | Resultado |
+|---|---|
+| Cabecera falsa con el mensaje del otro en vuelo | **Se perdía.** Arreglado |
+| Adoptar el linaje de un relevo antes de recibir algo que el otro escribió antes | **Se perdía**, en el otro extremo. No estaba en el informe. Arreglado |
+| Reloj adelantado más de 10 min al perder el estado (de E-12) | **Atasco** mientras dure el desfase. Arreglado: se pierde lo de los primeros 5 min |
+| Hermanas en la misma época (de E-12) | **Atasco permanente.** Arreglado |
+| R3 callado tras un relevo | **Confirmado**: un secuestro justo después no dejaba aviso. Arreglado |
+| `lastRelay` puesto aunque el `V` no salga | **No es un defecto**: el siguiente sobre que no abre provoca un reengache. Queda el test |
+
+En vez de la sesión candidata, la que se deja queda **aparcada**, con lo justo para abrir la época
+siguiente; el porqué está en [DISENO-ratchet.md](DISENO-ratchet.md) §1.14. No cambia nada en el cable ni
+la versión de la base: el estado del ratchet pasa al formato 3, y los anteriores se siguen leyendo.
+
+**Queda abierto:** una cabecera falsa sigue devolviendo la pareja a la época 0 cada 5 min. Ya no pierde
+mensajes, pero **la condición previa del trabajo post-cuántico no está cumplida** y pasa a ese diseño.
+
 ### E-8 (Medio, provisional) — Claves pasadas y saltadas
 
 Tres defectos acoplados, sin verificar todavía:
@@ -203,6 +222,11 @@ Tres defectos acoplados, sin verificar todavía:
 
 La severidad queda pendiente del test de propiedades.
 
+**Parcial, 23 dic 2026 (con la tarea 7).** Los dos primeros se confirmaron al ampliar
+`RatchetPropertyTest` y se arreglaron. El primero dejaba sin leer un sentido de la conversación (semilla
+1253): las claves saltadas dicen ahora de qué propuesta son. Del segundo, las **cadenas** de la época 0
+tienen su propio cupo; las **claves saltadas** siguen compartiendo las 2000. El tercero, sin empezar.
+
 ### E-9 (Informativo) — Especificación y modelos
 
 **Confirmado:** P7 y W-2 dicen que fuera de la ventana de 8 días ∪ 500 la época 0 se puede
@@ -210,8 +234,10 @@ reproducir. Desde la base v10, las huellas de la época 0 se fijan para siempre 
 al borrar el contacto (E-12) o al migrar con `.krbk`. La especificación va por detrás del código
 y se corrige con E-12, en los dos idiomas (hecho el 23 dic 2026).
 
-**Sin verificar:** que `openDetachedZero` sea inalcanzable, lo que haría que §5.10 («sin tocar el
-estado») no se cumpla, y las abstracciones de los modelos Tamarin (M2b no modela el disparo de R2
+**Descartado el 23 dic 2026:** que `openDetachedZero` fuera inalcanzable, y por tanto que §5.10 («sin
+tocar el estado») no se cumpliera. La alcanza `RatchetPropertyTest`, por ejemplo con la semilla 897.
+
+**Sin verificar:** las abstracciones de los modelos Tamarin (M2b no modela el disparo de R2
 por linaje igual). Se revisan con E-8.
 
 ### E-10 (Medio, parcial) — Atomicidad
@@ -524,7 +550,7 @@ Cada punto se corrige en la tarea de su hallazgo, en el mismo commit que el cód
 | ✅ `HelpContent.kt` y `MANUAL.md` §2.11 (bloquear) | Para el bloqueado es «igual que si tuvieras el móvil apagado» | Que hoy puede saber cuándo te conectas, hasta que se arregle E-16. Revisar el texto tras el arreglo (`HelpContentTest`: 40..600 caracteres) | E-16 |
 | ✅ Especificación (ES y EN), P7 y W-2 | La época 0 se reproduce fuera de la ventana | Las huellas fijadas, y sus dos excepciones (borrar el contacto, `.krbk`) | E-12 |
 | ✅ Especificación (ES y EN), P9 | La supresión del `V` dura lo que dura el ataque | Lo que pasa tras arreglar E-13 | E-13 |
-| Especificación (ES y EN), W-6 | Arreglada en v4 por R2 | El reloj adelantado y la misma época, si se confirman | E-7, E-12 |
+| ✅ Especificación (ES y EN), W-6 | Arreglada en v4 por R2 | El reloj adelantado y la misma época, confirmados y arreglados | E-7, E-12 |
 | Especificación (ES y EN), §5.10 | Las hermanas de la época 0 se abren sin tocar el estado | Lo que haga el código tras E-8/E-9 | E-8, E-9 |
 | `formal/README.md` | — | Que M2b solo modela linajes estrictamente crecientes | E-9 |
 
@@ -577,5 +603,6 @@ D-1/D-2 y a la medición de PRUEBAS-PENDIENTES §13: es el compromiso de la deci
 | 5 | Huellas de la época 0, E-12 | ✅ 23 dic 2026 (código y tests; solo Kotlin, el AAR no cambia). Los dos bloqueos de linaje sin verificar van con la tarea 7. Llega a los usuarios con el versionCode 11 |
 | 6 | Anuncio hasta confirmar, E-13 | ✅ 23 dic 2026 (código y tests; solo Kotlin, el AAR no cambia; **base v11**). Falta en móvil: PRUEBAS-PENDIENTES §24. Llega a los usuarios con el versionCode 11 |
 | 6b | Mensajes en «enviando…» para siempre (hallado en la 6; parte de E-10) | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian). Falta en móvil: PRUEBAS-PENDIENTES §25. Llega a los usuarios con el versionCode 11 |
-| 7–8 | Oleada 2 | Pendiente |
+| 7 | Cambios de linaje sin pérdidas, E-7 (y dos defectos de E-8) | ✅ 23 dic 2026 (código y tests; solo Kotlin, ni el AAR ni la base cambian; estado del ratchet en formato 3). Falta en móvil: PRUEBAS-PENDIENTES §26. Llega a los usuarios con el versionCode 11 |
+| 8 | Lo que queda de E-8, y E-10 | Pendiente |
 | — | Oleada 3 y cierre | Pendiente |

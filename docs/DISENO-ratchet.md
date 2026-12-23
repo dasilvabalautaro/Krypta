@@ -566,6 +566,55 @@ lo que se añade es que también reinicia la sesión.
   Que los tests muerden se comprobó quitando el relevo: fallan los tres de extremo a extremo y la
   prueba de caos.
 
+### 1.14 Sesiones aparcadas: cambiar de linaje no pierde nada (23 dic 2026, implementado)
+
+**El problema** (E-7 de [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md)). El relevo se fía de una
+cabecera sin autenticar y reiniciaba la sesión en el acto, con lo que tiraba `nextPriv`. Si el otro iba
+una época por delante, que es lo normal tras recibir algo nuestro, su mensaje en vuelo ya no abría, se
+confirmaba en el buzón y se perdía. Al reproducirlo salió que **adoptar** tiene el mismo defecto: el `V`
+de un relevo llega por directo, adelanta a un mensaje que estaba en el buzón, y ese se pierde en el otro
+extremo sin que haya nada falso.
+
+**Lo que pedía el plan y lo que se hizo.** El plan decía «R2 como sesión candidata, que no destruye la
+vigente hasta abrir un sobre autenticado de la nueva». Mantener dos sesiones vivas obliga a decidir por
+cuál se envía mientras tanto, y las dos respuestas son malas: por la vieja, lo enviado se pierde si el
+otro ya adoptó la nueva; por las dos, se duplica. No hace falta: por la vieja **solo hay que recibir**, y
+el otro solo puede haber avanzado una época. Así que se envía por la nueva y de la vieja se guarda lo
+justo para abrir esa época: `RK(e)` y `nextPriv`. Es un cambio local, sin nada nuevo en el cable.
+
+**El coste.** Esa privada y esa raíz viven más: hasta que se usan, o 8 días. Quien se lleve el estado en
+ese plazo y haya grabado el tráfico abre una época de un linaje abandonado. Solo pasa tras un cambio de
+linaje, y no se guarda si no se había enviado nada en la época.
+
+**Lo que NO arregla.** Una cabecera falsa sigue pudiendo **devolver la pareja a la época 0** cada
+5 minutos: ya no pierde mensajes, pero lo que se escriba hasta la siguiente respuesta va sin secreto
+hacia adelante. Para el trabajo post-cuántico importa: un reinicio tira lo que haya acumulado la cadena
+de raíces. Los arreglos posibles (que la sesión nueva mezcle la raíz de la anterior, o que el relevo
+exija una prueba) cambian el protocolo y van con ese diseño.
+
+**Lo demás que salió:**
+
+- **Reloj adelantado.** Quien pierde el estado con el reloj más de 10 min por delante crea un linaje que
+  el otro no adopta (R1), y el del otro es menor, así que no había relevo: los mensajes se perdían
+  mientras durara el desfase. Ahora, si a los 5 min nadie ha escrito en nuestra sesión, se **baja** a uno
+  por encima del suyo. Si al final adopta la de arriba, se vuelve a ella gracias a la aparcada.
+- **Hermanas en la misma época.** Con el mismo linaje y la misma época pero otras propuestas, ninguno veía
+  al otro por delante y quedaban atascados. Ahora un AEAD que no valida en la época vigente también releva;
+  una clave gastada, no.
+- **Aviso R3.** Miraba la época del momento, y un relevo la deja en 0: un secuestro justo después no
+  dejaba aviso. Ahora se recuerda si la conversación salió alguna vez de la época 0.
+- **El `V` que no sale** no era un defecto: el siguiente sobre que no abre provoca un reengache.
+- **Dos de los tres defectos de E-8**, porque aquí dejan de ser teóricos. Las cadenas retiradas de la
+  época 0, que se rederivan de `S`, tienen cupo propio: compartiéndolo, unas pocas cabeceras falsas
+  expulsaban las que no se recuperan. Y las claves saltadas dicen de qué propuesta son: la de una hermana
+  tapaba la buena (semilla 1253).
+
+**Tests.** Cada caso se reprodujo antes de arreglarlo, y cada pieza se rompió después a propósito: siempre
+falla alguno. `RatchetPropertyTest` corre en la suite 800 semillas con relojes adelantados y 200 con
+cabeceras falsas en las que **ningún** mensaje se puede perder; una vez se corrieron 20.000 y 2.000. El
+límite que queda: con más de 6 sobres atascados y muchos relevos por medio sí se pueden perder, por los
+topes.
+
 ## 2. Por qué no el doble ratchet tal cual
 
 Merece la pena dejar escrito el callejón, porque el diseño de arriba es una desviación y las

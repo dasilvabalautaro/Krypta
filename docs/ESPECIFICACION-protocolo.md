@@ -170,13 +170,15 @@ doble ratchet de Signal está en [DISENO-ratchet.md](DISENO-ratchet.md) §2.
 | `myCurPub` | Mi pública de la época actual (32 ceros en la época 0) |
 | `nextPriv`, `nextPub` | Mi propuesta para la época `e+1` |
 | `peerNextPub` | La propuesta del otro para `e+1`, si ha llegado |
-| `past` | Hasta 3 cadenas de recepción retiradas: `(L, e, clave de cadena, n)` |
-| `skipped` | Hasta 2000 claves de mensajes saltados: `(L, e, N, mk)` |
+| `past` | Cadenas de recepción retiradas: `(L, e, clave de cadena, n)`. Hasta 3 de época ≥ 1 y, aparte, hasta 3 de la época 0 |
+| `skipped` | Hasta 2000 claves de mensajes saltados: `(L, e, N, mk)`. En la época 0 v4 llevan también la propuesta a la que va atada su cadena |
+| `suspended` | Hasta 8 sesiones **aparcadas** al cambiar de linaje: `(L, e, RK(e), nextPriv, nextPub, nextV4, sendN, cuándo)`. Caducan a los 8 días (§5.7) |
+| `established` | La conversación salió alguna vez de la época 0, en este linaje o en otro (para R3) |
 | `nextV4`, `epochV4`, `peerNextV4` | v4 (§5.10): mi propuesta es v4; la época actual usa derivaciones v4; la propuesta del otro es v4 |
 | `recvBound` | v4, época 0: la propuesta del otro a la que está atada `recvChain` (null = sin atar). Cada cadena de `past` lleva también la suya |
 
-Se serializa (`RatchetState.encode`, formato 2 desde el v4; el 1 se sigue leyendo) y se guarda como blob opaco en la base cifrada.
-Dentro va `nextPriv`; lo que **no** va es `S`, que se deriva cuando hace falta.
+Se serializa (`RatchetState.encode`, formato 3 desde el 23 dic 2026; el 1 y el 2 se siguen leyendo) y se guarda como blob opaco en la base cifrada.
+Dentro van `nextPriv` y las de las sesiones aparcadas; lo que **no** va es `S`, que se deriva cuando hace falta.
 
 ### 5.2 Derivaciones
 
@@ -236,7 +238,7 @@ avanzar(st, pub_otro):
                      sendChain = CK(e', sendDir), sendN = 0, sendPN = st.sendN,
                      recvChain = CK(e', 1 − sendDir), recvN = 0,
                      myCurPub = st.nextPub, nextPriv = priv, nextPub = pub, peerNextPub = null,
-                     past = últimas 3 de (past + (L, st.e, st.recvChain, st.recvN))
+                     past = past + (L, st.e, st.recvChain, st.recvN), con sus topes
 ```
 
 La privada consumida (`st.nextPriv`) no se guarda en ningún sitio: eso es lo que da secreto hacia
@@ -248,7 +250,9 @@ se retira a `past` para lo que aún esté en vuelo.
 ```
 decrypt(st, S, wire):                        -- función pura: si lanza, el estado no cambia
     H ← cabecera(wire)            (ilegible → fallo)
-    si H.L > st.L:  st ← reset(st, S, H.L)   -- adopta el linaje mayor
+    para cada a en st.suspended con a.L = H.L y a.e + 1 = H.e:
+        si abrirAparcada(st, a, H, wire) funciona: devolver su resultado
+    si H.L > st.L:  st ← reset(st, S, H.L)   -- adopta el linaje mayor, si cabe en el tope (R1)
     si H.L = st.L y H.e = st.e + 1:  st ← avanzar(st, H.cur_pub)
     si H.L ≠ st.L o H.e ≠ st.e:  devolver abrirViejo(st, S, H, wire)
     -- cadena viva
@@ -267,10 +271,17 @@ abrirViejo(st, S, H, wire):
          si H.N < cadena.n: fallo;  si H.N − cadena.n > 1000: fallo
          guardar en skipped las intermedias; abrir; actualizar esa cadena en past
     -- no adopta linaje, no avanza de época y no apunta la propuesta del otro
+
+abrirAparcada(st, a, H, wire):
+    RK, cadenas ← las de la época a.e + 1, con a.RK, a.nextPriv y H.cur_pub (como en §5.5)
+    quitar a de suspended                                     -- la privada se gasta
+    si a.L ≤ st.L:  abrir con la cadena de recepción y guardarla en past; el linaje no cambia
+    si a.L > st.L:  aparcar st y seguir en (a.L, a.e + 1): el otro sí adoptó esa sesión
 ```
 
 `reset(st, S, L')` vuelve a la época 0 del linaje `L'` con un par efímero nuevo, retirando la
-cadena de recepción actual a `past` y conservando `skipped`.
+cadena de recepción actual a `past`, conservando `skipped` y **aparcando** la sesión que deja si había
+enviado algo en su época (si no, el otro no tiene nuestra propuesta y no puede ir por delante).
 
 Lo anterior es el ratchet **v3**, que se sigue usando con los contactos que no han anunciado la v4.
 Lo que cambia con la v4 está en §5.10.
@@ -297,21 +308,38 @@ Lo que cambia con la v4 está en §5.10.
   (`Ratchet.LINEAGE_MAX_AHEAD_MS`), con el reloj de quien recibe. Por encima, su época 0 se abre
   (`openOld`) pero no se adopta.
 - **Relevo (R2), solo con contactos v4.** Si un sobre con pinta de v2 no abre por ninguna vía y su
-  cabecera, **sin autenticar**, reclama una época ≥ 1 de un linaje mayor que el nuestro, o del
-  nuestro en una época posterior a la nuestra (una sesión hermana con el mismo linaje), se crea una
-  sesión nueva con `L' = máx(ahora, L_cabecera + 1)`, si cabe en el tope, y se le manda el `V` por
-  ella. Como mucho una vez por contacto cada 5 min (`RatchetSessions.relay`,
-  `ChatService.relayIfBehind`). Con un contacto v3 no se hace: tras perder el estado, un segundo
-  relevo puede caer en el mismo linaje que uno anterior, y la época 0 v3 repetiría clave y nonce.
-- **Aviso (R3).** Al adoptar otro linaje en una sesión que ya había salido de la época 0, el chat
-  guarda una fila de sistema (`ChatService.SESSION_RESTART_TEXT`), una por linaje.
+  cabecera, **sin autenticar**, es de una época ≥ 1, se crea una sesión nueva en `L'` y se le manda el
+  `V` por ella (`Ratchet.relayTarget`, `RatchetSessions.relay`,
+  `CapabilityNegotiator.relayIfBehind`). Como mucho una vez por contacto cada 5 min, y solo si `L'`
+  cabe en el tope:
+
+  | Caso | `L'` |
+  |---|---|
+  | La cabecera es de un linaje mayor que el nuestro, o del nuestro en una época posterior | `máx(ahora, L_cabecera + 1)` |
+  | Mismo linaje y **misma** época, y el AEAD no valida: sesión hermana. Una clave gastada no cuenta | `máx(ahora, L_cabecera + 1)` |
+  | Linaje **menor**, y en nuestra sesión no ha escrito nadie: sigue en la época 0 sin nada recibido, y tiene ≥ 5 min o su linaje pasa del tope | `L_cabecera + 1` |
+
+  El tercero **baja** de linaje. Es el único caso, y no contradice «uno menor no se adopta nunca»: no se
+  adopta el del otro, se crea una sesión con propuesta nueva. Con un contacto v3 no hay relevo: puede
+  caer en un linaje propio ya usado, y la época 0 v3 repetiría clave y nonce.
+- **Cambiar de linaje no pierde lo que venía de camino** (E-7, desde el 23 dic 2026). La sesión que se
+  deja, por relevo o por adopción, queda aparcada: sin saber del cambio, el otro puede ir como mucho una
+  época por delante, y con `RK(e)` y `nextPriv` esa época se abre. Se gasta al usarla, caduca a los
+  8 días (el buzón guarda 7) y hay 8 como mucho. Si se había bajado y el otro acaba escribiendo en la
+  de arriba, se vuelve a ella: **gana siempre el linaje mayor**, y no repite claves porque en esa época
+  no se había escrito.
+- **Aviso (R3).** Al pasar a otro linaje por un sobre recibido, en una conversación que haya salido
+  **alguna vez** de la época 0, el chat guarda una fila de sistema
+  (`ChatService.SESSION_RESTART_TEXT`), una por linaje. Hasta el 23 dic 2026 solo miraba la época de ese
+  momento, y callaba justo después de un relevo.
 - Diseño y coste en [DISENO-ratchet.md](DISENO-ratchet.md) §1.13; modelo M2b en
   [formal/](formal/README.md).
 
 ### 5.8 Límites
 
 `MAX_SKIP = 1000` claves por hueco; `MAX_SKIPPED_KEYS = 2000` en total (se descartan las más
-antiguas); `MAX_PAST_CHAINS = 3`.
+antiguas); `MAX_PAST_CHAINS = 3`, para las de época ≥ 1 y para las de la época 0 por separado;
+`MAX_SUSPENDED = 8`; `SUSPENDED_TTL_MS` = 8 días; `UNANSWERED_MS` = 5 min.
 
 ### 5.9 Persistencia, exclusión y deduplicación (`RatchetSessions`)
 
@@ -623,11 +651,11 @@ este protocolo tiene todavía análisis formal ni revisión externa** (ver
 | **P1** | Confidencialidad del contenido | A1, A2 | Probada | `RatchetTest`, `AesGcmMessageCipherTest`, `RatchetPropertyTest` («nada se abre como otro mensaje») |
 | **P2** | Integridad del sobre y de la cabecera frente a quien no tiene `S` | A1, A2 | Probada | `RatchetTest` (cabecera forjada), `RatchetPaddingTest` (bit de relleno), `ParserFuzzTest` |
 | **P3** | Ninguna terna `(L, e, N)` se repite en un mismo emisor, y por tanto ninguna clave ni nonce | — | Probada, **condicionada**: a que ningún linaje se repita con un contacto v3 (W-16; en v4 la época 0 va atada a una propuesta nueva) y a que el estado no retroceda a una copia anterior (exige root). Si falla, es reutilización de nonce de AES-GCM | `RatchetPropertyTest` (secuencial), `RatchetSessionsTest` (concurrente, desde el 14 sep 2026); el contraejemplo, en `RatchetCompromisoTest` |
-| **P4** | Secreto hacia adelante para mensajes de época ≥ 1: comprometer identidad y estado en *t* no abre lo entregado antes de *t* | A5 | Afirmada, **con excepciones**: la época 0 (W-1), **la época vigente del dispositivo comprometido con un contacto que aún va por v3** (W-15; cerrada en v4) y las claves saltadas y cadenas retiradas que sigan guardadas en *t*. «No se guarda» quiere decir que no está en el estado lógico; el borrado físico (memoria, páginas libres de la base) no se garantiza | `RatchetCompromisoTest` fija W-15 en v3 y comprueba que v4 la cierra; el compromiso en *t* en general es la primera cosa que debe cubrir el modelo formal |
+| **P4** | Secreto hacia adelante para mensajes de época ≥ 1: comprometer identidad y estado en *t* no abre lo entregado antes de *t* | A5 | Afirmada, **con excepciones**: la época 0 (W-1), **la época vigente del dispositivo comprometido con un contacto que aún va por v3** (W-15; cerrada en v4) y las claves saltadas, cadenas retiradas y sesiones aparcadas que sigan guardadas en *t* (una aparcada abre la época siguiente de un linaje abandonado, hasta 8 días; §5.7). «No se guarda» quiere decir que no está en el estado lógico; el borrado físico (memoria, páginas libres de la base) no se garantiza | `RatchetCompromisoTest` fija W-15 en v3 y comprueba que v4 la cierra; el compromiso en *t* en general es la primera cosa que debe cubrir el modelo formal |
 | **P5** | Recuperación tras un compromiso frente a un atacante **pasivo**: tras una ronda de DH que no ha visto, vuelve a no leer | A5 pasivo | Afirmada, no probada. Exige privadas efímeras nuevas, que el atacante no conozca, **en los dos lados** | Ídem |
 | **P6** | Recuperación tras un compromiso frente a un atacante **activo** | A4, A5 activos | **No se cumple** | W-3, W-4 (`RatchetTest`: «un linaje forjado secuestra la sesión») |
 | **P7** | Un sobre genuino **del ratchet** se entrega como mucho una vez, también después de borrar y volver a añadir al contacto: en las épocas ≥ 1 porque su clave se gasta, y en la época 0 porque su huella no se borra. Excepciones, en W-2 | A1 | Probada | `RatchetSessionsTest` (60 semillas con borrados por medio), `RatchetSeenPruneSqlTest`, `RoomRatchetStoreForgetTest`, `ChatServiceTest` |
-| **P8** | Una conversación nunca queda rota del todo porque un extremo pierda el estado, borre y vuelva a añadir el contacto o importe un `.krbk` | — | Probada, **condicionada** a W-6 | `RatchetPropertyTest` (también con relojes atrasados, linajes forjados y relevo: 80 semillas), `ChatServiceTest` (re-añadir, `.krbk`, relevo). Con contactos v3, condicionada a W-6 |
+| **P8** | Una conversación nunca queda rota del todo porque un extremo pierda el estado, borre y vuelva a añadir el contacto o importe un `.krbk` | — | Probada, **condicionada** a W-6 | `RatchetPropertyTest` (también con relojes atrasados y adelantados, linajes forjados y relevo: 800 semillas; y con cabeceras falsas, sin perder ningún mensaje: 200), `RatchetSessionsTest` (sesiones hermanas), `ChatServiceTest` (re-añadir, `.krbk`, relevo). Con contactos v3, condicionada a W-6 |
 | **P9** | La red no puede degradar a v1 una pareja **cuya versión ya está aprendida**, y una copia vieja del contacto tampoco. **La primera negociación es oportunista**: un nodo que suprima los anuncios `V` (en v1 se distinguen por el tamaño) mantiene a la pareja en v1 mientras los siga suprimiendo. Cuando deja de hacerlo, o la pareja conecta directamente, se deshace con el siguiente anuncio: como mucho 24 h de espera, más lo que tarde en llegar. Hasta el versionCode 10 incluido el anuncio no se repetía y podía durar para siempre (E-13) | A1, A2 (y A4 por el camino del anuncio) | Probada desde el 14 sep 2026, con ese alcance; la repetición, desde el 23 dic 2026 | `ContactUpsertSqlTest`, `ChatServiceTest` |
 | **P10** | El avance del ratchet y la persistencia del mensaje se confirman juntos | — | Probada | `RatchetSessionsTest`, `ChatServiceTest` |
 | **P11** | Con v3, los mensajes de control y los textos cortos miden lo mismo: lo que cae en el mismo tramo es indistinguible por tamaño, lo que cae en tramos distintos no | A1 | Probada | `PaddingTest`, `RatchetPaddingTest` |
@@ -648,7 +676,7 @@ este protocolo tiene todavía análisis formal ni revisión externa** (ver
 | **W-3** | **La autenticación del origen es la de `S`**. Quien tenga *cualquiera* de las dos identidades puede inyectar como el otro por tres vías: v1, época 0 de un linaje ajeno (se abre sin adoptarlo) y un linaje nuevo. Con el depósito ciego eso incluye **suplantar a cualquier contacto ante quien perdió su propia clave** (KCI). **La resistencia a KCI no se promete** (decisión del 15 sep 2026, hasta la revisión externa). Por el buzón **con PeerID** esa variante solo entra si el nodo miente sobre el remitente | A4 | H-5 de la revisión; fijado en `ChatServiceTest` (buzón ciego, PeerID con nodo honrado y con nodo que miente) |
 | **W-4** | **Secuestro por linaje**: un sobre de época 0 con un linaje forjado muy alto es adoptado, el receptor avanza con la propuesta del atacante y le escribe con material que este conoce; el extremo legítimo queda fuera **sin vuelta atrás** hasta borrar la sesión | A4 activo | H-4. **Acotado el 11 oct 2026**: R1 impide el linaje fuera del tope (`Long.MAX_VALUE`), y con contactos v4 el relevo (R2) devuelve la sesión al extremo legítimo, así que el secuestro dura lo que el atacante siga interviniendo; R3 lo hace visible. Con contactos v3, sin relevo. Fijado en `RatchetTest` y `ChatServiceTest` |
 | **W-5** | La recepción v1 se acepta siempre, de cualquier contacto, aunque la pareja ya use v2 | A4 | Ligado a W-3: cerrar solo esta vía no compra nada |
-| **W-6** | La monotonía del linaje la da el reloj. **El efecto real es de disponibilidad**: quien pierde el estado con el reloj por detrás del linaje vigente (restaurar con la fecha mal puesta, o un linaje vigente creado por un móvil con el reloj adelantado) crea un linaje menor; lo que escribe llega pero sin salir de la época 0, lo que le escriben **se pierde**, y corregir el reloj no lo arregla (§5.7). Repetir claves exigiría crear un linaje en el mismo milisegundo que uno anterior (eso es W-16) | — | **Arreglado con contactos v4 el 11 oct 2026** por el relevo (R2): se pierde el mensaje que lo dispara, no los siguientes (`ChatServiceTest`, `RatchetPropertyTest` con relojes atrasados). Con contactos v3 sigue igual; fijado en `RatchetTest` |
+| **W-6** | La monotonía del linaje la da el reloj. **El efecto real es de disponibilidad**: quien pierde el estado con el reloj por detrás del linaje vigente (restaurar con la fecha mal puesta, o un linaje vigente creado por un móvil con el reloj adelantado) crea un linaje menor; lo que escribe llega pero sin salir de la época 0, lo que le escriben **se pierde**, y corregir el reloj no lo arregla (§5.7). Repetir claves exigiría crear un linaje en el mismo milisegundo que uno anterior (eso es W-16) | — | **Arreglado con contactos v4 el 11 oct 2026** por el relevo (R2): se pierde el mensaje que lo dispara, no los siguientes (`ChatServiceTest`, `RatchetPropertyTest`). El caso contrario, el reloj **adelantado** más de 10 min, seguía abierto (el otro no adopta por R1 y su linaje es menor, así que no había relevo) y se cerró el 23 dic 2026: se pierde lo que llegue en los primeros 5 min. **Queda**: mientras el linaje de una sesión nueva pase del tope del otro y nadie escriba en una época ≥ 1, los dos se leen pero sin salir de la época 0. Con contactos v3 sigue igual; fijado en `RatchetTest` |
 | **W-7** | Sin post-cuántico: todo es X25519, y el PeerID *es* la clave pública | A6 | [DISENO-postcuantico.md](DISENO-postcuantico.md) |
 | **W-8** | Los **frames de una llamada** no llevan contador ni ventana, y la clave es la misma en los dos sentidos: **la capa de aplicación** no distingue un frame repetido, reordenado o devuelto al emisor. **Impacto limitado mientras la seguridad de transporte de libp2p (TLS 1.3 o Noise) mantenga autenticidad, orden y anti-replay de extremo a extremo**, y eso está comprobado (15 sep 2026): un intermediario que duplica, reordena o refleja bytes corta la conexión sin entregar nada repetido, y un relay no ve ni el frame ni lo negociado dentro del circuito. En los tests se negoció TLS 1.3. Sin comprobar: la vía QUIC directa tras DCUtR (por inspección, go-libp2p no usa 0-RTT). No da frescura frente a un extremo comprometido ni frente a código que reinyecte frames después del transporte, y no sustituye a un contador si cambia el transporte. Y la app no puede verificarlo en ejecución: go-libp2p deja vacío `ConnState().Security` en las conexiones relayed | A1, si cambiara el transporte | Pregunta para la revisión (§15.5); evidencia en [REVISION-protocolo-2026-09-14.md](REVISION-protocolo-2026-09-14.md) §8 |
 | **W-9** | `PN` se transmite y no se usa; las claves de la época anterior salen de la cadena retirada, acotadas por `MAX_SKIP` | — | Pregunta para la revisión |
@@ -689,7 +717,8 @@ este protocolo tiene todavía análisis formal ni revisión externa** (ver
 1. ¿La reformulación **por épocas** (§5, DISENO-ratchet §2) conserva el secreto hacia adelante y la
    recuperación tras compromiso del doble ratchet? En particular: una época avanza por **mensaje
    recibido**, no por turno, y la raíz de las épocas ≥ 1 no lleva el linaje en `info`.
-2. **Linaje** (W-4, W-6): desde el 11 oct 2026 hay tope, relevo y aviso (§5.7). ¿Es aceptable el
+2. **Linaje** (W-4, W-6): desde el 11 oct 2026 hay tope, relevo y aviso (§5.7), y desde el 23 dic la
+   sesión que se deja queda aparcada. ¿Es aceptable el
    coste del relevo, que se dispara con una cabecera **sin autenticar** y deja a un nodo forzar
    reinicios a la época 0 cada 5 min, sin leer nada? ¿Hay un disparador autenticado que conserve la
    recuperación tras perder el estado? ¿Y el tope de 10 min es el compromiso correcto entre el

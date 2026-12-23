@@ -149,9 +149,12 @@ class RatchetTest {
 
         // ...Alice, la de verdad, no lo lee...
         assertThrows(RatchetException::class.java) { ratchet.decrypt(a, secret, deBob.ciphertext) }
-        // ...ni Bob la lee a ella, porque su linaje es menor y su época ya no está.
+        // ...y lo que Alice escribe en la sesión de antes Bob sí lo abre (desde el 23 dic 2026, E-7:
+        // la sesión que dejó queda aparcada), pero no por eso sale de la del atacante.
         val deAlice = ratchet.encrypt(a, "¿sigues ahí?".toByteArray()); a = deAlice.state
-        assertThrows(RatchetException::class.java) { ratchet.decrypt(b, secret, deAlice.ciphertext) }
+        val rezagado = ratchet.decrypt(b, secret, deAlice.ciphertext); b = rezagado.state
+        assertEquals("¿sigues ahí?", String(rezagado.plaintext))
+        assertEquals("sigue en el linaje forjado", forjadoLinaje, b.lineage)
 
         // Y aunque Alice pierda el estado y empiece de cero, su linaje (la hora) no alcanza al
         // forjado: Bob abre su época 0 —derivable— pero no lo adopta, y sigue en el del atacante.
@@ -485,14 +488,160 @@ class RatchetTest {
         assertTrue(leido.nextV4 && leido.epochV4)
         assertEquals(v4, leido)
 
+        // Un formato 2 es el 3 sin el contador de sesiones aparcadas (aquí, cero).
+        val f3 = v4.encode()
+        val deFormato2 = RatchetState.decode(byteArrayOf(2) + f3.copyOfRange(1, f3.size - 4))
+        assertEquals(v4, deFormato2)
+
         // Un formato 1 es el 2 sin el byte de flags ni el blob de la propuesta atada (y sin el
         // blob por cadena retirada, que aquí no hay), con la versión a 1.
         val viejo = ratchet.initial(secret, alice, bob, 1_000L)
-        val f2 = viejo.encode()
+        val f2 = viejo.encode().let { it.copyOfRange(0, it.size - 4) }
         val f1 = byteArrayOf(1) + f2.copyOfRange(1, f2.size - 5)
         val deFormato1 = RatchetState.decode(f1)
         assertEquals(viejo.lineage, deFormato1.lineage)
         assertArrayEquals(viejo.sendChain, deFormato1.sendChain)
         assertTrue(!deFormato1.nextV4 && !deFormato1.epochV4 && deFormato1.recvBound == null)
+    }
+
+    // --- sesiones aparcadas (E-7, 23 dic 2026) ------------------------------------------------
+
+    /** Una pareja v4 fuera de la época 0, con A una época por delante: su próximo sobre va en `b.epoch + 1`. */
+    private fun conUnaPorDelante(linaje: Long): Pair<RatchetState, RatchetState> {
+        var a = ratchet.initial(secret, alice, bob, linaje, v4 = true)
+        var b = ratchet.initial(secret, bob, alice, linaje, v4 = true)
+        repeat(2) {
+            val m = ratchet.encrypt(a, "a".toByteArray(), v4 = true); a = m.state
+            b = ratchet.decrypt(b, secret, m.ciphertext, v4 = true).state
+            val r = ratchet.encrypt(b, "b".toByteArray(), v4 = true); b = r.state
+            a = ratchet.decrypt(a, secret, r.ciphertext, v4 = true).state
+        }
+        assertEquals(b.epoch + 1, a.epoch)
+        return a to b
+    }
+
+    /**
+     * Lo aparcado se guarda, abre lo que venía de camino **una vez**, y la privada desaparece al
+     * usarla: a partir de ahí esa época es una cadena retirada más, y una repetición no abre.
+     */
+    @Test
+    fun `una sesion aparcada abre lo que venia de camino y se gasta`() {
+        val ahora = 10_000_000L
+        val (a, b0) = conUnaPorDelante(linaje = 1_000L)
+        val uno = ratchet.encrypt(a, "uno".toByteArray(), v4 = true)
+        val dos = ratchet.encrypt(uno.state, "dos".toByteArray(), v4 = true)
+
+        var b = ratchet.restart(b0, secret, lineage = ahora, v4 = true, now = ahora)
+        assertEquals(1, b.suspended.size)
+        b = RatchetState.decode(b.encode()).also { assertEquals("viaja entera", b, it) }
+
+        val segundo = ratchet.decrypt(b, secret, dos.ciphertext, v4 = true, now = ahora); b = segundo.state
+        assertEquals("dos", String(segundo.plaintext))
+        assertTrue("la privada se gasta con el primero que abre", b.suspended.isEmpty())
+        val primero = ratchet.decrypt(b, secret, uno.ciphertext, v4 = true, now = ahora); b = primero.state
+        assertEquals("el desordenado también", "uno", String(primero.plaintext))
+        assertThrows(RatchetException::class.java) { ratchet.decrypt(b, secret, uno.ciphertext, v4 = true, now = ahora) }
+        assertEquals("y seguimos en el linaje del relevo", ahora, b.lineage)
+    }
+
+    /** Lo aparcado caduca: es material que abre una época, y pasados los días del buzón no trae nada. */
+    @Test
+    fun `una sesion aparcada caduca, tambien si se fecho con el reloj adelantado`() {
+        val ahora = 10_000_000L
+        val ttl = Ratchet.SUSPENDED_TTL_MS
+        val (a, b0) = conUnaPorDelante(linaje = 1_000L)
+        val tarde = ratchet.encrypt(a, "tarde".toByteArray(), v4 = true).ciphertext
+
+        val b = ratchet.restart(b0, secret, lineage = ahora, v4 = true, now = ahora)
+        assertEquals("tarde", String(ratchet.decrypt(b, secret, tarde, v4 = true, now = ahora + ttl - 1).plaintext))
+        assertThrows(RatchetException::class.java) { ratchet.decrypt(b, secret, tarde, v4 = true, now = ahora + ttl) }
+        assertTrue(
+            "enviar también la tira",
+            ratchet.encrypt(b, "x".toByteArray(), v4 = true, now = ahora + ttl).state.suspended.isEmpty(),
+        )
+
+        // Aparcada con el reloj un año adelantado y ya corregido: cuenta desde ahora, no desde entonces.
+        val adelantada = ratchet.restart(b0, secret, lineage = ahora, v4 = true, now = ahora + 365L * 86_400_000L)
+        val corregida = ratchet.encrypt(adelantada, "x".toByteArray(), v4 = true, now = ahora).state
+        assertEquals(ahora, corregida.suspended.single().at)
+        assertTrue(ratchet.encrypt(corregida, "y".toByteArray(), v4 = true, now = ahora + ttl).state.suspended.isEmpty())
+    }
+
+    /** Si en la época en curso no se ha escrito nada, el otro no puede estar en la siguiente: no se guarda. */
+    @Test
+    fun `sin nada enviado en la epoca no hay nada que aparcar`() {
+        val (a, _) = conUnaPorDelante(linaje = 1_000L)
+        assertEquals(0, a.sendN)
+        assertTrue(ratchet.restart(a, secret, lineage = 5_000L, v4 = true, now = 5_000L).suspended.isEmpty())
+    }
+
+    /**
+     * Bajar de linaje no parte a la pareja: A bajó porque nadie contestaba en su sesión, pero B
+     * acabó adoptándola. Con lo primero que B escribe en ella, A vuelve, sin repetir ninguna clave.
+     */
+    @Test
+    fun `si el otro acaba adoptando la sesion de arriba se vuelve a ella`() {
+        val vigente = 1_000_000L
+        val arriba = vigente + 60_000L
+        val ahora = arriba + Ratchet.UNANSWERED_MS
+        val (_, b0) = conUnaPorDelante(linaje = vigente)
+        var b = b0
+        var a = ratchet.initial(secret, alice, bob, lineage = arriba, v4 = true)
+        val anuncio = ratchet.encrypt(a, "V".toByteArray(), v4 = true, now = ahora); a = anuncio.state
+
+        val ilegible = ratchet.encrypt(b, "se pierde".toByteArray(), v4 = true, now = ahora); b = ilegible.state
+        assertThrows(RatchetException::class.java) { ratchet.decrypt(a, secret, ilegible.ciphertext, v4 = true, now = ahora) }
+        assertEquals("aún es pronto", null, ratchet.relayTarget(a, secret, ilegible.ciphertext, now = ahora - 1))
+        val objetivo = ratchet.relayTarget(a, secret, ilegible.ciphertext, now = ahora)
+        assertEquals("justo por encima de la suya", vigente + 1, objetivo)
+        a = ratchet.restart(a, secret, objetivo!!, v4 = true, now = ahora)
+
+        // Llega por fin el anuncio de la de arriba: B la adopta y escribe en ella.
+        b = ratchet.decrypt(b, secret, anuncio.ciphertext, v4 = true, now = ahora).state
+        assertEquals(arriba, b.lineage)
+        val deB = ratchet.encrypt(b, "aquí".toByteArray(), v4 = true, now = ahora); b = deB.state
+        val abierto = ratchet.decrypt(a, secret, deB.ciphertext, v4 = true, now = ahora); a = abierto.state
+        assertEquals("aquí", String(abierto.plaintext))
+        assertEquals("A vuelve a la de arriba", arriba, a.lineage)
+
+        val deA = ratchet.encrypt(a, "te leo".toByteArray(), v4 = true, now = ahora)
+        assertTrue("y fuera de la época 0", !Ratchet.isEpochZero(deA.ciphertext))
+        assertEquals("te leo", String(ratchet.decrypt(b, secret, deA.ciphertext, v4 = true, now = ahora).plaintext))
+    }
+
+    /** Una reentrega que se cuele hasta el ratchet no abre, pero no dice que el otro esté en otra sesión. */
+    @Test
+    fun `un duplicado no provoca un relevo`() {
+        val (a, b0) = conUnaPorDelante(linaje = 1_000L)
+        val m = ratchet.encrypt(a, "una vez".toByteArray(), v4 = true).ciphertext
+        val b = ratchet.decrypt(b0, secret, m, v4 = true).state
+        assertThrows(RatchetException::class.java) { ratchet.decrypt(b, secret, m, v4 = true) }
+        assertEquals(null, ratchet.relayTarget(b, secret, m, now = System.currentTimeMillis()))
+    }
+
+    /**
+     * E-8, primer defecto: dos sesiones hermanas (mismo linaje, otra propuesta) dejan claves saltadas
+     * con el mismo número. La de una no puede tapar la de la otra, ni con la época 0 vigente ni ya
+     * retirada. Lo encontró `RatchetPropertyTest` (semilla 1253) al ampliar las semillas.
+     */
+    @Test
+    fun `una clave saltada de una sesion hermana no tapa la buena`() {
+        val una = ratchet.initial(secret, alice, bob, 5_000L, v4 = true)
+        val otra = ratchet.initial(secret, alice, bob, 5_000L, v4 = true)
+        fun tres(st: RatchetState, quien: String): List<ByteArray> {
+            var s = st
+            return (0..2).map { n -> ratchet.encrypt(s, "$quien$n".toByteArray(), v4 = true).also { s = it.state }.ciphertext }
+        }
+        val deUna = tres(una, "una")
+        val deOtra = tres(otra, "otra")
+        // B va por un linaje mayor: los dos llegan por `openOld`.
+        var b = ratchet.initial(secret, bob, alice, 9_000L, v4 = true)
+        for (w in listOf(deUna[2], deOtra[2])) b = ratchet.decrypt(b, secret, w, v4 = true).state
+        b = RatchetState.decode(b.encode())
+        val leidos = listOf(deOtra[0], deUna[0], deUna[1], deOtra[1]).map { w ->
+            ratchet.decrypt(b, secret, w, v4 = true).also { b = it.state }.plaintext.let(::String)
+        }
+        assertEquals(listOf("otra0", "una0", "una1", "otra1"), leidos)
+        assertTrue(b.skipped.isEmpty())
     }
 }

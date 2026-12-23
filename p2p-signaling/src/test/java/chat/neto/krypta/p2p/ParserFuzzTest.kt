@@ -3,6 +3,7 @@ package chat.neto.krypta.p2p
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import kotlin.random.Random
@@ -206,7 +207,12 @@ class ParserFuzzTest {
     @Test
     fun `RatchetState decode ante un blob corrupto lanza, pero nunca se queda sin memoria`() {
         val (state, _) = sesionConSobres()
-        val valido = state.encode()
+        // Con sesiones aparcadas, para que el sorteo toque también su contador y sus blobs.
+        val ratchet = Ratchet(JdkCurve25519())
+        val conAparcadas = ratchet.encrypt(state, "x".toByteArray(), v4 = true).state
+            .let { ratchet.restart(it, ByteArray(32) { 7 }, lineage = it.lineage + 1, v4 = true) }
+        assertTrue(conAparcadas.suspended.isNotEmpty())
+        val valido = conAparcadas.encode()
         assertNotNull(RatchetState.decode(valido))
         repeat(6_000) {
             val bytes = mutate(valido)

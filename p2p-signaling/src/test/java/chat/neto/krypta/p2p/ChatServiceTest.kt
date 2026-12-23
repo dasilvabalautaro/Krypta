@@ -3019,6 +3019,158 @@ class ChatServiceTest {
     }
 
 
+    // --- E-7 (23 dic 2026): un relevo no destruye nada de lo que aún puede llegar ---------------
+
+    /** Cabecera inventada por alguien sin claves, con el linaje y la época que quiera. */
+    private fun cabeceraFalsa(linaje: Long, epoca: Int): ByteArray =
+        Ratchet.Header(
+            lineage = linaje, epoch = epoca, n = 0, pn = 0,
+            curPub = ByteArray(32) { 1 }, nextPub = ByteArray(32) { 2 },
+            flags = Ratchet.FLAG_NEXT_V4 or Ratchet.FLAG_EPOCH_V4,
+        ).encode() + ByteArray(48) { 9 }
+
+    private fun Pareja.sesionDeBob() = RatchetState.decode(storeBob.sessions.getValue(anaDeBob.id))
+    private fun Pareja.sesionDeAna() = RatchetState.decode(storeAna.sessions.getValue(bobDeAna.id))
+
+    /**
+     * El fallo de E-7. Ana va una época por delante (lo normal tras recibir a Bob) y su mensaje está
+     * en vuelo. Alguien sin claves le mete a Bob una cabecera con el mismo linaje y esa época: Bob
+     * hace un relevo. Antes, el relevo tiraba la privada con la que se abre lo de Ana, y su mensaje
+     * se confirmaba en el buzón y se perdía.
+     */
+    @Test
+    fun `una cabecera falsa no hace perder el mensaje que venia de camino`() = runTest {
+        conRatchet {
+            val p = Pareja()
+            kotlinx.coroutines.runBlocking {
+                p.conversar()
+                p.bob.send(p.anaVistaPorBob(), "¿vienes?".toByteArray()); bombear(p.anaHaciaBob, p.bobHaciaAna)
+                val antes = p.sesionDeBob()
+                p.ana.send(p.bobVistoPorAna(), "voy".toByteArray())
+                val enVuelo = Ratchet.Header.decode(p.sigAna.sentCiphertext!!)!!
+                assertEquals("Ana va una por delante", antes.epoch + 1, enVuelo.epoch)
+
+                p.bob.onReceived(p.anaDeBob.peerId, cabeceraFalsa(antes.lineage, antes.epoch + 1))
+                assertTrue("hubo relevo", p.sesionDeBob().lineage > antes.lineage)
+
+                bombear(p.anaHaciaBob, p.bobHaciaAna)
+                assertTrue("lo de Ana tiene que llegar\n${p.logs()}", "voy" in p.textosDeBob())
+
+                p.bob.send(p.anaVistaPorBob(), "bien".toByteArray()); bombear(p.anaHaciaBob, p.bobHaciaAna)
+                p.ana.send(p.bobVistoPorAna(), "ya estoy".toByteArray()); bombear(p.anaHaciaBob, p.bobHaciaAna)
+                assertTrue("y la conversación sigue\n${p.logs()}", "ya estoy" in p.textosDeBob())
+                assertEquals("los dos en la misma sesión", p.sesionDeBob().lineage, p.sesionDeAna().lineage)
+            }
+        }
+    }
+
+    /**
+     * La misma pérdida en el **otro** extremo: Ana adopta el linaje del relevo antes de que le llegue
+     * un mensaje anterior de Bob, que iba una época por delante de ella (el directo adelanta al buzón).
+     */
+    @Test
+    fun `adoptar un linaje no hace perder lo que el otro habia escrito antes`() = runTest {
+        conRatchet {
+            val p = Pareja()
+            kotlinx.coroutines.runBlocking {
+                p.conversar()
+                p.ana.send(p.bobVistoPorAna(), "¿y tú?".toByteArray()); bombear(p.anaHaciaBob, p.bobHaciaAna)
+                val antes = p.sesionDeAna()
+                p.bob.send(p.anaVistaPorBob(), "llego tarde".toByteArray())
+                val rezagado = p.sigBob.sentCiphertext!!
+                assertEquals(antes.epoch + 1, Ratchet.Header.decode(rezagado)!!.epoch)
+                p.bobHaciaAna.saltarLoEnviado() // sigue en el buzón
+
+                p.bob.onReceived(p.anaDeBob.peerId, cabeceraFalsa(antes.lineage, antes.epoch + 5))
+                bombear(p.anaHaciaBob, p.bobHaciaAna)
+                assertTrue("Ana adoptó el linaje del relevo", p.sesionDeAna().lineage > antes.lineage)
+
+                p.ana.onReceived(p.bobDeAna.peerId, rezagado)
+                val textos = p.mensajesAna.saved.mapNotNull {
+                    (MessageEnvelope.decode(it.payload) as? MessageEnvelope.Decoded.Text)?.let { t -> String(t.body) }
+                }
+                assertTrue("lo de Bob tiene que llegar\n${p.logs()}", "llego tarde" in textos)
+            }
+        }
+    }
+
+    /**
+     * Lo contrario de W-6: Bob pierde el estado con el reloj **adelantado** más que el tope. Ana no
+     * adopta su linaje (R1) y sigue escribiendo en el viejo, que Bob no puede abrir y que es menor
+     * que el suyo, así que no había relevo: lo de Ana se perdía mientras durara el desfase.
+     */
+    @Test
+    fun `perder el estado con el reloj adelantado tambien se arregla solo`() = runTest {
+        conRatchet {
+            val p = Pareja()
+            kotlinx.coroutines.runBlocking {
+                p.conversar()
+                val desfase = 24 * 3_600_000L
+                var paso = 0L
+                p.bob.clock = { System.currentTimeMillis() + desfase + paso }
+                p.storeBob.sessions[p.anaDeBob.id] = Ratchet(JdkCurve25519())
+                    .initial(p.secreto, p.bobDeAna.peerId, p.anaDeBob.peerId, lineage = System.currentTimeMillis() + desfase, v4 = true)
+                    .encode()
+
+                repeat(4) {
+                    p.ana.send(p.bobVistoPorAna(), "intento $it".toByteArray()); bombear(p.anaHaciaBob, p.bobHaciaAna)
+                    paso += 6 * 60_000L
+                }
+                assertTrue("lo de Ana tiene que acabar llegando\n${p.logs()}", "intento 3" in p.textosDeBob())
+                assertEquals("los dos en la misma sesión", p.sesionDeBob().lineage, p.sesionDeAna().lineage)
+            }
+        }
+    }
+
+    /** El anuncio del relevo no sale (sin red). ¿Se queda la pareja atascada los 5 minutos del tope? */
+    @Test
+    fun `si el anuncio del relevo no sale el siguiente fallo lo repite`() = runTest {
+        conRatchet {
+            val p = Pareja()
+            kotlinx.coroutines.runBlocking {
+                p.conversar()
+                val vigente = p.sesionDeBob().lineage
+                p.storeBob.sessions[p.anaDeBob.id] = Ratchet(JdkCurve25519())
+                    .initial(p.secreto, p.bobDeAna.peerId, p.anaDeBob.peerId, lineage = vigente - 60_000L, v4 = true)
+                    .encode()
+
+                p.sigBob.failOnSend = true; p.sigBob.failOnMailbox = true
+                p.ana.send(p.bobVistoPorAna(), "uno".toByteArray()); bombear(p.anaHaciaBob, p.bobHaciaAna)
+                p.sigBob.failOnSend = false; p.sigBob.failOnMailbox = false
+                p.ana.send(p.bobVistoPorAna(), "dos".toByteArray()); bombear(p.anaHaciaBob, p.bobHaciaAna)
+                p.ana.send(p.bobVistoPorAna(), "tres".toByteArray()); bombear(p.anaHaciaBob, p.bobHaciaAna)
+                assertTrue("\n${p.logs()}", "tres" in p.textosDeBob())
+            }
+        }
+    }
+
+    /**
+     * R3 tras un relevo. Quien tiene S fuerza primero un relevo con una cabecera falsa, que deja a
+     * Bob en la época 0, y luego lo mete en un linaje suyo. Antes no salía ningún aviso: solo se
+     * miraba si la sesión **de ese momento** había salido de la época 0.
+     */
+    @Test
+    fun `un secuestro justo despues de un relevo tambien deja aviso`() = runTest {
+        conRatchet {
+            val p = Pareja()
+            kotlinx.coroutines.runBlocking {
+                p.conversar()
+                val antes = p.sesionDeBob()
+                p.bob.onReceived(p.anaDeBob.peerId, cabeceraFalsa(antes.lineage, antes.epoch + 5))
+                p.bobHaciaAna.saltarLoEnviado() // el nodo se queda el anuncio
+                val trasRelevo = p.avisosDeReinicio(p.mensajesBob)
+
+                val ratchet = Ratchet(JdkCurve25519())
+                val mallory = ratchet.initial(
+                    p.secreto, p.anaDeBob.peerId, p.bobDeAna.peerId, lineage = System.currentTimeMillis() + 60_000L, v4 = true,
+                )
+                val forjado = ratchet.encrypt(mallory, MessageEnvelope.encodeText("m1", "soy Ana".toByteArray()), v4 = true)
+                p.bob.onReceived(p.anaDeBob.peerId, forjado.ciphertext)
+                assertEquals("el secuestro deja su aviso", trasRelevo + 1, p.avisosDeReinicio(p.mensajesBob))
+            }
+        }
+    }
+
     /**
      * **H-1.** Bob borra a Ana y la vuelve a añadir (o importa un `.krbk`, que desde aquí es lo
      * mismo: contacto sin sesión y sin saber qué versión habla Ana). Ana ya le anunció su versión

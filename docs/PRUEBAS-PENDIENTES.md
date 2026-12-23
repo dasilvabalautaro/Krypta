@@ -1386,6 +1386,21 @@ Arreglado el 23 dic 2026 y cubierto por tests; detalle en
 4. - [ ] **Los que ya estaban atascados** antes de actualizar: los de las últimas 24 h salen solos; los más
      viejos quedan en «No enviado» y se pueden tocar.
 
+## 26. Cambios de sesión sin perder mensajes (E-7) — **PENDIENTE**
+
+Arreglado el 23 dic 2026 y cubierto por tests; detalle en
+[AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md) §4. Hacen falta dos móviles, los dos con el build
+nuevo. Con el build de pruebas (`-PidPrueba`), que no toca la identidad de la app de Play.
+
+1. - [ ] **Actualizar encima.** Con una conversación empezada en el build anterior, instalar el nuevo y
+     escribirse en los dos sentidos: todo llega y **no** sale «La sesión con este contacto se ha
+     reiniciado» (el estado guardado se lee, no se empieza de cero).
+2. - [ ] **Reloj adelantado.** En B, quitar la hora automática, adelantar 2 horas, borrar a A y volver a
+     añadirlo. A escribe un mensaje cada 2 min durante unos 10. Los primeros pueden perderse; los
+     últimos llegan sin tocar nada más, y el Diagnóstico de B dice «↔ relevo con …». Devolver la hora
+     automática y comprobar que siguen escribiéndose.
+3. - [ ] **Reloj atrasado.** Lo mismo, atrasando 2 horas: se pierde como mucho el primero.
+
 ## 10. DCUtR directo en celular (gate de NAT) — **BLOQUEADO por hardware**
 Requiere **2 SIMs de operadoras distintas** (CGNAT real). Medir si la conexión sube a
 directa (DCUtR) o se queda en relay.

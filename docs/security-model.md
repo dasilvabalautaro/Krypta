@@ -562,7 +562,9 @@ deja sin buzón a los demás que entren por ahí.
       el atacante siga interviniendo, y el chat muestra que la sesión se reinició
       ([DISENO-ratchet.md](DISENO-ratchet.md) §1.13). El relevo se dispara con una cabecera sin
       autenticar, así que un nodo malicioso puede forzar reinicios a la época 0 (sin secreto hacia
-      adelante hasta la siguiente respuesta) una vez cada 5 minutos, sin leer nada.
+      adelante hasta la siguiente respuesta) una vez cada 5 minutos, sin leer nada. Hasta la
+      versión 1.8 incluida eso podía además **hacer perder un mensaje que venía de camino** (E-7);
+      desde el 23 dic 2026 la sesión que se deja se conserva hasta 8 días para poder abrirlo.
     - Como la autenticación del remitente es la del secreto compartido, **puede escribir como
       cualquiera de tus contactos**. Con el depósito ciego eso incluye ponerte palabras en boca de
       un contacto usando **tu propia** identidad robada, por ejemplo de tu `.krbk` (H-5). Está
@@ -582,13 +584,15 @@ deja sin buzón a los demás que entren por ahí.
 
     Solo afectaba a parejas con los dos móviles en un build del 10 al 13 sep, y no hay forma de
     saber desde fuera si llegó a ocurrir.
-13. **Restaurar la identidad con el reloj del móvil atrasado** (W-6 de la especificación). Si al
+13. **Restaurar la identidad con el reloj del móvil mal puesto** (W-6 de la especificación). Si al
     reinstalar o importar el `.krbk` la fecha del móvil es anterior al momento en que la pareja
     empezó su sesión actual, lo que escribes llega pero sin secreto hacia adelante, y **lo que te
     escribe el otro se pierde sin aviso**. Desde el 11 oct 2026, con un contacto que tenga la
     versión actual, el relevo lo arregla solo y se pierde como mucho el primer mensaje suyo. Con un
     contacto en una versión anterior sigue igual: poner bien la hora después no lo arregla, lo
-    arregla borrar y volver a añadir el contacto. Con el reloj en hora automática no pasa.
+    arregla borrar y volver a añadir el contacto. Con el reloj **adelantado** más de 10 minutos pasaba lo
+    mismo y no se arreglaba solo; desde el 23 dic 2026 sí, y se pierde lo que llegue en los primeros
+    5 minutos. Con el reloj en hora automática no pasa.
 
 ---
 

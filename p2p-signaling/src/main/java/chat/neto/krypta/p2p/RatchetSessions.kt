@@ -54,7 +54,8 @@ class RatchetSessions @Inject constructor(
         data class Opened<T>(
             val value: T,
             /**
-             * El sobre hizo adoptar otro linaje en una sesión que ya había salido de la época 0:
+             * El sobre hizo pasar a otro linaje en una conversación que ya había salido de la época 0
+             * (en la sesión de ese momento o en una anterior, que un relevo pudo devolver a la 0):
              * el otro reinstaló o restauró, o alguien con S forzó una sesión (W-4). Es el linaje
              * nuevo, para el aviso del chat (R3, `docs/DISENO-ratchet.md` §1.13); null si no.
              */
@@ -110,7 +111,7 @@ class RatchetSessions @Inject constructor(
         // X25519. Lo que no puede quedar a medias es lo de dentro.
         val before = stateFor(contact, v4)
         val opened = ratchet.decrypt(before, secretOf(contact), wire, v4)
-        val restarted = opened.state.lineage.takeIf { it != before.lineage && before.epoch >= 1 }
+        val restarted = opened.state.lineage.takeIf { it != before.lineage && before.established }
         transactions.inTransaction {
             val value = persist(opened.plaintext)
             store.save(contact.id, opened.state.encode())
@@ -122,29 +123,22 @@ class RatchetSessions @Inject constructor(
     }
 
     /**
-     * **Relevo** (R2, `docs/DISENO-ratchet.md` §1.13). [wire] no se pudo abrir y su cabecera reclama
-     * una época ≥ 1 de un linaje **mayor** que el nuestro: el otro está en una sesión que no tenemos
-     * (perdimos el estado con el reloj atrasado, W-6; o alguien con S lo metió en una forjada, W-4).
-     * Se crea una sesión por encima de ese linaje, para que el otro la adopte con lo siguiente que le
-     * mandemos. Devuelve el linaje nuevo, o null si no procede.
+     * **Relevo** (R2, `docs/DISENO-ratchet.md` §1.13). [wire] no se pudo abrir y su cabecera dice que el
+     * otro está en una sesión que no tenemos (perdimos el estado con el reloj atrasado o adelantado,
+     * W-6; o alguien con S lo metió en una forjada, W-4). Se crea una por encima de la suya, para que la
+     * adopte con lo siguiente que le mandemos. Devuelve el linaje nuevo, o null si no procede
+     * ([Ratchet.relayTarget] dice cuándo).
      *
-     * También con el **mismo** linaje y una época posterior a la nuestra: es otra sesión con ese
-     * linaje (la creamos antes de perder el estado, o el otro la creó en un relevo previo), y sin
-     * esto las dos quedaban atascadas para siempre. Lo encontró `RatchetPropertyTest` (semilla 506).
-     *
-     * La cabecera **no está autenticada**: un nodo puede fabricarla para forzar relevos. Lo acotan el
-     * tope ([Ratchet.relayLineage]) y el límite de ritmo de quien llama; no lee nada (la época 0 solo
-     * se abre con S).
+     * La cabecera **no está autenticada**: un nodo puede fabricarla para forzar relevos. No lee nada (la
+     * época 0 solo se abre con S), lo acotan el tope ([Ratchet.relayLineage]) y el límite de ritmo de
+     * quien llama, y **no pierde nada de lo que venía de camino**: la sesión que se deja queda aparcada
+     * y se sigue abriendo (E-7). Lo que sí consigue es devolver la pareja a la época 0.
      */
     suspend fun relay(contact: Contact, wire: ByteArray, v4: Boolean = false, now: Long = System.currentTimeMillis()): Long? =
         lockFor(contact.id).withLock {
-            val (claimedLineage, claimedEpoch) = Ratchet.claimedLineageAndEpoch(wire) ?: return@withLock null
-            // La época 0 se habría abierto (es derivable de S): una que no abre es basura sin más.
-            if (claimedEpoch < 1) return@withLock null
             val current = stateFor(contact, v4)
-            if (!Ratchet.peerIsAhead(claimedLineage, claimedEpoch, current)) return@withLock null
-            val lineage = Ratchet.relayLineage(claimedLineage, now) ?: return@withLock null
-            val restarted = ratchet.restart(current, secretOf(contact), lineage, v4)
+            val lineage = ratchet.relayTarget(current, secretOf(contact), wire, now) ?: return@withLock null
+            val restarted = ratchet.restart(current, secretOf(contact), lineage, v4, now)
             transactions.inTransaction { store.save(contact.id, restarted.encode()) }
             lineage
         }

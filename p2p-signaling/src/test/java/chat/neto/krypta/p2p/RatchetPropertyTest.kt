@@ -161,7 +161,10 @@ class RatchetPropertyTest {
             val w = delivered[rnd.nextInt(delivered.size)]
             val h = Ratchet.Header.decode(w.bytes) ?: oops("cabecera ilegible al duplicar ${w.plaintext}")
             val receiver = if (w.fromAlice) b else a
-            val enCadenaViva = h.lineage == receiver.lineage && h.epoch == receiver.epoch
+            // En la época 0 v4 la cadena viva es la de **una** propuesta. Con el mismo linaje y otra es una
+            // sesión hermana (W-16), que se rederiva de S como cualquier época 0 y la para la huella.
+            val mismaCadena = h.epoch != 0 || !h.epochV4 || receiver.recvBound.contentEquals(h.nextPub)
+            val enCadenaViva = h.lineage == receiver.lineage && h.epoch == receiver.epoch && mismaCadena
             script += "duplicado de ${w.plaintext}"
             try {
                 val res = if (w.fromAlice) ratchet.decrypt(b, secret, w.bytes, bV4, ahora()) else ratchet.decrypt(a, secret, w.bytes, aV4, ahora())
@@ -207,11 +210,9 @@ class RatchetPropertyTest {
             // Como en producción, solo con v4: en v3 dos relevos al mismo linaje repetirían clave
             // y nonce en la época 0 (lo encontró esta prueba, semilla 504, corrida en v3).
             if (!(if (receiverIsB) bV4 else aV4)) return
-            val h = Ratchet.Header.decode(wire) ?: return
             val receiver = if (receiverIsB) b else a
-            if (h.epoch < 1 || !Ratchet.peerIsAhead(h.lineage, h.epoch, receiver)) return
-            val lineage = Ratchet.relayLineage(h.lineage, ahora()) ?: return
-            val restarted = ratchet.restart(receiver, secret, lineage, if (receiverIsB) bV4 else aV4)
+            val lineage = ratchet.relayTarget(receiver, secret, wire, ahora()) ?: return
+            val restarted = ratchet.restart(receiver, secret, lineage, if (receiverIsB) bV4 else aV4, ahora())
             if (receiverIsB) b = restarted else a = restarted
             script += "  (relevo de ${if (receiverIsB) "B" else "A"} al linaje $lineage)"
         }
@@ -246,6 +247,9 @@ class RatchetPropertyTest {
             val lineage = when {
                 !relojes -> 2_000L + stateLosses * 1_000L
                 rnd.nextBoolean() -> ahora() - 500_000L
+                // Y a veces adelantada más allá del tope (E-7): el otro no la adopta. Minutos o un año.
+                rnd.nextInt(3) == 0 -> ahora() + Ratchet.LINEAGE_MAX_AHEAD_MS * 2 + rnd.nextInt(3_600_000)
+                rnd.nextInt(3) == 0 -> ahora() + 365L * 86_400_000L + rnd.nextInt(3_600_000)
                 else -> ahora()
             }
             if (fromAlice) {
@@ -451,10 +455,94 @@ class RatchetPropertyTest {
      */
     @Test
     fun `con relojes atrasados y linajes forjados la conversacion se recupera con relevos`() {
-        for (seed in 501L..580L) {
+        for (seed in 501L..1300L) {
             val run = Run(seed, allowStateLoss = true, v4 = V4.ON, relojes = true)
             run.go(steps = 160)
             run.assertRecovers()
         }
+    }
+
+    /**
+     * **E-7 bajo caos.** Una pareja sana, sin pérdidas de estado, con cada sentido entregando en orden,
+     * y alguien **sin claves** que mete cabeceras falsas para forzar relevos. El anuncio del relevo
+     * adelanta a lo que venía detrás o no, al azar (directo frente a buzón). Ningún mensaje legítimo se
+     * puede perder y ninguna clave se puede repetir. Sin las sesiones aparcadas, falla.
+     *
+     * Lo que está en vuelo va acotado a [atasco] sobres por sentido, menos de los que se escriben entre
+     * dos relevos. Con atascos que abarcan muchos se pierden mensajes por los topes de cadenas
+     * retiradas o de sesiones aparcadas; lo de las cadenas es E-8 de docs/AUDITORIA-2026-12-18.md.
+     */
+    @Test
+    fun `las cabeceras falsas no hacen perder ningun mensaje`() {
+        val atasco = 6
+        var relevos = 0
+        for (seed in 601L..800L) {
+            val rnd = Random(seed)
+            var now = 1_000_000L
+            val st = arrayOf(
+                ratchet.initial(secret, alice, bob, now, v4 = true),
+                ratchet.initial(secret, bob, alice, now, v4 = true),
+            )
+            val colas = arrayOf(ArrayDeque<Pair<String, ByteArray>>(), ArrayDeque()) // colas[i]: lo que manda i
+            val ultimoRelevo = longArrayOf(0L, 0L)
+            val claves = mutableSetOf<String>()
+            val guion = mutableListOf<String>()
+
+            fun enviar(i: Int, texto: String, delante: Boolean = false) {
+                val s = ratchet.encrypt(st[i], texto.toByteArray(), v4 = true, now = now)
+                st[i] = s.state
+                val h = Ratchet.Header.decode(s.ciphertext)!!
+                val atada = if (h.epoch >= 1) h.curPub else h.nextPub
+                assertTrue("semilla $seed: clave repetida", claves.add("$i:${h.lineage}:${h.epoch}:${h.n}:${atada.toList()}"))
+                if (delante) colas[i].addFirst(texto to s.ciphertext) else colas[i].addLast(texto to s.ciphertext)
+                guion += "$i envía $texto (${h.lineage},${h.epoch},${h.n})${if (delante) " por delante" else ""}"
+            }
+
+            fun relevar(i: Int, wire: ByteArray) {
+                if (now - ultimoRelevo[i] < 5 * 60_000L) return
+                val linaje = ratchet.relayTarget(st[i], secret, wire, now) ?: return
+                ultimoRelevo[i] = now
+                st[i] = ratchet.restart(st[i], secret, linaje, v4 = true, now = now)
+                relevos++
+                guion += "$i releva a $linaje"
+                enviar(i, "V", delante = rnd.nextBoolean())
+            }
+
+            fun entregar(de: Int) {
+                val (texto, wire) = colas[de].removeFirstOrNull() ?: return
+                val a = 1 - de
+                try {
+                    val r = ratchet.decrypt(st[a], secret, wire, v4 = true, now = now)
+                    st[a] = r.state
+                    guion += "$a lee $texto"
+                    assertEquals(texto, String(r.plaintext))
+                } catch (e: RatchetException) {
+                    fail("semilla $seed: se pierde $texto (${e.message})\n  ${guion.joinToString("\n  ")}")
+                }
+            }
+
+            repeat(200) { paso ->
+                now += 20_000L
+                for (i in 0..1) while (colas[i].size > atasco) entregar(i)
+                when (rnd.nextInt(12)) {
+                    in 0..2 -> enviar(0, "a$paso")
+                    in 3..5 -> enviar(1, "b$paso")
+                    in 6..10 -> entregar(rnd.nextInt(2))
+                    else -> {
+                        val i = rnd.nextInt(2)
+                        val h = Ratchet.Header(
+                            lineage = st[i].lineage + if (rnd.nextBoolean()) 0L else rnd.nextInt(120_000).toLong(),
+                            epoch = st[i].epoch + 1, n = 0, pn = 0,
+                            curPub = ByteArray(32) { rnd.nextInt(256).toByte() },
+                            nextPub = ByteArray(32) { rnd.nextInt(256).toByte() },
+                            flags = Ratchet.FLAG_EPOCH_V4 or Ratchet.FLAG_NEXT_V4,
+                        )
+                        relevar(i, h.encode() + ByteArray(48))
+                    }
+                }
+            }
+            while (colas.any { it.isNotEmpty() }) { entregar(0); entregar(1) }
+        }
+        assertTrue("el sorteo apenas forzó relevos ($relevos)", relevos > 500)
     }
 }

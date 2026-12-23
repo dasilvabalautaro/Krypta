@@ -8,8 +8,11 @@ import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-/** El ratchet no pudo abrir un mensaje (cabecera ilegible, época perdida, clave gastada). */
-class RatchetException(message: String) : Exception(message)
+/**
+ * El ratchet no pudo abrir un mensaje (cabecera ilegible, época perdida, clave gastada).
+ * [notAuthentic]: había clave para él y el AEAD no validó, que no es lo mismo que no tenerla.
+ */
+class RatchetException(message: String, val notAuthentic: Boolean = false) : Exception(message)
 
 /**
  * Secreto hacia adelante para el contenido: doble ratchet **por épocas**, donde una época es el
@@ -65,8 +68,14 @@ class Ratchet @Inject constructor(private val curve: Curve25519) {
      * marca. Es un parámetro y no una decisión de aquí porque depende del contacto: solo se le
      * rellena a quien haya anunciado que sabe quitarlo (ver `Protocol.PADDING_MIN_PROTOCOL`).
      */
-    fun encrypt(state: RatchetState, plaintext: ByteArray, pad: Boolean = false, v4: Boolean = false): Sealed {
-        var st = maybeAdvance(state, v4)
+    fun encrypt(
+        state: RatchetState,
+        plaintext: ByteArray,
+        pad: Boolean = false,
+        v4: Boolean = false,
+        now: Long = System.currentTimeMillis(),
+    ): Sealed {
+        var st = maybeAdvance(expireSuspended(state, now), v4)
         // Sesión nacida antes de saber que el otro es v4: si aún no ha enviado nada en la época 0,
         // su cadena de envío se ata ya a su propuesta (W-16). Con algo enviado no se puede: el
         // otro ya derivó la cadena sin atar.
@@ -109,7 +118,18 @@ class Ratchet @Inject constructor(private val curve: Curve25519) {
         val body = wire.copyOfRange(HEADER_BYTES, wire.size)
         val aad = wire.copyOfRange(0, HEADER_BYTES)
 
-        var st = state
+        var st = expireSuspended(state, now)
+        // Lo primero, las sesiones aparcadas (E-7): el otro puede haber escrito en la época siguiente
+        // de una que dejamos. Antes que adoptar, porque su linaje puede ser mayor que el nuestro (tras
+        // un relevo hacia abajo) y adoptarlo sería empezarlo de cero, con otra propuesta.
+        for (parked in st.suspended) {
+            if (parked.lineage != header.lineage || header.epoch != parked.epoch + 1) continue
+            try {
+                return openSuspended(st, parked, header, aad, body, v4, now)
+            } catch (_: RatchetException) {
+                // No era de esa: puede haber otra con el mismo linaje, o ser de la vigente.
+            }
+        }
         // Linaje mayor = el otro perdió su estado y ha vuelto a empezar. Se adopta.
         // Un linaje MENOR no se adopta nunca, ni siquiera sobre una sesión que aún no ha cifrado
         // nada (12 sep 2026): «esta sesión no ha usado su linaje» no es «esta identidad nunca usó
@@ -123,7 +143,7 @@ class Ratchet @Inject constructor(private val curve: Curve25519) {
         // sigue abriendo abajo (`openOld`), pero no se adopta. Antes, uno de `Long.MAX_VALUE`
         // dejaba la sesión en manos del atacante para siempre: ningún reloj lo supera.
         if (header.lineage > st.lineage && adoptable(header.lineage, now)) {
-            st = reset(st, sharedSecret, header.lineage, v4)
+            st = reset(st, sharedSecret, header.lineage, v4, now)
         }
         // Va una época por delante: su pública de esa época viene en la cabecera, y mi privada
         // para ella es la propuesta que aún no he consumido. Como mucho puede ir una, porque
@@ -152,6 +172,11 @@ class Ratchet @Inject constructor(private val curve: Curve25519) {
             }
         }
 
+        return openLive(st, header, aad, body, v4)
+    }
+
+    /** Abre un sobre de la época y el linaje vigentes de [st]. */
+    private fun openLive(st: RatchetState, header: Header, aad: ByteArray, body: ByteArray, v4: Boolean): Opened {
         val (advanced, mk) = takeReceiveKey(st, header)
         val plaintext = unpad(header, open(mk, aad, body))
         // Solo después de que el AEAD haya validado se apunta su propuesta y se avanza.
@@ -172,38 +197,18 @@ class Ratchet @Inject constructor(private val curve: Curve25519) {
      * consume aquí y **no se guarda**: es lo único que impide reconstruir esta época mañana.
      */
     private fun advance(st: RatchetState, peerPub: ByteArray, peerPubV4: Boolean, v4: Boolean): RatchetState {
-        val dh = runCatching { curve.agree(st.nextPriv, peerPub) }
-            .getOrElse { throw RatchetException("clave pública de época inválida: ${it.message}") }
-        // Punto de orden bajo: el acuerdo sale todo ceros y la época entera sería pública.
-        if (dh.all { it == ZERO_BYTE }) throw RatchetException("clave pública de época degenerada")
         val epoch = st.epoch + 1
         // v4 solo si las dos propuestas que forman la época lo son: los dos lados evalúan lo mismo.
         val epochV4 = st.nextV4 && peerPubV4
-        val root: ByteArray
-        val sendChain: ByteArray
-        val recvChain: ByteArray
-        if (epochV4) {
-            // W-15: raíz y cadenas como salidas independientes de un solo HKDF. HKDF-Expand
-            // encadena sus bloques con la PRK, que no se guarda, así que la raíz no lleva a ellas.
-            val out = Hkdf.derive(ikm = dh, salt = st.rootKey, info = info("root4:$epoch"), length = 3 * KEY_BYTES)
-            root = out.copyOfRange(0, KEY_BYTES)
-            val c0 = out.copyOfRange(KEY_BYTES, 2 * KEY_BYTES)
-            val c1 = out.copyOfRange(2 * KEY_BYTES, 3 * KEY_BYTES)
-            sendChain = if (st.sendDir == 0) c0 else c1
-            recvChain = if (st.sendDir == 0) c1 else c0
-        } else {
-            root = Hkdf.derive(ikm = dh, salt = st.rootKey, info = info("root:$epoch"), length = KEY_BYTES)
-            sendChain = chainKey(root, epoch, st.sendDir)
-            recvChain = chainKey(root, epoch, 1 - st.sendDir)
-        }
+        val keys = epochKeys(epoch, st.rootKey, st.nextPriv, peerPub, epochV4, st.sendDir)
         val fresh = curve.generateKeyPair()
         return st.copy(
             epoch = epoch,
-            rootKey = root,
-            sendChain = sendChain,
+            rootKey = keys.root,
+            sendChain = keys.sendChain,
             sendN = 0,
             sendPN = st.sendN,
-            recvChain = recvChain,
+            recvChain = keys.recvChain,
             recvN = 0,
             myCurPub = st.nextPub,
             nextPriv = fresh.privateKey,
@@ -214,11 +219,116 @@ class Ratchet @Inject constructor(private val curve: Curve25519) {
             epochV4 = epochV4,
             peerNextV4 = false,
             recvBound = null,
+            established = true,
         )
     }
 
-    /** Vuelve a la época 0 de un linaje nuevo, conservando lo que pueda seguir en vuelo. */
-    private fun reset(st: RatchetState, sharedSecret: ByteArray, lineage: Long, v4: Boolean): RatchetState =
+    private class EpochKeys(val root: ByteArray, val sendChain: ByteArray, val recvChain: ByteArray)
+
+    /** Raíz y cadenas de la época [epoch], de la raíz anterior y el acuerdo entre las dos propuestas. */
+    private fun epochKeys(
+        epoch: Int,
+        previousRoot: ByteArray,
+        myPriv: ByteArray,
+        peerPub: ByteArray,
+        epochV4: Boolean,
+        sendDir: Int,
+    ): EpochKeys {
+        val dh = runCatching { curve.agree(myPriv, peerPub) }
+            .getOrElse { throw RatchetException("clave pública de época inválida: ${it.message}") }
+        // Punto de orden bajo: el acuerdo sale todo ceros y la época entera sería pública.
+        if (dh.all { it == ZERO_BYTE }) throw RatchetException("clave pública de época degenerada")
+        if (!epochV4) {
+            val root = Hkdf.derive(ikm = dh, salt = previousRoot, info = info("root:$epoch"), length = KEY_BYTES)
+            return EpochKeys(root, chainKey(root, epoch, sendDir), chainKey(root, epoch, 1 - sendDir))
+        }
+        // W-15: raíz y cadenas como salidas independientes de un solo HKDF. HKDF-Expand
+        // encadena sus bloques con la PRK, que no se guarda, así que la raíz no lleva a ellas.
+        val out = Hkdf.derive(ikm = dh, salt = previousRoot, info = info("root4:$epoch"), length = 3 * KEY_BYTES)
+        val c0 = out.copyOfRange(KEY_BYTES, 2 * KEY_BYTES)
+        val c1 = out.copyOfRange(2 * KEY_BYTES, 3 * KEY_BYTES)
+        return EpochKeys(
+            root = out.copyOfRange(0, KEY_BYTES),
+            sendChain = if (sendDir == 0) c0 else c1,
+            recvChain = if (sendDir == 0) c1 else c0,
+        )
+    }
+
+    // --- sesiones aparcadas (E-7) -------------------------------------------------------
+
+    /**
+     * Aparca la sesión vigente de [st] al dejar su linaje. Si no se ha escrito nada en esta época, el
+     * otro no tiene nuestra propuesta, no puede haber pasado a la siguiente y no hay nada que guardar.
+     */
+    private fun suspendCurrent(st: RatchetState, now: Long): List<RatchetState.SuspendedSession> =
+        if (st.sendN == 0) st.suspended
+        else (
+            st.suspended + RatchetState.SuspendedSession(
+                st.lineage, st.epoch, st.rootKey, st.nextPriv, st.nextPub, st.nextV4, st.sendN, at = now,
+            )
+        ).takeLast(MAX_SUSPENDED)
+
+    /**
+     * Tira las caducadas. Una fechada en el futuro (el reloj iba adelantado) se vuelve a fechar ahora:
+     * esperar a esa fecha guardaría la privada mucho más de lo debido.
+     */
+    private fun expireSuspended(st: RatchetState, now: Long): RatchetState {
+        if (st.suspended.none { it.at > now || now - it.at >= SUSPENDED_TTL_MS }) return st
+        return st.copy(
+            suspended = st.suspended
+                .map { if (it.at > now) it.copy(at = now) else it }
+                .filter { now - it.at < SUSPENDED_TTL_MS },
+        )
+    }
+
+    /**
+     * Abre un sobre de la época siguiente de la sesión aparcada [parked], que se gasta. Si su linaje es
+     * **mayor** que el vigente, el otro sí la adoptó (bajamos porque no contestaba, ver [relayTarget])
+     * y se vuelve a ella: gana siempre el mayor. No repite claves, porque en esa época no hemos escrito.
+     */
+    private fun openSuspended(
+        st: RatchetState,
+        parked: RatchetState.SuspendedSession,
+        header: Header,
+        aad: ByteArray,
+        body: ByteArray,
+        v4: Boolean,
+        now: Long,
+    ): Opened {
+        val epoch = parked.epoch + 1
+        val epochV4 = parked.nextV4 && header.epochV4
+        val keys = epochKeys(epoch, parked.rootKey, parked.nextPriv, header.curPub, epochV4, st.sendDir)
+        val rest = st.copy(suspended = st.suspended.filterNot { it === parked })
+        if (parked.lineage <= st.lineage) {
+            return openFromChain(rest, RatchetState.PastChain(parked.lineage, epoch, keys.recvChain, 0), header, aad, body)
+        }
+        val fresh = curve.generateKeyPair()
+        val resumed = rest.copy(
+            lineage = parked.lineage,
+            epoch = epoch,
+            rootKey = keys.root,
+            sendChain = keys.sendChain,
+            sendN = 0,
+            sendPN = parked.sendN,
+            recvChain = keys.recvChain,
+            recvN = 0,
+            myCurPub = parked.nextPub,
+            nextPriv = fresh.privateKey,
+            nextPub = fresh.publicKey,
+            peerNextPub = null,
+            past = retire(st.past, st.lineage, st.epoch, st.recvChain, st.recvN, boundOf(st)),
+            nextV4 = v4,
+            epochV4 = epochV4,
+            peerNextV4 = false,
+            recvBound = null,
+            suspended = suspendCurrent(rest, now),
+            established = true,
+        )
+        return openLive(resumed, header, aad, body, v4)
+    }
+
+    /** Vuelve a la época 0 de otro linaje, conservando lo que pueda seguir en vuelo. */
+    private fun reset(st: RatchetState, sharedSecret: ByteArray, lineage: Long, v4: Boolean, now: Long): RatchetState =
         epochZero(
             sharedSecret,
             lineage,
@@ -226,15 +336,62 @@ class Ratchet @Inject constructor(private val curve: Curve25519) {
             past = retire(st.past, st.lineage, st.epoch, st.recvChain, st.recvN, boundOf(st)),
             skipped = st.skipped,
             v4 = v4,
-        )
+        ).copy(suspended = suspendCurrent(st, now), established = st.established)
 
     /**
      * Sesión nueva en el linaje [lineage], conservando lo que pueda seguir en vuelo, como al adoptar
      * uno mayor. Es el **relevo** (R2, `docs/DISENO-ratchet.md` §1.13): el otro escribe en un linaje
-     * mayor que no abrimos, y la forma de que vuelva a leernos es ponernos por encima de él.
+     * que no abrimos, y la forma de que vuelva a leernos es ponernos por encima de él. La cabecera que
+     * lo provoca no está autenticada, así que lo anterior queda aparcado y se sigue abriendo (E-7).
      */
-    fun restart(state: RatchetState, sharedSecret: ByteArray, lineage: Long, v4: Boolean = false): RatchetState =
-        reset(state, sharedSecret, lineage, v4)
+    fun restart(
+        state: RatchetState,
+        sharedSecret: ByteArray,
+        lineage: Long,
+        v4: Boolean = false,
+        now: Long = System.currentTimeMillis(),
+    ): RatchetState = reset(state, sharedSecret, lineage, v4, now)
+
+    /**
+     * R2: linaje al que relevar porque [wire] **no se ha podido abrir**, o null si no toca. Tres casos,
+     * todos con una cabecera de época ≥ 1 (la 0 es derivable de S: si no abre, es basura):
+     *
+     * 1. El otro va por delante ([peerIsAhead]): por encima de él.
+     * 2. Mismo linaje y **misma** época, y el AEAD no valida: es una sesión hermana, con otras
+     *    propuestas. Ninguno ve al otro por delante y sin esto no salían nunca. Una clave gastada no
+     *    cuenta: eso es un duplicado.
+     * 3. El otro sigue en un linaje **menor** y a nuestra sesión no ha contestado nadie en
+     *    [UNANSWERED_MS]: o no le llega, o no la adopta porque nuestro reloj iba adelantado y pasa de
+     *    su tope (R1). Se **baja** a uno por encima del suyo, que ese sí lo adopta. Si acaba adoptando
+     *    la de arriba, [openSuspended] nos devuelve a ella.
+     *
+     * Solo para contactos v4: el 1 y el 3 pueden repetir un linaje propio, y en v3 eso repite clave y
+     * nonce en la época 0. Quien llama lo comprueba.
+     */
+    fun relayTarget(state: RatchetState, sharedSecret: ByteArray, wire: ByteArray, now: Long): Long? {
+        val header = Header.decode(wire) ?: return null
+        if (header.epoch < 1) return null
+        return when {
+            peerIsAhead(header.lineage, header.epoch, state) -> relayLineage(header.lineage, now)
+            header.lineage == state.lineage && header.epoch == state.epoch ->
+                if (isNotAuthentic(state, sharedSecret, wire, now)) relayLineage(header.lineage, now) else null
+            header.lineage < state.lineage && unanswered(state, now) ->
+                (header.lineage + 1).takeIf { it < state.lineage && adoptable(it, now) }
+            else -> null
+        }
+    }
+
+    private fun isNotAuthentic(state: RatchetState, sharedSecret: ByteArray, wire: ByteArray, now: Long): Boolean =
+        try {
+            decrypt(state, sharedSecret, wire, v4 = true, now = now)
+            false
+        } catch (e: RatchetException) {
+            e.notAuthentic
+        }
+
+    /** Nadie ha escrito en esta sesión, y ya ha habido tiempo (o su linaje pasa de lo que nadie adoptaría). */
+    private fun unanswered(st: RatchetState, now: Long): Boolean =
+        st.epoch == 0 && st.recvN == 0 && (!adoptable(st.lineage, now) || now - st.lineage >= UNANSWERED_MS)
 
     /** La propuesta a la que está atada la recepción actual (solo existe en la época 0 v4). */
     private fun boundOf(st: RatchetState): ByteArray? = if (st.epoch == 0) st.recvBound else null
@@ -288,19 +445,30 @@ class Ratchet @Inject constructor(private val curve: Curve25519) {
         n: Int,
         bound: ByteArray?,
     ): List<RatchetState.PastChain> =
-        (past + RatchetState.PastChain(lineage, epoch, chainKey, n, bound)).takeLast(MAX_PAST_CHAINS)
+        capPast(past + RatchetState.PastChain(lineage, epoch, chainKey, n, bound))
+
+    /**
+     * Las últimas [MAX_PAST_CHAINS] de época ≥ 1 y, **aparte**, las últimas de la época 0. Las de la
+     * época 0 se rederivan de S y cada relevo deja una: con un cupo común, unas pocas cabeceras falsas
+     * expulsaban las que no se pueden recuperar (E-7, y parte de E-8).
+     */
+    private fun capPast(past: List<RatchetState.PastChain>): List<RatchetState.PastChain> {
+        val (zero, later) = past.partition { it.epoch == 0 }
+        if (zero.size <= MAX_PAST_CHAINS && later.size <= MAX_PAST_CHAINS) return past
+        return zero.takeLast(MAX_PAST_CHAINS) + later.takeLast(MAX_PAST_CHAINS)
+    }
 
     // --- claves de mensaje --------------------------------------------------------------
 
     /** Clave del mensaje `header.n` de la cadena actual, guardando las que queden por medio. */
     private fun takeReceiveKey(st: RatchetState, header: Header): Pair<RatchetState, ByteArray> {
-        if (header.n < st.recvN) return takeSkipped(st, st.lineage, st.epoch, header.n)
+        if (header.n < st.recvN) return takeSkipped(st, st.lineage, st.epoch, header.n, boundOf(st))
         val gap = header.n - st.recvN
         if (gap > MAX_SKIP) throw RatchetException("hueco de $gap mensajes: por encima del tope")
         var chain = st.recvChain
         val skipped = st.skipped.toMutableList()
         for (n in st.recvN until header.n) {
-            skipped += RatchetState.SkippedKey(st.lineage, st.epoch, n, messageKey(chain))
+            skipped += RatchetState.SkippedKey(st.lineage, st.epoch, n, messageKey(chain), boundOf(st))
             chain = nextChainKey(chain)
         }
         val mk = messageKey(chain)
@@ -319,16 +487,13 @@ class Ratchet @Inject constructor(private val curve: Curve25519) {
         aad: ByteArray,
         body: ByteArray,
     ): Opened {
-        val skipped = st.skipped.firstOrNull {
-            it.lineage == header.lineage && it.epoch == header.epoch && it.n == header.n
-        }
-        if (skipped != null) {
-            val (dropped, mk) = takeSkipped(st, header.lineage, header.epoch, header.n)
+        // En la época 0 v4 la cadena va atada a la propuesta del emisor: hay que buscar la suya.
+        val wanted = if (header.epoch == 0 && header.epochV4) header.nextPub else null
+        if (findSkipped(st, header.lineage, header.epoch, header.n, wanted) != null) {
+            val (dropped, mk) = takeSkipped(st, header.lineage, header.epoch, header.n, wanted)
             return Opened(dropped, unpad(header, open(mk, aad, body)))
         }
 
-        // En la época 0 v4 la cadena va atada a la propuesta del emisor: hay que buscar la suya.
-        val wanted = if (header.epoch == 0 && header.epochV4) header.nextPub else null
         val chain = st.past.firstOrNull {
             it.lineage == header.lineage && it.epoch == header.epoch && (header.epoch != 0 || sameBound(it.bound, wanted))
         }
@@ -346,14 +511,24 @@ class Ratchet @Inject constructor(private val curve: Curve25519) {
         } else {
             throw RatchetException("época ${header.epoch} del linaje ${header.lineage} ya no está")
         }
+        return openFromChain(st, resolved, header, aad, body)
+    }
 
+    /** Abre un sobre con la cadena retirada [resolved] y la guarda avanzada en `past`. */
+    private fun openFromChain(
+        st: RatchetState,
+        resolved: RatchetState.PastChain,
+        header: Header,
+        aad: ByteArray,
+        body: ByteArray,
+    ): Opened {
         if (header.n < resolved.n) throw RatchetException("clave del mensaje ${header.n} ya gastada")
         val gap = header.n - resolved.n
         if (gap > MAX_SKIP) throw RatchetException("hueco de $gap mensajes: por encima del tope")
         var ck = resolved.chainKey
         val skippedKeys = st.skipped.toMutableList()
         for (n in resolved.n until header.n) {
-            skippedKeys += RatchetState.SkippedKey(header.lineage, header.epoch, n, messageKey(ck))
+            skippedKeys += RatchetState.SkippedKey(header.lineage, header.epoch, n, messageKey(ck), resolved.bound)
             ck = nextChainKey(ck)
         }
         val mk = messageKey(ck)
@@ -361,8 +536,9 @@ class Ratchet @Inject constructor(private val curve: Curve25519) {
         val updated = RatchetState.PastChain(header.lineage, header.epoch, nextChainKey(ck), header.n + 1, resolved.bound)
         return Opened(
             st.copy(
-                past = (st.past.filterNot { it.lineage == resolved.lineage && it.epoch == resolved.epoch && sameBound(it.bound, resolved.bound) } + updated)
-                    .takeLast(MAX_PAST_CHAINS),
+                past = capPast(
+                    st.past.filterNot { it.lineage == resolved.lineage && it.epoch == resolved.epoch && sameBound(it.bound, resolved.bound) } + updated,
+                ),
                 skipped = skippedKeys.takeLast(MAX_SKIPPED_KEYS),
             ),
             plaintext,
@@ -388,10 +564,19 @@ class Ratchet @Inject constructor(private val curve: Curve25519) {
         return Opened(st, unpad(header, open(messageKey(ck), aad, body)))
     }
 
-    private fun takeSkipped(st: RatchetState, lineage: Long, epoch: Int, n: Int): Pair<RatchetState, ByteArray> {
-        val hit = st.skipped.firstOrNull { it.lineage == lineage && it.epoch == epoch && it.n == n }
+    /**
+     * La clave saltada de ese mensaje. En la época 0, la de **su** propuesta. Si no hay, sirve una sin
+     * propuesta: las guardadas antes del formato 3 no la llevan.
+     */
+    private fun findSkipped(st: RatchetState, lineage: Long, epoch: Int, n: Int, bound: ByteArray?): RatchetState.SkippedKey? {
+        val same = st.skipped.filter { it.lineage == lineage && it.epoch == epoch && it.n == n }
+        return same.firstOrNull { epoch != 0 || sameBound(it.bound, bound) } ?: same.firstOrNull { it.bound == null }
+    }
+
+    private fun takeSkipped(st: RatchetState, lineage: Long, epoch: Int, n: Int, bound: ByteArray?): Pair<RatchetState, ByteArray> {
+        val hit = findSkipped(st, lineage, epoch, n, bound)
             ?: throw RatchetException("clave del mensaje $n (época $epoch) ya gastada")
-        return st.copy(skipped = st.skipped - hit) to hit.messageKey
+        return st.copy(skipped = st.skipped.filterNot { it === hit }) to hit.messageKey
     }
 
     // --- primitivas ---------------------------------------------------------------------
@@ -424,7 +609,7 @@ class Ratchet @Inject constructor(private val curve: Curve25519) {
                 init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BITS, nonce))
                 updateAAD(aad)
             }.doFinal(body)
-        }.getOrElse { throw RatchetException("el mensaje no autentica: ${it.message}") }
+        }.getOrElse { throw RatchetException("el mensaje no autentica: ${it.message}", notAuthentic = true) }
     }
 
     private fun keyAndNonce(messageKey: ByteArray): Pair<ByteArray, ByteArray> {
@@ -569,10 +754,6 @@ class Ratchet @Inject constructor(private val curve: Curve25519) {
         fun peerIsAhead(claimedLineage: Long, claimedEpoch: Int, current: RatchetState): Boolean =
             claimedLineage > current.lineage || (claimedLineage == current.lineage && claimedEpoch > current.epoch)
 
-        /** Linaje y época que reclama una cabecera, **sin autenticar**; null si no es de ratchet. */
-        fun claimedLineageAndEpoch(wire: ByteArray): Pair<Long, Int>? =
-            Header.decode(wire)?.let { it.lineage to it.epoch }
-
         /** ¿Es un sobre de la época 0 (de cualquier linaje)? Lo lee de la cabecera. */
         fun isEpochZero(wire: ByteArray): Boolean = Header.decode(wire)?.epoch == 0
 
@@ -606,8 +787,17 @@ class Ratchet @Inject constructor(private val curve: Curve25519) {
         /** Tope de claves saltadas guardadas, en total. */
         const val MAX_SKIPPED_KEYS = 2000
 
-        /** Cadenas de recepción de épocas/linajes ya retirados que se conservan. */
+        /** Cadenas de recepción retiradas que se conservan: estas de época ≥ 1, y otras tantas de la 0. */
         const val MAX_PAST_CHAINS = 3
+
+        /** Sesiones aparcadas que se conservan (E-7). */
+        const val MAX_SUSPENDED = 8
+
+        /** Cuánto se guarda una sesión aparcada: los 7 días que un sobre vive en el buzón, y uno más. */
+        const val SUSPENDED_TTL_MS = 8 * 24 * 60 * 60 * 1000L
+
+        /** Sin que nadie escriba en nuestra sesión, cuánto se espera antes de bajar al linaje del otro. */
+        const val UNANSWERED_MS = 5 * 60 * 1000L
 
         private const val INFO_PREFIX = "krypta-rtc-"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"

@@ -63,7 +63,43 @@ data class RatchetState(
      * Se fija con el primer sobre v4 que llega en esta época.
      */
     val recvBound: ByteArray? = null,
+    /** Sesiones abandonadas por un cambio de linaje, con lo justo para abrir lo que venía de camino (E-7). */
+    val suspended: List<SuspendedSession> = emptyList(),
+    /**
+     * Esta conversación salió alguna vez de la época 0, en este linaje o en uno anterior. Es lo que
+     * decide el aviso R3: mirar solo la época actual lo callaba justo después de un relevo.
+     */
+    val established: Boolean = epoch >= 1,
 ) {
+
+    /**
+     * Lo que hay que conservar de una sesión al cambiar de linaje para no perder lo que el otro ya
+     * hubiera escrito en ella. Sin saber del cambio, el otro puede ir **una** época por delante y no
+     * más, porque para la siguiente necesitaría una propuesta nuestra que ya no va a salir. Basta con
+     * la raíz y la privada de esa época; lo de la época en curso va en [PastChain]. No guarda la cadena
+     * de envío: por una sesión aparcada no se vuelve a escribir en la misma época.
+     *
+     * Se gasta al usarla y caduca ([Ratchet.SUSPENDED_TTL_MS]): mientras esté, quien obtenga el estado
+     * puede abrir esa época.
+     */
+    data class SuspendedSession(
+        val lineage: Long,
+        val epoch: Int,
+        val rootKey: ByteArray,
+        val nextPriv: ByteArray,
+        val nextPub: ByteArray,
+        val nextV4: Boolean,
+        val sendN: Int,
+        /** Unix millis de cuándo se aparcó, para caducarla. */
+        val at: Long,
+    ) {
+        override fun equals(other: Any?) = other is SuspendedSession &&
+            lineage == other.lineage && epoch == other.epoch && nextV4 == other.nextV4 &&
+            sendN == other.sendN && at == other.at && rootKey.contentEquals(other.rootKey) &&
+            nextPriv.contentEquals(other.nextPriv) && nextPub.contentEquals(other.nextPub)
+
+        override fun hashCode(): Int = (lineage.hashCode() * 31 + epoch) * 31 + nextPub.contentHashCode()
+    }
 
     /** Cadena de recepción de una época ya abandonada, viva mientras quepa algo en vuelo. */
     data class PastChain(
@@ -90,10 +126,17 @@ data class RatchetState(
         val epoch: Int,
         val n: Int,
         val messageKey: ByteArray,
+        /**
+         * Solo en la época 0 v4: la propuesta del emisor a la que va atada su cadena. Sin esto, la
+         * clave de una sesión hermana (mismo linaje, W-16) tapaba la buena (E-8). Null también en las
+         * guardadas antes del formato 3.
+         */
+        val bound: ByteArray? = null,
     ) {
         override fun equals(other: Any?) = other is SkippedKey &&
             lineage == other.lineage && epoch == other.epoch && n == other.n &&
-            messageKey.contentEquals(other.messageKey)
+            messageKey.contentEquals(other.messageKey) &&
+            (bound?.contentEquals(other.bound) ?: (other.bound == null))
 
         override fun hashCode(): Int =
             (((lineage.hashCode() * 31) + epoch) * 31 + n) * 31 + messageKey.contentHashCode()
@@ -107,7 +150,7 @@ data class RatchetState(
 
     override fun toString(): String =
         "RatchetState(lineage=$lineage, epoch=$epoch, sendN=$sendN, recvN=$recvN, " +
-            "past=${past.size}, skipped=${skipped.size})"
+            "past=${past.size}, skipped=${skipped.size}, suspended=${suspended.size})"
 
     /** Serializa el estado para guardarlo (va dentro de la base cifrada). */
     fun encode(): ByteArray {
@@ -134,28 +177,44 @@ data class RatchetState(
         out.writeInt(skipped.size)
         for (s in skipped) {
             out.writeLong(s.lineage); out.writeInt(s.epoch); out.writeInt(s.n); out.writeBlob(s.messageKey)
+            out.writeBlob(s.bound ?: ByteArray(0))
         }
         // Formato 2 (protocolo v4): los flags y la propuesta atada, al final.
-        out.write((if (nextV4) 1 else 0) or (if (epochV4) 2 else 0) or (if (peerNextV4) 4 else 0))
+        out.write(
+            (if (nextV4) 1 else 0) or (if (epochV4) 2 else 0) or (if (peerNextV4) 4 else 0) or
+                (if (established) 8 else 0),
+        )
         out.writeBlob(recvBound ?: ByteArray(0))
+        // Formato 3 (E-7): las sesiones aparcadas.
+        out.writeInt(suspended.size)
+        for (s in suspended) {
+            out.writeLong(s.lineage); out.writeInt(s.epoch); out.writeBlob(s.rootKey)
+            out.writeBlob(s.nextPriv); out.writeBlob(s.nextPub)
+            out.write(if (s.nextV4) 1 else 0); out.writeInt(s.sendN); out.writeLong(s.at)
+        }
         return out.toByteArray()
     }
 
     companion object {
         /**
+         * 3 desde el 23 dic 2026 (E-7): añade las sesiones aparcadas, si la conversación salió alguna
+         * vez de la época 0, y de qué propuesta es cada clave saltada. El 2 se sigue leyendo, sin ninguna aparcada.
+         *
          * 2 desde el protocolo v4 (11 oct 2026): añade los flags v4 y la propuesta atada. El 1 se
          * sigue leyendo, con todo eso a falso. Un cliente anterior que lea un 2 lo trata como
          * ilegible y reengancha la conversación, que es el camino previsto para un estado perdido.
          */
-        private const val FORMAT_VERSION = 2
+        private const val FORMAT_VERSION = 3
+        private const val FORMAT_V2 = 2
         private const val FORMAT_V1 = 1
 
         /** Lee un estado serializado por [encode]; lanza si el blob no es de una versión conocida. */
         fun decode(bytes: ByteArray): RatchetState {
             val r = Reader(bytes)
             val version = r.byte()
-            require(version == FORMAT_VERSION || version == FORMAT_V1) { "estado de ratchet versión $version desconocida" }
-            val v2 = version == FORMAT_VERSION
+            require(version in FORMAT_V1..FORMAT_VERSION) { "estado de ratchet versión $version desconocida" }
+            val v2 = version >= FORMAT_V2
+            val v3 = version >= FORMAT_VERSION
             val lineage = r.long()
             val epoch = r.int()
             val sendDir = r.byte()
@@ -175,11 +234,14 @@ data class RatchetState(
             val past = List(r.count(minBytesEach = if (v2) PAST_CHAIN_MIN_BYTES + 4 else PAST_CHAIN_MIN_BYTES)) {
                 PastChain(r.long(), r.int(), r.blob(), r.int(), if (v2) r.blob().takeIf { it.isNotEmpty() } else null)
             }
-            val skipped = List(r.count(minBytesEach = SKIPPED_KEY_MIN_BYTES)) {
-                SkippedKey(r.long(), r.int(), r.int(), r.blob())
+            val skipped = List(r.count(minBytesEach = if (v3) SKIPPED_KEY_MIN_BYTES + 4 else SKIPPED_KEY_MIN_BYTES)) {
+                SkippedKey(r.long(), r.int(), r.int(), r.blob(), if (v3) r.blob().takeIf { it.isNotEmpty() } else null)
             }
             val flags = if (v2) r.byte() else 0
             val recvBound = if (v2) r.blob().takeIf { it.isNotEmpty() } else null
+            val suspended = if (!v3) emptyList() else List(r.count(minBytesEach = SUSPENDED_MIN_BYTES)) {
+                SuspendedSession(r.long(), r.int(), r.blob(), r.blob(), r.blob(), r.byte() != 0, r.int(), r.long())
+            }
             return RatchetState(
                 lineage, epoch, sendDir, rootKey, sendChain, sendN, sendPN, recvChain, recvN,
                 myCurPub, nextPriv, nextPub, peerNext, past, skipped,
@@ -187,6 +249,8 @@ data class RatchetState(
                 epochV4 = flags and 2 != 0,
                 peerNextV4 = flags and 4 != 0,
                 recvBound = recvBound,
+                suspended = suspended,
+                established = if (v3) flags and 8 != 0 else epoch >= 1 || past.any { it.epoch >= 1 },
             )
         }
 
@@ -206,6 +270,8 @@ data class RatchetState(
         private const val PAST_CHAIN_MIN_BYTES = 8 + 4 + 4 + 4
         /** long + int + int + blob vacío (int). */
         private const val SKIPPED_KEY_MIN_BYTES = 8 + 4 + 4 + 4
+        /** long + int + tres blobs vacíos + byte + int + long. */
+        private const val SUSPENDED_MIN_BYTES = 8 + 4 + 3 * 4 + 1 + 4 + 8
 
         private class Reader(private val bytes: ByteArray) {
             private var pos = 0

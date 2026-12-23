@@ -2042,3 +2042,21 @@ does closing the screen that was sending, which nobody had listed. The row canno
 "abandoned", so something in memory has to: each send now claims its id before the row exists, and a
 `PENDING` that nobody claims becomes `FAILED`, at startup and on every cycle. The order matters. Claiming
 after saving, as files did, left a gap in which a cycle could take a live send for a dead one.
+
+**23 Dec 2026 — the session you leave still has mail (E-7).** The relay restarts a session because of a
+header nobody has authenticated, and restarting threw away the private key for the next epoch, so one fake
+header made the message already on its way unreadable, and it was acknowledged and lost. The plan was to
+keep the new session as a candidate until something authenticated arrived in it. Two live sessions raise a
+question with no good answer, which one to send on, and it turned out not to be needed: the old one only
+has to receive, and the other side can only be one epoch ahead in it. So the old session is parked with
+the root and one private key, for 8 days at most. Reproducing first widened the problem again. The honest
+side lost mail too: the relay's announcement goes direct, overtakes a message sitting in the mailbox, and
+adopting the new lineage dropped the key for the older one, with nothing forged anywhere. The two lineage
+deadlocks the review had left "unverified" were both real, and one suspicion was not. The random test then
+did what it is for: with forged headers and no message allowed to be lost it found the epoch-0 chains
+pushing out the ones that cannot be derived again, and with more seeds, a skipped key from a sibling
+session hiding the right one. Both were listed under the next task as unverified. It also failed on the
+old code with enough seeds, but there the test was wrong, which is why the same seeds were run against
+`HEAD` before touching anything. What stays open is said plainly: a fake header can still send a pair back
+to epoch 0 every 5 minutes. It costs forward secrecy until the next reply, no longer a message, and it is
+still in the way of the post-quantum work.

@@ -286,4 +286,43 @@ class RatchetSessionsTest {
         assertEquals("solo la del primer mensaje", 1, b.store.permanent.size)
         assertEquals(2, b.store.seen.size)
     }
+
+    /**
+     * Dos sesiones **hermanas** (mismo linaje, propuestas distintas) en la **misma** época: A formó la
+     * época 1 con la primera sesión de B, B perdió el estado, volvió a caer en ese linaje y la formó
+     * con el primer sobre de A. Ninguno ve al otro «por delante», así que sin relevo no salían nunca.
+     */
+    @Test
+    fun `dos hermanas en la misma epoca tambien se desatascan`() = runTest {
+        val (a, b) = endpoints()
+        val r = Ratchet(JdkCurve25519())
+        val linaje = 1_000_000L
+        val a0 = r.initial(secret, alice, bob, linaje, v4 = true)
+        val b0 = r.initial(secret, bob, alice, linaje, v4 = true)
+        val deA = r.encrypt(a0, "de A".toByteArray(), v4 = true)
+        val deB = r.encrypt(b0, "de B".toByteArray(), v4 = true)
+        a.store.sessions[a.contact.id] = r.decrypt(deA.state, secret, deB.ciphertext, v4 = true).state.encode()
+        val b1 = r.initial(secret, bob, alice, linaje, v4 = true)
+        b.store.sessions[b.contact.id] = r.decrypt(b1, secret, deA.ciphertext, v4 = true).state.encode()
+
+        var ab = false
+        var ba = false
+        for (ronda in 0 until 4) {
+            ab = intento(a, b, "a$ronda"); ba = intento(b, a, "b$ronda")
+            if (ab && ba) break
+        }
+        assertTrue("las dos sesiones siguen atascadas (A→B=$ab, B→A=$ba)", ab && ba)
+    }
+
+    /** Un envío con lo que haría la app: si no abre, relevo. Devuelve si se leyó. */
+    private suspend fun intento(de: Endpoint, a: Endpoint, texto: String): Boolean {
+        val wire = de.sessions.send(de.contact, texto.toByteArray(), v4 = true) { it }
+        return try {
+            a.sessions.receive(a.contact, wire, v4 = true) { }
+            true
+        } catch (_: RatchetException) {
+            a.sessions.relay(a.contact, wire, v4 = true)
+            false
+        }
+    }
 }

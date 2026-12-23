@@ -174,13 +174,15 @@ from Signal's double ratchet is in [DISENO-ratchet.md](DISENO-ratchet.md) §2.
 | `myCurPub` | My public key for the current epoch (32 zero bytes in epoch 0) |
 | `nextPriv`, `nextPub` | My proposal for epoch `e+1` |
 | `peerNextPub` | The other side's proposal for `e+1`, if it has arrived |
-| `past` | Up to 3 retired receiving chains: `(L, e, chain key, n)` |
-| `skipped` | Up to 2,000 skipped message keys: `(L, e, N, mk)` |
+| `past` | Retired receiving chains: `(L, e, chain key, n)`. Up to 3 of epoch ≥ 1 and, separately, up to 3 of epoch 0 |
+| `skipped` | Up to 2,000 skipped message keys: `(L, e, N, mk)`. In v4 epoch 0 they also carry the proposal their chain is bound to |
+| `suspended` | Up to 8 sessions **parked** when changing lineage: `(L, e, RK(e), nextPriv, nextPub, nextV4, sendN, when)`. They expire after 8 days (§5.7) |
+| `established` | The conversation has left epoch 0 at some point, in this lineage or another (for R3) |
 | `nextV4`, `epochV4`, `peerNextV4` | v4 (§5.10): my proposal is v4; the current epoch uses v4 derivations; the other side's proposal is v4 |
 | `recvBound` | v4, epoch 0: the other side's proposal that `recvChain` is bound to (null = unbound). Each chain in `past` carries its own too |
 
-It is serialised (`RatchetState.encode`, format 2 since v4; format 1 is still read) and stored as an opaque blob in the encrypted
-database. `nextPriv` is inside it; what is **not** inside is `S`, which is derived when needed.
+It is serialised (`RatchetState.encode`, format 3 since 23 Dec 2026; formats 1 and 2 are still read) and stored as an opaque blob in the encrypted
+database. `nextPriv` is inside it, and so are those of the parked sessions; what is **not** inside is `S`, which is derived when needed.
 
 ### 5.2 Derivations
 
@@ -239,7 +241,7 @@ advance(st, other_pub):
                     sendChain = CK(e', sendDir), sendN = 0, sendPN = st.sendN,
                     recvChain = CK(e', 1 − sendDir), recvN = 0,
                     myCurPub = st.nextPub, nextPriv = priv, nextPub = pub, peerNextPub = null,
-                    past = last 3 of (past + (L, st.e, st.recvChain, st.recvN))
+                    past = past + (L, st.e, st.recvChain, st.recvN), within its limits
 ```
 
 The consumed private key (`st.nextPriv`) is not kept anywhere: that is what gives forward secrecy
@@ -251,7 +253,9 @@ from epoch 1 on. The previous **sending** chain is discarded; the **receiving** 
 ```
 decrypt(st, S, wire):                        -- pure function: if it throws, the state is unchanged
     H ← header(wire)              (unreadable → fail)
-    if H.L > st.L:  st ← reset(st, S, H.L)   -- adopt the higher lineage
+    for each p in st.suspended with p.L = H.L and p.e + 1 = H.e:
+        if openParked(st, p, H, wire) succeeds: return its result
+    if H.L > st.L:  st ← reset(st, S, H.L)   -- adopt the higher lineage, if it fits under the cap (R1)
     if H.L = st.L and H.e = st.e + 1:  st ← advance(st, H.cur_pub)
     if H.L ≠ st.L or H.e ≠ st.e:  return openOld(st, S, H, wire)
     -- live chain
@@ -270,10 +274,17 @@ openOld(st, S, H, wire):
         if H.N < chain.n: fail;  if H.N − chain.n > 1000: fail
         store the intermediate keys in skipped; open; update that chain in past
     -- does not adopt the lineage, does not advance the epoch and does not record the other side's proposal
+
+openParked(st, p, H, wire):
+    RK, chains ← those of epoch p.e + 1, from p.RK, p.nextPriv and H.cur_pub (as in §5.5)
+    remove p from suspended                                   -- the private key is spent
+    if p.L ≤ st.L:  open with the receiving chain and store it in past; the lineage does not change
+    if p.L > st.L:  park st and continue in (p.L, p.e + 1): the other side did adopt that session
 ```
 
 `reset(st, S, L')` returns to epoch 0 of lineage `L'` with a fresh ephemeral pair, retiring the
-current receiving chain to `past` and keeping `skipped`.
+current receiving chain to `past`, keeping `skipped` and **parking** the session it leaves if anything
+had been sent in its epoch (if not, the other side does not have our proposal and cannot be ahead).
 
 The above is the **v3** ratchet, still used with contacts that have not announced v4. What changes
 with v4 is in §5.10.
@@ -300,21 +311,38 @@ with v4 is in §5.10.
   (`Ratchet.LINEAGE_MAX_AHEAD_MS`), on the receiver's clock. Above that, its epoch 0 is opened
   (`openOld`) but not adopted.
 - **Relay (R2), only with v4 contacts.** If an envelope that looks like v2 opens by no path and its
-  header, **unauthenticated**, claims an epoch ≥ 1 of a lineage higher than ours, or of ours in a
-  later epoch than ours (a sibling session with the same lineage), a new session is created with
-  `L' = max(now, L_header + 1)`, if it fits under the cap, and the `V` is sent through it. At most
-  once per contact every 5 min (`RatchetSessions.relay`, `ChatService.relayIfBehind`). Not done
-  with a v3 contact: after a state loss, a second relay can land on the same lineage as an earlier
-  one, and v3's epoch 0 would repeat key and nonce.
-- **Notice (R3).** When another lineage is adopted in a session that had already left epoch 0, the
-  chat stores a system row (`ChatService.SESSION_RESTART_TEXT`), one per lineage.
+  header, **unauthenticated**, is of an epoch ≥ 1, a new session is created in `L'` and the `V` is sent
+  through it (`Ratchet.relayTarget`, `RatchetSessions.relay`, `CapabilityNegotiator.relayIfBehind`). At
+  most once per contact every 5 min, and only if `L'` fits under the cap:
+
+  | Case | `L'` |
+  |---|---|
+  | The header is of a lineage higher than ours, or of ours in a later epoch | `max(now, L_header + 1)` |
+  | Same lineage and **same** epoch, and the AEAD does not validate: a sibling session. A spent key does not count | `max(now, L_header + 1)` |
+  | A **lower** lineage, and nobody has written in our session: it is still in epoch 0 with nothing received, and is ≥ 5 min old or its lineage is above the cap | `L_header + 1` |
+
+  The third one goes **down** in lineage. It is the only case, and it does not contradict "a lower one is
+  never adopted": the other side's is not adopted, a session with a fresh proposal is created. There is
+  no relay with a v3 contact: it can land on a lineage of our own already used, and v3's epoch 0 would
+  repeat key and nonce.
+- **Changing lineage does not lose what was in flight** (E-7, since 23 Dec 2026). The session left
+  behind, by relay or by adoption, is parked: unaware of the change, the other side can be at most one
+  epoch ahead, and `RK(e)` and `nextPriv` open that epoch. It is spent on use, expires after 8 days (the
+  mailbox keeps 7) and there are at most 8. If we had gone down and the other side ends up writing in the
+  upper one, we return to it: **the higher lineage always wins**, and no key repeats because nothing had
+  been written in that epoch.
+- **Notice (R3).** When a received envelope moves us to another lineage, in a conversation that has
+  **ever** left epoch 0, the chat stores a system row (`ChatService.SESSION_RESTART_TEXT`), one per
+  lineage. Until 23 Dec 2026 it only looked at the epoch at that moment, and stayed silent right after a
+  relay.
 - Design and cost in [DISENO-ratchet.md](DISENO-ratchet.md) §1.13 (Spanish); model M2b in
   [formal/](formal/README.md).
 
 ### 5.8 Limits
 
 `MAX_SKIP = 1000` keys per gap; `MAX_SKIPPED_KEYS = 2000` in total (oldest discarded first);
-`MAX_PAST_CHAINS = 3`.
+`MAX_PAST_CHAINS = 3`, for epoch ≥ 1 chains and for epoch-0 chains separately; `MAX_SUSPENDED = 8`;
+`SUSPENDED_TTL_MS` = 8 days; `UNANSWERED_MS` = 5 min.
 
 ### 5.9 Persistence, exclusion and deduplication (`RatchetSessions`)
 
@@ -634,11 +662,11 @@ protocol has yet had formal analysis or external review** (see
 | **P1** | Confidentiality of content | A1, A2 | Tested | `RatchetTest`, `AesGcmMessageCipherTest`, `RatchetPropertyTest` ("nothing opens as another message") |
 | **P2** | Integrity of envelope and header against anyone without `S` | A1, A2 | Tested | `RatchetTest` (forged header), `RatchetPaddingTest` (padding bit), `ParserFuzzTest` |
 | **P3** | No `(L, e, N)` triple repeats for one sender, and therefore no key or nonce | — | Tested, **conditional**: on no lineage ever repeating with a v3 contact (W-16; in v4 epoch 0 is bound to a fresh proposal) and on the state never rolling back to an earlier copy (requires root). If it fails, it is AES-GCM nonce reuse | `RatchetPropertyTest` (sequential), `RatchetSessionsTest` (concurrent, since 14 Sep 2026); the counterexample is in `RatchetCompromisoTest` |
-| **P4** | Forward secrecy for messages of epoch ≥ 1: compromising identity and state at *t* does not open what was delivered before *t* | A5 | Claimed, **with exceptions**: epoch 0 (W-1), **the compromised device's current epoch with a contact still on v3** (W-15; closed in v4) and skipped keys and retired chains still stored at *t*. "Not kept" means not in the logical state; physical erasure (memory, free database pages) is not guaranteed | `RatchetCompromisoTest` pins W-15 on v3 and checks that v4 closes it; compromise at *t* in general is the first thing the formal model must cover |
+| **P4** | Forward secrecy for messages of epoch ≥ 1: compromising identity and state at *t* does not open what was delivered before *t* | A5 | Claimed, **with exceptions**: epoch 0 (W-1), **the compromised device's current epoch with a contact still on v3** (W-15; closed in v4) and skipped keys, retired chains and parked sessions still stored at *t* (a parked one opens the next epoch of an abandoned lineage, for up to 8 days; §5.7). "Not kept" means not in the logical state; physical erasure (memory, free database pages) is not guaranteed | `RatchetCompromisoTest` pins W-15 on v3 and checks that v4 closes it; compromise at *t* in general is the first thing the formal model must cover |
 | **P5** | Post-compromise recovery against a **passive** attacker: after a DH round it did not see, it can no longer read | A5 passive | Claimed, not tested. Requires fresh ephemeral private keys, unknown to the attacker, **on both sides** | Same |
 | **P6** | Post-compromise recovery against an **active** attacker | A4, A5 active | **Does not hold** | W-3, W-4 (`RatchetTest`: "a forged lineage hijacks the session") |
 | **P7** | A genuine **ratchet** envelope is delivered at most once, also after deleting and re-adding the contact: in epochs ≥ 1 because its key is spent, and in epoch 0 because its fingerprint is not deleted. Exceptions in W-2 | A1 | Tested | `RatchetSessionsTest` (60 seeds with deletions in between), `RatchetSeenPruneSqlTest`, `RoomRatchetStoreForgetTest`, `ChatServiceTest` |
-| **P8** | A conversation is never permanently broken because one end loses its state, deletes and re-adds the contact, or imports a `.krbk` | — | Tested, **conditional** on W-6 | `RatchetPropertyTest` (also with clocks behind, forged lineages and relay: 80 seeds), `ChatServiceTest` (re-add, `.krbk`, relay). With v3 contacts, conditional on W-6 |
+| **P8** | A conversation is never permanently broken because one end loses its state, deletes and re-adds the contact, or imports a `.krbk` | — | Tested, **conditional** on W-6 | `RatchetPropertyTest` (also with clocks behind and ahead, forged lineages and relay: 800 seeds; and with forged headers, losing no message: 200), `RatchetSessionsTest` (sibling sessions), `ChatServiceTest` (re-add, `.krbk`, relay). With v3 contacts, conditional on W-6 |
 | **P9** | The network cannot downgrade to v1 a pair **whose version has already been learned**, nor can a stale copy of the contact. **The first negotiation is opportunistic**: a node that suppresses the `V` announcements (in v1 they stand out by size) keeps the pair on v1 for as long as it keeps suppressing them. Once it stops, or the pair connects directly, the next announcement undoes it: a wait of at most 24 h, plus delivery time. Up to and including versionCode 10 the announcement was not repeated and this could last forever (E-13) | A1, A2 (and A4 via the announcement path) | Tested since 14 Sep 2026, with that scope; the repetition, since 23 Dec 2026 | `ContactUpsertSqlTest`, `ChatServiceTest` |
 | **P10** | The ratchet advance and the persistence of the message commit together | — | Tested | `RatchetSessionsTest`, `ChatServiceTest` |
 | **P11** | With v3, control messages and short texts have the same size: whatever falls in the same band is indistinguishable by size, whatever falls in different bands is not | A1 | Tested | `PaddingTest`, `RatchetPaddingTest` |
@@ -659,7 +687,7 @@ protocol has yet had formal analysis or external review** (see
 | **W-3** | **Origin authentication is that of `S`**. Whoever holds *either* identity can inject as the other in three ways: v1, epoch 0 of a foreign lineage (opened without adopting it) and a new lineage. With blind deposit that includes **impersonating any contact to someone who lost their own key** (KCI). **KCI resistance is not promised** (decision of 15 Sep 2026, until the external review). Through the **PeerID** mailbox that variant only gets in if the node lies about the sender | A4 | H-5 of the review; pinned in `ChatServiceTest` (blind mailbox; PeerID mailbox with an honest node and with a lying node) |
 | **W-4** | **Lineage hijack**: an epoch-0 envelope with a forged, very high lineage is adopted, the receiver advances with the attacker's proposal and writes to them with material the attacker knows; the legitimate end is locked out **with no way back** until the session is deleted | A4 active | H-4. **Bounded on 11 Oct 2026**: R1 rules out lineages beyond the cap (`Long.MAX_VALUE`), and with v4 contacts the relay (R2) hands the session back to the legitimate end, so the hijack lasts only while the attacker keeps intervening; R3 makes it visible. With v3 contacts, no relay. Pinned in `RatchetTest` and `ChatServiceTest` |
 | **W-5** | v1 reception is always accepted, from any contact, even when the pair already uses v2 | A4 | Tied to W-3: closing only this path buys nothing |
-| **W-6** | Lineage monotonicity comes from the clock. **The real effect is on availability**: whoever loses their state with the clock behind the current lineage (restoring with the wrong date set, or a current lineage created by a phone whose clock ran ahead) creates a lower lineage; what they write arrives but never leaves epoch 0, what is written to them **is lost**, and fixing the clock does not help (§5.7). Repeating keys would require creating a lineage in the same millisecond as an earlier one (that is W-16) | — | **Fixed with v4 contacts on 11 Oct 2026** by the relay (R2): the message that triggers it is lost, not the following ones (`ChatServiceTest`, `RatchetPropertyTest` with clocks behind). With v3 contacts unchanged; pinned in `RatchetTest` |
+| **W-6** | Lineage monotonicity comes from the clock. **The real effect is on availability**: whoever loses their state with the clock behind the current lineage (restoring with the wrong date set, or a current lineage created by a phone whose clock ran ahead) creates a lower lineage; what they write arrives but never leaves epoch 0, what is written to them **is lost**, and fixing the clock does not help (§5.7). Repeating keys would require creating a lineage in the same millisecond as an earlier one (that is W-16) | — | **Fixed with v4 contacts on 11 Oct 2026** by the relay (R2): the message that triggers it is lost, not the following ones (`ChatServiceTest`, `RatchetPropertyTest`). The opposite case, a clock more than 10 min **ahead**, was still open (the other side does not adopt because of R1 and its lineage is lower, so there was no relay) and was closed on 23 Dec 2026: what arrives in the first 5 min is lost. **Remaining**: while a new session's lineage is above the other side's cap and nobody writes in an epoch ≥ 1, the two can read each other but do not leave epoch 0. With v3 contacts unchanged; pinned in `RatchetTest` |
 | **W-7** | No post-quantum protection: everything is X25519, and the PeerID *is* the public key | A6 | [DISENO-postcuantico.md](DISENO-postcuantico.md) |
 | **W-8** | **Call frames** carry no counter or window, and the key is the same in both directions: **the application layer** cannot tell a replayed, reordered or reflected frame. **Limited impact as long as libp2p's transport security (TLS 1.3 or Noise) keeps end-to-end authenticity, ordering and anti-replay**, and this was checked (15 Sep 2026): a middlebox that duplicates, reorders or reflects bytes kills the connection without delivering anything twice, and a relay sees neither the frame nor what is negotiated inside the circuit. The tests negotiated TLS 1.3. Not checked: the direct QUIC path after DCUtR (by inspection, go-libp2p does not use 0-RTT). It gives no freshness against a compromised end nor against code that re-injects frames after the transport, and it does not replace a counter if the transport changes. And the app cannot verify it at runtime: go-libp2p leaves `ConnState().Security` empty on relayed connections | A1, if the transport changed | Question for the review (§15.5); evidence in [REVISION-protocolo-2026-09-14.md](REVISION-protocolo-2026-09-14.md) §8 |
 | **W-9** | `PN` is transmitted and not used; the previous epoch's keys come from the retired chain, bounded by `MAX_SKIP` | — | Question for the review |
@@ -702,7 +730,8 @@ Test names are mostly in Spanish, as is most of the code's commentary.
 1. Does the **epoch-based** reformulation (§5, DISENO-ratchet §2) preserve the double ratchet's
    forward secrecy and post-compromise recovery? In particular: an epoch advances per **message
    received**, not per turn, and the root of epochs ≥ 1 does not carry the lineage in `info`.
-2. **Lineage** (W-4, W-6): since 11 Oct 2026 there is a cap, a relay and a notice (§5.7). Is the
+2. **Lineage** (W-4, W-6): since 11 Oct 2026 there is a cap, a relay and a notice (§5.7), and since
+   23 Dec the session left behind is parked. Is the
    relay's cost acceptable — it fires on an **unauthenticated** header and lets a node force resets
    to epoch 0 every 5 min, without reading anything? Is there an authenticated trigger that keeps
    recovery after state loss? And is a 10-min cap the right trade-off between the clock skew
