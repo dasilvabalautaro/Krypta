@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // lockedBuffer: el handler escribe desde la goroutine del stream y el test lee desde la suya.
@@ -70,5 +71,26 @@ func TestMsgHandlerDebugSiRegistra(t *testing.T) {
 	logged, sender := sendMsg(t, true)
 	if !strings.Contains(logged, sender) {
 		t.Fatalf("con -debugmsg el log debería llevar el PeerID del remitente, fue: %q", logged)
+	}
+}
+
+// TestMsgHandlerNoEsperaParaSiempre: quien abre /krypta/msg y se calla (o deja el mensaje a
+// medias) no retiene una goroutine del nodo; el resto de los streams ya tenía plazo (D-7).
+func TestMsgHandlerNoEsperaParaSiempre(t *testing.T) {
+	conPlazosCortos(t)
+	for _, enviado := range []string{"", "a medias"} {
+		node, a := newTestHost(t), newTestHost(t)
+		node.SetStreamHandler(kryptaProtocol, msgHandler(io.Discard, false))
+		connect(t, a, node)
+		s, err := a.NewStream(context.Background(), node.ID(), kryptaProtocol)
+		if err != nil {
+			t.Fatalf("stream: %v", err)
+		}
+		t.Cleanup(func() { _ = s.Reset() })
+		// Una escritura, aunque sea vacía, hace que el protocolo se negocie de verdad.
+		if _, err := s.Write([]byte(enviado)); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+		esperaCierre(t, s, 3*time.Second)
 	}
 }

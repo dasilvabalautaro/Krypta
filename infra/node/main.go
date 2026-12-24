@@ -195,11 +195,13 @@ func main() {
 // Un nodo público no debe emitir identificadores de usuario a su log; con debug (flag
 // -debugmsg) vuelve el comportamiento antiguo, para un nodo local de pruebas.
 //
-// La lectura va acotada igual que en el puente del móvil: cualquiera puede abrir este stream,
-// y sin tope un extraño le hace reservar memoria sin fin.
+// La lectura va acotada igual que en el puente del móvil, en tamaño y en tiempo: cualquiera puede
+// abrir este stream, y sin tope un extraño le hace reservar memoria sin fin o, callándose, le deja
+// una goroutine esperando para siempre. El plazo es el de una petición del buzón.
 func msgHandler(w io.Writer, debug bool) network.StreamHandler {
 	return func(s network.Stream) {
 		defer s.Close()
+		_ = s.SetReadDeadline(time.Now().Add(mbxRequestTimeout))
 		data, _ := io.ReadAll(io.LimitReader(s, maxInboundMessage))
 		if debug {
 			fmt.Fprintf(w, "message from %s: %d bytes (ciphertext, hex): %x\n",

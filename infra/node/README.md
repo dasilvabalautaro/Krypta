@@ -30,7 +30,8 @@ nodo (`/krypta/mbx/put/1.0.0`) y el receptor lo **retira al conectarse**
 - **Anti-abuso**: blob ≤ 64 KiB; por destinatario ≤ 200 mensajes y ≤ 5 MiB; **TTL 7 días**
   (barrido horario). Cada stream tiene plazo (14 dic 2026, D-7): 30 s para la petición y la
   respuesta, 60 s para la lista y 120 s para el ack, así que un peer que se calla no retiene
-  una goroutine del nodo.
+  una goroutine del nodo. `/krypta/msg/1.0.0`, que no es del buzón, se quedó sin plazo hasta el
+  24 dic 2026: ahora son 30 s (**sin desplegar todavía**).
 - **Topes agregados** (23 dic 2026, E-17): 2 GiB en total, comprobados en cada depósito. Lleno, el
   nodo **rechaza** lo que llega; no borra lo aceptado. Por IP: 200 retiradas de ráfaga y 20/s, y
   64 MiB depositados más 64 al día. Todo lo que entra por `wss/443` comparte un cubo de como mucho
