@@ -22,8 +22,8 @@ cuando el otro está desconectado.
 > [revisión interna asistida por IA](docs/AUDITORIA-2026-12-18.md) del 18 dic dejó 21 hallazgos
 > (E-1…E-21). Ninguno permite a un tercero leer mensajes; los más serios son de disponibilidad del nodo,
 > metadatos y bordes del protocolo. Se han trabajado todos: casi todos están arreglados, y lo que queda
-> abierto está escrito en ese documento. Los arreglos de la app salen en la 1.9 (generada el 23 dic, aún sin
-> subir a Play). La entrega con la app cerrada **falla** en móviles que congelan procesos (TECNO/HiOS);
+> abierto está escrito en ese documento. Los arreglos de la app salen en la 1.9 (aceptada por
+> Google Play el 23 dic 2026). La entrega con la app cerrada **falla** en móviles que congelan procesos (TECNO/HiOS);
 > la 1.9 lleva una medida contra eso, sin probar todavía entre dos móviles.
 > Antes de confiarle nada sensible, lee
 > [lo que Krypta no protege](docs/security-model.md#9-resumen-honesto-de-lo-que-krypta-no-protege).
@@ -207,7 +207,7 @@ internal AI-assisted review on 18 Dec 2026
 ([docs/AUDITORIA-2026-12-18.md](docs/AUDITORIA-2026-12-18.md), Spanish) left 21 findings
 (E-1…E-21). None lets a third party read messages; the most serious concern node availability, metadata
 and protocol edge cases. All have been worked through: most are fixed, and what stays open is written
-down there. The app-side fixes ship in 1.9 (built 23 Dec, not yet uploaded to Play).
+down there. The app-side fixes ship in 1.9 (accepted by Google Play on 23 Dec 2026).
 Delivery with the app closed **fails** on phones that freeze processes (TECNO/HiOS); 1.9 carries a
 countermeasure, not yet tested between two phones.
 The infrastructure nodes never see content

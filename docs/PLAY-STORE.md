@@ -100,7 +100,7 @@ tiene que ser creciente).
 | 8           | 1.7         | 18 oct 2026  | **subido a Play** (lo confirma el autor el 12 dic) — protocolo v4, acuse en la entrega directa, acuses de lectura acotados, contenido de los avisos, base v10, una retirada del buzón a la vez |
 | 9           | 1.7.1       | 12 dic 2026  | **subido a Play** (aceptado el 12 dic, lo confirma el autor) — mismo código que la 1.7 (solo cambia la versión), tras la aprobación de Google |
 | 10          | 1.8         | 14 dic 2026  | **subido a Play** (aceptado el 14 dic, lo confirma el autor) — salida totalmente pública. D-1…D-8 (plazos en Go, latido, staging, ids que no se reescriben, plazos del buzón, cancelación), foto/GIF a pantalla completa, mensaje respondido marcado, lista en tarjetas |
-| 11          | 1.9         | 23 dic 2026  | **generado, sin subir** — arreglos de la revisión interna del 18 dic (E-1…E-21), guardia contra el congelado de HiOS, registro del gasto de batería, base v11 |
+| 11          | 1.9         | 23 dic 2026  | **subido a Play** (aceptado el 23 dic en la primera revisión, lo confirma el autor) — arreglos de la revisión interna del 18 dic (E-1…E-21), guardia contra el congelado de HiOS, registro del gasto de batería, base v11 |
 
 > **11 oct 2026:** según el autor, Play está en la **última fase de verificación antes de salir a
 > producción**.
@@ -221,7 +221,7 @@ tiene que ser creciente).
 > `android-35/google_apis` se reinstaló entera el 14 dic.
 
 > ✅ **Versión 11 (1.9), 23 dic 2026.** Cierra [AUDITORIA-2026-12-18.md](AUDITORIA-2026-12-18.md).
-> **Generada; falta que el autor la suba.** El AAB es
+> **Play la aceptó ese mismo día, en la primera revisión** (lo confirma el autor). El AAB es
 > `app/build/outputs/bundle/release/app-release.aab` (93,06 MB, SHA-256 `27699a9e…dfe3563dd6b`), con
 > una copia en `~/Downloads/Krypta/krypta-1.9-release.aab`. Se comprobó:
 >

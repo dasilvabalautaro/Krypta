@@ -49,7 +49,7 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   accepted by Play the same day; versionCode 10 (1.8, D-1…D-8 + chat polish, AAR from `5037412`)
   was built on 14 Dec for the fully public release and accepted by Play the same day; its 1.7.1 → 1.8 upgrade checked on an emulator;
   versionCode 11 (1.9, E-1…E-21 + `DeliveryGuard`, DB v11, AAR from `4d721ca`) was built on 23 Dec, its
-  1.8 → 1.9 upgrade checked on an emulator, and is **not uploaded yet**.
+  1.8 → 1.9 upgrade checked on an emulator, and accepted by Play the same day.
   **Open
   blocker**: background delivery fails on phones that freeze processes (TECNO/HiOS; 8 h without a
   WAN cycle on 3–4 Oct; on 18 Oct, with the 12 Oct build, it received only with the app open and
@@ -73,8 +73,8 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   [docs/AUDITORIA-2026-12-18.md](docs/AUDITORIA-2026-12-18.md): an **internal AI-assisted review**
   of `52a36a2` (read-only, nothing executed), findings **E-1…E-21** with our spot checks, revised
   severities and a numbered plan (§6). Agreed order: task 2 (node, E-16/E-17; **done and deployed to
-  both VPS 23 Dec**) and task 1 (E-1, **done 23 Dec**; ships with versionCode 11, so Play's 1.8 still
-  has the bug), then back to D-1/D-2 and §13 (**(a) measured 23 Dec, fails**), then the rest: task 3
+  both VPS 23 Dec**) and task 1 (E-1, **done 23 Dec**; fixed in 1.9; 1.8 and earlier
+  have the bug), then back to D-1/D-2 and §13 (**(a) measured 23 Dec, fails**), then the rest: task 3
   (client, E-15/E-16), task 4 (calls, E-19/E-20), task 5 (epoch-0 digests, E-12) and task 6 (E-13, the
   `V` announcement; DB v11) **done 23 Dec**, also for versionCode 11, as is 6b (messages stuck in
   `PENDING` for good, found on the way), task 7 (E-7 and two of the three E-8 defects) and task 8 (the

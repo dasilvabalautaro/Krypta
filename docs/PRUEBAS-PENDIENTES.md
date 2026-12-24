@@ -9,6 +9,11 @@
 > `~/Desktop/krypta-arm64-debug.apk` (`./gradlew :app:assembleDebug -PslimAbi` + copia) y lo
 > comparte el autor. **Ambos móviles deben tener la misma versión** para cada prueba.
 >
+> ⚠️ **23 dic 2026: Play aceptó la 1.9.** Tres pruebas necesitan **un móvil que siga en la 1.8**: §23.6,
+> §24.1 y §29. Hay que hacerlas **antes de actualizar el segundo móvil**, porque Play no deja volver atrás
+> (conviene apagar en él la actualización automática de Krypta). Si los dos ya están en la 1.9, la 1.8 se
+> puede poner en un emulador, sacada de su AAB; ahí valen los mensajes, pero no se ha probado una llamada.
+>
 > Última actualización: **18 oct 2026** — prueba con dos móviles de esa mañana (07:03–08:23),
 > revisada desde el TECNO: build del 12 oct (`8fbc5ac`), con el mismo proceso vivo desde la
 > instalación del 12 oct a las 14:40 (5 días y 17 h sin reiniciarse). Según el autor, la
@@ -800,7 +805,8 @@ seguidas ni otras marcas. Y es una regla de HiOS 2.0.6: el fabricante puede camb
   - **El latido también espera**: 10,6 s en las dos entregas miradas, por 0,4 s de trabajo. Mientras,
     Android mantiene despierta la CPU por la alarma: 41,6 s en unos 16 min, con 4 latidos. Hay que mirarlo al
     medir la batería. La guardia en sí no toma ningún wake lock.
-- [ ] **Repetir la condición (a) con la versión de Play que lleve la guardia** (versionCode 11): mensajes
+- [ ] **Repetir la condición (a) con la versión de Play que lleva la guardia** (la 1.9, versionCode 11,
+  aceptada por Play el 23 dic 2026): mensajes
   y una llamada desde otro móvil, con la app cerrada, contestando y rechazando desde la notificación.
   Y horas seguidas, no minutos. Decisión del autor (23 dic): no se instala una build de depuración en
   otro móvil, porque todos usan ya la de Play. La guardia se publica, por tanto, sin esta prueba.
