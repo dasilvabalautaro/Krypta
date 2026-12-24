@@ -1328,7 +1328,8 @@ Lo que los tests de JVM y de Go no pueden ver de D-1, D-2, D-3 y D-7
 Se hace con un solo móvil si el chat ya tiene fotos (propias o recibidas) y algún GIF.
 
 1. - [ ] **Abrir**: tocar una foto la abre a pantalla completa sobre fondo negro, con el nombre
-     (o «Tú») y la fecha arriba. Un GIF se abre animado.
+     (o «Tú») y la fecha arriba. Un GIF se abre animado; mientras carga se ve el indicador de
+     carga y no «No se pudo abrir la imagen» (hasta la 1.9 salía ese aviso un momento).
 2. - [ ] **Ampliar**: pellizcar amplía hasta 5×; doble toque amplía en el punto tocado y otro
      doble toque vuelve al tamaño normal. Ampliada, arrastrar la recorre y **no deja ver fondo
      negro** más allá de los bordes de la foto (en un GIF puede quedar algo de margen).

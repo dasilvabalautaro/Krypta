@@ -587,7 +587,8 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   fotograma según el tiempo, así que basta con redibujar. El `tick` se lee **dentro** del bloque
   de dibujo (invalida el dibujo, no la composición) y el bucle muere con la composición, así que
   un GIF fuera de pantalla deja de animarse. Si el archivo falta o no decodifica, cae a la
-  burbuja de archivo. `notificationText` lo rotula **"🎞 GIF"**, no "📎 archivo.gif". **Archivos (v1, troceados)**: `sendFile(contact, name, mime, bytes)` parte el
+  burbuja de archivo; en el visor a pantalla completa, a «No se pudo abrir la imagen», y mientras
+  carga sale el indicador de carga (parámetro `loading`, 24 dic 2026). `notificationText` lo rotula **"🎞 GIF"**, no "📎 archivo.gif". **Archivos (v1, troceados)**: `sendFile(contact, name, mime, bytes)` parte el
   archivo en trozos de 48 KiB (`CHUNK_SIZE`, bajo el límite del buzón), envía una **meta** (`F`)
   + cada **trozo** (`K`) (cifrado, directo → buzón, sin crear Message; cada pieza con **4
   intentos** separados 2/5/15 s, `PIECE_RETRY_DELAYS_MS`, reenviando los mismos bytes), y crea UNA

@@ -2193,3 +2193,8 @@ the system's cap is not the 100 MB we had assumed, and a test at that size would
 looked safe because they are subsampled, and with 1×1 frames they were. With full-size frames, Android
 allocates the whole canvas first: a 350 KB GIF of 16000×16000 peaked at 727 MB. Both limits read only the
 header. 1.9 and earlier have the problem; it takes a contact to exploit it, because nobody else can write.
+
+**24 Dec 2026 — the viewer that apologised too early.** Opening a GIF full screen showed «No se pudo abrir la
+imagen» until it was decoded. `AnimatedImage` had one `fallback` for "still loading" and for "cannot", which was
+true enough in the bubble, where both mean the file card, and false in the viewer, where it is an error message.
+Nobody had reported it: on a fast phone it is a blink. Found by reading the code while porting the viewer to Nyx.

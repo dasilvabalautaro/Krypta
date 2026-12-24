@@ -45,22 +45,28 @@ import kotlin.math.roundToInt
  * para, así que un chat con varios GIF no se queda animándolos todos a la vez.
  *
  * Si el archivo no existe, no se puede decodificar (p. ej. el adjunto se borró) o mide demasiado, pinta
- * [fallback] — la burbuja de archivo de siempre.
+ * [fallback] — la burbuja de archivo de siempre. Mientras se lee y decodifica pinta [loading], que si
+ * no se da es el mismo [fallback]: vale cuando lo que pinta también es cierto de un GIF que aún carga.
  */
 @Composable
 fun AnimatedImage(
     path: String,
     maxSize: Dp = 240.dp,
     shape: Shape = RoundedCornerShape(8.dp),
+    loading: (@Composable () -> Unit)? = null,
     fallback: @Composable () -> Unit,
 ) {
     // El adjunto está cifrado en reposo, así que se decodifica desde los bytes ya descifrados
     // (`ByteBuffer`) y no desde el fichero. La lectura y la decodificación van fuera del hilo
-    // principal (§5 de docs/AUDITORIA-2026-12-14.md); mientras, se pinta el fallback: el GIF
+    // principal (§5 de docs/AUDITORIA-2026-12-14.md); mientras (null), se pinta [loading]: el GIF
     // aparece cuando está listo, en vez de dejar un hueco.
     val reader = LocalAttachmentReader.current
-    val decoded by produceState<Drawable?>(initialValue = null, path) {
-        val datos = reader(path) ?: return@produceState
+    val decoded by produceState<Result<Drawable>?>(initialValue = null, path) {
+        val datos = reader(path)
+        if (datos == null) {
+            value = Result.failure(IllegalStateException("sin copia en disco"))
+            return@produceState
+        }
         value = withContext(Dispatchers.Default) {
             runCatching {
                 val source = ImageDecoder.createSource(java.nio.ByteBuffer.wrap(datos))
@@ -74,10 +80,15 @@ fun AnimatedImage(
                     // no aporta nada en una burbuja de ~240 dp).
                     decoder.setTargetSampleSize(sampleSizeFor(info.size.width, info.size.height))
                 }
-            }.getOrNull()
+            }
         }
     }
-    val drawable = decoded
+    val result = decoded
+    if (result == null) {
+        (loading ?: fallback)()
+        return
+    }
+    val drawable = result.getOrNull()
     if (drawable == null || drawable.intrinsicWidth <= 0 || drawable.intrinsicHeight <= 0) {
         fallback()
         return

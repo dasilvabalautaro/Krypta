@@ -206,6 +206,7 @@ internal fun MediaViewer(
                             message.file.localPath,
                             maxSize = gifSize,
                             shape = androidx.compose.ui.graphics.RectangleShape,
+                            loading = { CircularProgressIndicator(color = Color.White) },
                         ) {
                             Text("No se pudo abrir la imagen", color = Color.White)
                         }
