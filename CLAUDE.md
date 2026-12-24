@@ -239,6 +239,8 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   keep a `pointerInput` element in composition while the gesture lasts; the mic button has no
   `TooltipBox` (it swallowed the long-press). The chat input is the state-based `TextField` because
   only that stack wires `contentReceiver` (GIF/stickers).
+- `ExtendedFloatingActionButton` clears the semantics of its `text`: the label goes in the icon's
+  `contentDescription`, or TalkBack has nothing to read (24 Dec 2026). A list under a FAB leaves room for it.
 - Notifications: cancel children before the group summary (the system recreates an empty
   `ranker_group`); `CallStyle` without a full-screen intent is rejected at `notify()` time, which only
   an instrumented test catches.

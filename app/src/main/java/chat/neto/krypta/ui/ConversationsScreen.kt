@@ -112,7 +112,9 @@ fun ConversationsScreen(
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { onClearError(); showAdd = true },
-                icon = { Icon(KryptaAddIcon, contentDescription = null) },
+                // La etiqueta va en el icono: Material borra la semántica del texto de este botón,
+                // y sin ella TalkBack no tenía nada que leer.
+                icon = { Icon(KryptaAddIcon, contentDescription = "Nuevo contacto") },
                 text = { Text("Nuevo contacto") },
             )
         },
@@ -131,7 +133,9 @@ fun ConversationsScreen(
             } else {
                 LazyColumn(
                     Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    // Abajo, sitio para el botón flotante (56 dp y 16 de margen) y 16 más: con la
+                    // lista al final tapaba la hora y los no leídos de la última conversación.
+                    contentPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 88.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(conversations, key = { it.contact.id }) { item ->

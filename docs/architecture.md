@@ -224,7 +224,8 @@ desacoplados y testeables.
   - **Lista de conversaciones** (`ui/ConversationsScreen.kt`): avatar con inicial y color
     estable por PeerID (+ punto "en línea"), **vista previa del último mensaje descifrado**
     (`ChatService.notificationText`) con icono de estado (reloj/✓/✓✓, teal = leído),
-    hora relativa, **badge de no leídos**, insignia de verificado, FAB "Nuevo contacto",
+    hora relativa, **badge de no leídos**, insignia de verificado, FAB "Nuevo contacto"
+    (la lista deja sitio debajo para que no tape la última fila),
     subtítulo con el estado WAN y estado vacío con guía. Alimentada por
     `ChatViewModel.conversations` (combina contactos + `observeLastMessages()` +
     `observeUnreadCounts()`; los **entrantes** pasan a READ local al abrir el chat —
