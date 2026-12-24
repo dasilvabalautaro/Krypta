@@ -284,7 +284,9 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   independent or external. `temp/` holds internal review material and is never committed.
 - The security docs being current is no evidence the user-facing ones are: when what leaves the app
   or what the node sees changes, check `docs/politica-privacidad.html`, `docs/MANUAL.md` and
-  `ui/HelpContent.kt` too (`HelpContentTest` bounds each answer to 40..600 chars).
+  `ui/HelpContent.kt` too (`HelpContentTest` bounds each answer to 40..600 chars). The policy users read is
+  a hand-made copy at `https://4000msnm.com/politica-privacidad.html` (the Play listing links it): editing
+  the repo does not update it, and on 24 Dec 2026 it was three months behind.
 - A node log line never carries PeerIDs, IPs or mailbox labels.
 
 **Node (`infra/node`)**
@@ -328,6 +330,10 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   `~/.local/bin/gh` (not on `PATH`). The Play versionCode history is in
   [docs/PLAY-STORE.md](docs/PLAY-STORE.md).
 - **Nyx** is downstream: base fixes flow Krypta → Nyx through `upstream/main`.
+  **Krypta is always fixed first, then Nyx** (author's standing rule, 24 Dec 2026; do not ask again).
+  A bug found while working on Nyx that Krypta also has is fixed, tested and committed here before the
+  port goes on, not just noted. Only what Krypta does not have (board, likes, reports) is fixed in Nyx
+  directly. Closing a fix here includes saying what is left to port.
 
 ## Module structure
 
