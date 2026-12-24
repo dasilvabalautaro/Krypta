@@ -295,7 +295,7 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   one machine drains it for everyone (E-17, 23 Dec 2026). When a store is full, **reject the new
   deposit, never evict accepted mail**: the sender sees the error and retries.
 - **Every stream handler sets a deadline before its first read**, the test-only ones too: D-7 covered the
-  mailbox and left `/krypta/msg` waiting forever (24 Dec 2026; fixed, **not deployed yet**).
+  mailbox and left `/krypta/msg` waiting forever (24 Dec 2026; fixed and deployed to both VPS that day).
 - A mailbox label is known to **both** sides of a pair, so nothing keyed by label may let one
   subscriber affect or observe another (E-16). The client counts too: fetching or acking a blocked
   contact's envelope tells them you are online, so their labels are left alone.

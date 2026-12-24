@@ -31,7 +31,7 @@ nodo (`/krypta/mbx/put/1.0.0`) y el receptor lo **retira al conectarse**
   (barrido horario). Cada stream tiene plazo (14 dic 2026, D-7): 30 s para la petición y la
   respuesta, 60 s para la lista y 120 s para el ack, así que un peer que se calla no retiene
   una goroutine del nodo. `/krypta/msg/1.0.0`, que no es del buzón, se quedó sin plazo hasta el
-  24 dic 2026: ahora son 30 s (**sin desplegar todavía**).
+  24 dic 2026: ahora son 30 s (desplegado ese mismo día).
 - **Topes agregados** (23 dic 2026, E-17): 2 GiB en total, comprobados en cada depósito. Lleno, el
   nodo **rechaza** lo que llega; no borra lo aceptado. Por IP: 200 retiradas de ráfaga y 20/s, y
   64 MiB depositados más 64 al día. Todo lo que entra por `wss/443` comparte un cubo de como mucho
@@ -240,6 +240,11 @@ cat ~/krypta/node.log     # ver el PeerID
 > **Redesplegado el 23 dic 2026** con los avisos aislados por peer y los topes por origen (E-16 y
 > E-17, `563053c`; binario `7f462e92…`, Go 1.22.12), en el mismo orden. Los dos conservaron el PeerID
 > y los sobres pendientes. Verde en `check-nodes.sh` y en una sonda de E-16 por TCP y wss.
+>
+> **Redesplegado el 24 dic 2026** con el plazo de `/krypta/msg` (`b506cb7`; compilado desde
+> `2a93629`, binario `db3f8004…`, Go 1.22.12), en el mismo orden. Los dos conservaron el PeerID y los
+> sobres pendientes. Verde en `check-nodes.sh`. Una sonda que abre el stream y se calla: los dos nodos
+> lo cierran a los 30 s, por TCP y wss; São Paulo, antes de desplegar, seguía abierto a los 45 s.
 
 ### Por qué un VPS cambia las cosas (no es solo uptime)
 
