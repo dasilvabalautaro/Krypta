@@ -386,8 +386,13 @@ incumplimiento afecta a **visibilidad y capacidad de publicación**, no es un re
 
 ## Bloqueantes de ficha (trámite, no código)
 
-- [ ] **Hospedar la política** en una URL pública (p. ej. `krypta.neto.chat/privacidad`) —
-      Play exige URL, no un archivo del repo.
+- [x] **Hospedar la política** en una URL pública: la ficha de Play enlaza
+      `https://4000msnm.com/politica-privacidad.html` (Play exige URL, no un archivo del repo).
+- [ ] **Subir a esa URL la política actual.** Es una copia a mano, y cambiar
+      [politica-privacidad.html](politica-privacidad.html) no la actualiza: el 24 dic 2026 seguía
+      publicada la del 18 de septiembre. Le faltan el registro de batería, las huellas que quedan
+      al borrar, el contenido de los avisos, la identidad guardada sin cifrar si falla el almacén
+      seguro, la cámara en las videollamadas y la cuenta por red del nodo.
 - [ ] **Formulario de Seguridad de los Datos** coherente con la política (sin recogida, sin
       terceros, E2EE en tránsito y en el buzón).
 - [ ] **Clasificación de contenido** (cuestionario) y público objetivo.

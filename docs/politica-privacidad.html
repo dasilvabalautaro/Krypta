@@ -130,7 +130,7 @@
   <header>
     <span class="badge">🔒 Krypta</span>
     <h1>Política de Privacidad</h1>
-    <p class="subtitle">Última actualización: 23 de diciembre de 2026</p>
+    <p class="subtitle">Última actualización: 24 de diciembre de 2026</p>
   </header>
 
   <nav class="toc">
@@ -241,6 +241,12 @@
     interpretar. Además, ningún remitente puede acaparar el buzón de otra persona: si hay
     mensajes de varios remitentes, cada uno tiene su parte, de modo que un desconocido no
     pueda dejarte sin recibir los de tus contactos.</li>
+    <li>Para que nadie pueda acaparar el nodo entero, este cuenta también cuánto se deposita en
+    el buzón y cuántas veces se consulta, <strong>por identidad y por red</strong>. Son cuentas
+    separadas: la de una red no dice qué identidades hay detrás. No guarda la dirección IP, sino
+    un código calculado a partir de ella que cambia cada vez que el nodo arranca. Esas cuentas
+    están solo en la memoria del nodo, no en su disco, y se borran solas, como mucho alrededor de
+    un día después del último uso.</li>
     <li><strong>Lo que el nodo sí ve:</strong> no puede leer lo que dices, pero sí ve
     metadatos, y conviene ser preciso sobre cuáles:
       <ul>
@@ -272,9 +278,9 @@
   <table>
     <tr><th>Permiso</th><th>Para qué se usa</th></tr>
     <tr><td>Internet / estado de red</td><td>Conectarse a la red y a tus contactos.</td></tr>
-    <tr><td>Cámara</td><td>Únicamente para escanear el código QR de verificación de
-    identidad de un contacto (no se usa para fotos salvo que tú elijas adjuntar una desde
-    la galería/cámara al enviarla).</td></tr>
+    <tr><td>Cámara</td><td>Escanear el código QR de verificación de identidad de un
+    contacto y enviar tu imagen en una videollamada, solo mientras tengas el vídeo encendido.
+    Krypta no hace fotos: para enviar una, la eliges tú con el selector del sistema.</td></tr>
     <tr><td>Micrófono</td><td>Grabar notas de voz y el audio de las llamadas de voz/vídeo,
     solo mientras grabas o estás en una llamada.</td></tr>
     <tr><td>Ajustes de audio</td><td>Pasar el sonido de una llamada del auricular al altavoz y

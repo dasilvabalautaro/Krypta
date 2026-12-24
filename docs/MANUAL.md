@@ -81,7 +81,7 @@ Mientras tanto se instala como APK firmado con la clave de depuración:
 3. Al abrir la app por primera vez, Android pedirá permisos en tiempo de ejecución
    conforme los vayas usando (notificaciones al arrancar; micrófono la primera vez que
    grabes una nota de voz o llames; cámara la primera vez que escanees un QR de
-   verificación).
+   verificación o enciendas el vídeo en una llamada).
 
 Requisitos: **Android 11 (API 30) o superior**.
 
