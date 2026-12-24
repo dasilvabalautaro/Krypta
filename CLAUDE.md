@@ -115,6 +115,9 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   name. Paths are a hash of (conversation, `fileId`); replacing slashes still let a file called `sent` land
   in the store's own folder. An id that already exists is checked **before** touching the disk: guarding only
   the row left the content replaceable.
+- **An image's weight says nothing about its size** (24 Dec 2026): a 17 KB PNG decodes to 576 MB and drawing it
+  threw on the main thread, on every visit to the chat. Whatever decodes something received checks
+  `ImageLimits` against the header first; subsampling does not bound what a GIF costs to decode.
 - **Not doing it must not look like having done it** (23 Dec 2026): a `node?.send(…)` with no native host
   returned normally, so the message was marked sent and lost, and the app said "conectado". Whatever needs
   the host asks `HostHolder.get()`, which waits, creates or throws; `host.current?.` is only for reading

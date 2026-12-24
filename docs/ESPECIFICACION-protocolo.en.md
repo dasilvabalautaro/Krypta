@@ -121,6 +121,11 @@ arrives. No format changed.
   chunks and 64 KiB per chunk;
 - if it already has a message with that id, acks the envelope and stores nothing.
 
+**An image's weight says nothing about its dimensions**, so the receiver reads them from the header before
+decoding (since 24 Dec 2026). An `I` with a side over **2048 px** is not opened (Krypta's sender stays within
+1280), and a GIF or WebP received as a file with more than **4096 × 4096 pixels** in total is shown as a
+regular file. Either way the envelope is stored and acked as usual. No format changed.
+
 **`R` and `V` are filled inside the envelope itself** (since 23 Dec 2026, E-14), with trailing newlines:
 up to **149 B** if they fit, otherwise up to a multiple of **3839 B**. So an announcement has the size of
 a receipt for up to 4 messages, and a larger receipt (up to 100, one batch) only says there were more than

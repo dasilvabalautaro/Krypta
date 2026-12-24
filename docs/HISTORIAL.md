@@ -2183,3 +2183,13 @@ for the next receipt. Nyx puts the ids back in a `finally`, which leaves two gap
 that lands while the rows are being marked takes the list with it, and what was saved waits until somebody opens that
 chat again. Here the work runs in the app's scope and the screen only waits for it. No message was ever at
 risk, only its read mark. A process death in that window still loses it.
+
+**24 Dec 2026 — the 17 KB message that closed the app.** Noticed while porting the off-thread decoding to Nyx,
+and written down then as "not reproduced": nothing limited how big a received image could be. In an emulator, a
+single-colour PNG of 12000×12000 pixels weighs 17 KB, fits in an ordinary envelope and takes 576 MB decoded.
+Decoding it worked. Drawing it threw on the main thread, and since the message was already stored, the chat
+would close the app again on every visit. The first attempt, at 6000×6000 (144 MB), drew without trouble, so
+the system's cap is not the 100 MB we had assumed, and a test at that size would have proved nothing. GIFs
+looked safe because they are subsampled, and with 1×1 frames they were. With full-size frames, Android
+allocates the whole canvas first: a 350 KB GIF of 16000×16000 peaked at 727 MB. Both limits read only the
+header. 1.9 and earlier have the problem; it takes a contact to exploit it, because nobody else can write.

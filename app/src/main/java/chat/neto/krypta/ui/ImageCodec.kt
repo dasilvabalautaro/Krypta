@@ -55,20 +55,24 @@ object ImageCodec {
 
     /**
      * Ancho y alto de una imagen recibida leyendo solo su cabecera (`inJustDecodeBounds`): no
-     * decodifica píxeles, así que cabe en la composición. Null si no es una imagen válida.
+     * decodifica píxeles, así que cabe en la composición. Null si no es una imagen válida o si es
+     * demasiado grande para abrirla ([ImageLimits]).
      */
     fun bounds(bytes: ByteArray): Pair<Int, Int>? = runCatching {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-        if (opts.outWidth > 0 && opts.outHeight > 0) opts.outWidth to opts.outHeight else null
+        if (ImageLimits.inlineFits(opts.outWidth, opts.outHeight)) opts.outWidth to opts.outHeight else null
     }.getOrNull()
 
     /**
      * Decodifica una imagen recibida (JPEG o WebP) a [ImageBitmap] para pintarla. Cuesta
-     * milisegundos: se llama fuera del hilo principal ([rememberDecodedImage]).
+     * milisegundos: se llama fuera del hilo principal ([rememberDecodedImage]). Vuelve a mirar el
+     * tamaño por su cuenta: nadie debe poder decodificar algo recibido sin pasar por el límite.
      */
-    fun decode(jpeg: ByteArray): ImageBitmap? =
-        runCatching { BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)?.asImageBitmap() }.getOrNull()
+    fun decode(jpeg: ByteArray): ImageBitmap? {
+        if (bounds(jpeg) == null) return null
+        return runCatching { BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)?.asImageBitmap() }.getOrNull()
+    }
 
     /** WebP si hay transparencia que preservar (sticker/emoji), JPEG si no (foto). */
     private fun formatFor(bitmap: Bitmap): Bitmap.CompressFormat =

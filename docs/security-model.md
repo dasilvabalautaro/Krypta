@@ -483,6 +483,7 @@ El nodo es infraestructura pública: cualquiera de internet puede hablarle. Lo q
 | Topes agregados del buzón, **por origen** (23 dic 2026, E-17) | Almacén de 2 GiB comprobado en cada depósito: lleno, se **rechaza** lo que llega y no se borra lo aceptado. Por IP (/56 en IPv6): 200 retiradas de ráfaga y 20/s, y 64 MiB depositados más 64 al día. Todo lo de `wss/443` comparte un cubo, como mucho la mitad de cada recurso. La IP solo vive en memoria, como hash con sal de cada arranque |
 | Wake | Una suscripción por peer; máximo 2000 simultáneas, y la mitad como mucho por `wss/443`. Varios peers pueden compartir etiqueta sin afectarse (23 dic 2026, E-16): antes, un contacto podía tumbar el aviso del otro y saber cuándo reconectaba |
 | Relay | 8 GiB y 6 h por conexión relayada; 4096 reservas, 256 por IP, 2048 por ASN |
+| Dimensiones de una imagen recibida (24 dic 2026, posterior a la 1.9) | Foto en línea: 2048 px por lado. GIF o WebP adjunto: 4096 × 4096 píxeles en total. Se leen de la cabecera, sin reservar memoria. Hasta la 1.9 **un contacto podía cerrar la app** con un mensaje de 17 KB, y otra vez cada vez que se abriera ese chat |
 | Lecturas de línea (buzón/wake en el móvil) | Búfer fijo (128 KiB / 4 KiB): un nodo que no cierre línea no puede hacer crecer la memoria |
 
 **Vigilancia**: [`infra/node/check-nodes.sh`](../infra/node/check-nodes.sh) comprueba los

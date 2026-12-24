@@ -563,7 +563,9 @@ envío vuelva después del acuse de lectura (`MessageDao.UPDATE_STATUS_SQL`, D-6
   usa el mismo `BitmapFactory`, así que no hay cambio de protocolo. La burbuja decodifica en
   `Dispatchers.Default` (`rememberDecodedImage`, 14 dic 2026). Mientras, reserva el hueco con
   el tamaño de la cabecera, y guarda lo decodificado en una caché por chat (`SizedLruCache`)
-  que se suelta al salir del chat.
+  que se suelta al salir del chat. **Límite de tamaño** (`ImageLimits`, 24 dic 2026): 2048 px por
+  lado para una foto en línea y 4096 × 4096 píxeles para un GIF/WebP adjunto, mirados en la cabecera
+  antes de decodificar. Lo que se pasa sale como «imagen no disponible» o como archivo.
   **Contenido enriquecido del teclado (13 ago 2026)**: la caja de mensaje lleva
   `Modifier.contentReceiver`, que hace que el campo anuncie `*/*` en su `EditorInfo` en vez de
   solo `text/*` — sin él, las pestañas de GIF y stickers del teclado respondían "esta app no

@@ -44,7 +44,7 @@ import kotlin.math.roundToInt
  * El bucle vive con la composición: al salir de pantalla (scroll) se cancela y el drawable se
  * para, así que un chat con varios GIF no se queda animándolos todos a la vez.
  *
- * Si el archivo no existe o no se puede decodificar (p. ej. el adjunto se borró), pinta
+ * Si el archivo no existe, no se puede decodificar (p. ej. el adjunto se borró) o mide demasiado, pinta
  * [fallback] — la burbuja de archivo de siempre.
  */
 @Composable
@@ -65,6 +65,11 @@ fun AnimatedImage(
             runCatching {
                 val source = ImageDecoder.createSource(java.nio.ByteBuffer.wrap(datos))
                 ImageDecoder.decodeDrawable(source) { decoder, info, _ ->
+                    // Antes de reservar nada: el submuestreo no acota lo que cuesta decodificar
+                    // ([ImageLimits]). Lanzar aquí aborta y se pinta el fallback.
+                    require(ImageLimits.attachmentFits(info.size.width, info.size.height)) {
+                        "imagen demasiado grande"
+                    }
                     // Submuestreo: acota la memoria del bitmap (un GIF grande a pantalla completa
                     // no aporta nada en una burbuja de ~240 dp).
                     decoder.setTargetSampleSize(sampleSizeFor(info.size.width, info.size.height))

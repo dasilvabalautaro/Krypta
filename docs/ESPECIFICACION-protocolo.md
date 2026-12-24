@@ -118,6 +118,12 @@ receptor descarta cualquier `D` que llegue. No cambia ningún formato.
   trozos y 64 KiB por trozo;
 - si ya tiene un mensaje con ese id, confirma el sobre y no guarda nada.
 
+**Lo que pesa una imagen no dice lo que mide**, así que el receptor lee las dimensiones de la cabecera
+antes de decodificar (desde el 24 dic 2026). Una `I` de más de **2048 px** por algún lado no se abre (el
+emisor de Krypta no pasa de 1280), y un GIF o WebP recibido como archivo de más de **4096 × 4096 píxeles**
+en total sale como archivo normal. En los dos casos el sobre se guarda y se confirma igual. No cambia
+ningún formato.
+
 **`R` y `V` van rellenos dentro del propio sobre** (desde el 23 dic 2026, E-14), con saltos de línea al
 final: hasta **149 B** si caben, y si no hasta un múltiplo de **3839 B**. Así un anuncio mide lo mismo
 que un acuse de hasta 4 mensajes, y un acuse mayor (hasta 100, un lote) solo dice que eran más de 4.

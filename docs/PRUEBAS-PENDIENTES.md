@@ -1491,6 +1491,10 @@ directa (DCUtR) o se queda en relay.
 ---
 
 ## Verificado en 1 móvil (no requiere el segundo)
+- **Límite de tamaño de las imágenes recibidas (24 dic)**: en un emulador (Android 15, x86_64), no en el
+  TECNO. `ReceivedImageLimitTest` pinta la burbuja real: sin el arreglo, un PNG de 12000×12000 (17 KB)
+  lanza `Canvas: trying to draw too large bitmap`; con él sale «imagen no disponible». Una foto de
+  1280×960 y un GIF de 320×240 se siguen pintando. No se ha enviado una imagen así entre dos móviles.
 - **Build de H-7 (15 sep)**: instalado en el TECNO con `:app:installDebug`, sin tocar datos. Arranca en
   frío y dice «conectado». Las llamadas no se pueden ejercitar con un solo móvil: van a §17.
 - **Ayuda sobre W-6 (15 sep)**: en el TECNO, Ayuda → «Problemas frecuentes» muestra «Importé mi copia
