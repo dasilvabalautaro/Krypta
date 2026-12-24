@@ -1777,10 +1777,17 @@ class ChatServiceTest {
         val rendezvous = RendezvousService()
         val chat = ChatService(signaling, cipher, FakeMessages(), FakeContacts(listOf(blockedContact, other)), FakeKeyExchange(), rendezvous, FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
 
+        // Sin fijar la hora: cerca de la medianoche UTC se anuncian dos claves por contacto. La ventana
+        // se toma antes y después por si cambia justo en medio.
+        val antes = rendezvous.rendezvousWindow(other.sharedSecret!!)
         chat.announceAndFind()
+        val deAna = antes + rendezvous.rendezvousWindow(other.sharedSecret!!)
 
-        assertEquals(1, signaling.announced.size)
-        assertArrayEquals(rendezvous.rendezvousFor(other.sharedSecret!!), signaling.announced.single())
+        assertTrue("al no bloqueado sí se le anuncia", signaling.announced.isNotEmpty())
+        assertTrue(
+            "solo se anuncian claves del contacto no bloqueado",
+            signaling.announced.all { a -> deAna.any { it.contentEquals(a) } },
+        )
     }
 
     // --- Reconciliación de envíos fallidos (Fase 4 del plan; hallazgo A-7) ---
