@@ -3,6 +3,8 @@ package chat.neto.krypta.p2p
 import chat.neto.krypta.core.model.Contact
 import chat.neto.krypta.core.repository.MessageRepository
 import chat.neto.krypta.p2p.Outbox.Companion.SELF
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -14,6 +16,7 @@ import kotlinx.coroutines.sync.withLock
 internal class ReadReceipts(
     private val messages: MessageRepository,
     private val outbox: Outbox,
+    private val scope: CoroutineScope,
 ) {
     /**
      * Marca como READ nuestros mensajes salientes **de esa conversación** cuyo id venga en el
@@ -47,19 +50,29 @@ internal class ReadReceipts(
      * 74 KB al abrir el chat —más que el blob máximo del buzón—, 55 KB con cada mensaje nuevo, y
      * su tamaño le decía al nodo cuántos mensajes llevaba la conversación (O-2 de
      * docs/AUDITORIA-2026-10-12.md).
+     *
+     * El trabajo corre en el scope de la app y quien llama solo lo espera. La UI llama desde
+     * `viewModelScope`, que muere al cerrar la app con el proceso vivo, y desde que un mensaje se
+     * marca como leído hasta que su acuse sale nadie más sabe que falta: cancelarlo ahí lo perdía
+     * para siempre, porque la siguiente lectura ya no lo encuentra sin leer (23 dic 2026).
      */
-    suspend fun markConversationRead(contact: Contact) = receiptLock.withLock {
+    suspend fun markConversationRead(contact: Contact) {
+        scope.async { receiptLock.withLock { markAndSend(contact) } }.await()
+    }
+
+    /** Lo que hace [markConversationRead], con [receiptLock] tomado. */
+    private suspend fun markAndSend(contact: Contact) {
         // Vista local: limpia el badge de no leídos aunque el acuse de red falle.
         val unread = runCatching { messages.markIncomingRead(contact.id) }.getOrDefault(emptyList())
         // A un bloqueado no se le acusa nada: el historial se puede seguir leyendo aquí, pero
         // él no debe recibir ninguna señal (ni siquiera un ✓✓) de este dispositivo.
         if (contact.blocked) {
             pendingReceipts.remove(contact.id)
-            return@withLock
+            return
         }
-        contact.sharedSecret ?: return@withLock
+        contact.sharedSecret ?: return
         val ids = (pendingReceipts.remove(contact.id).orEmpty() + unread).distinct()
-        if (ids.isEmpty()) return@withLock
+        if (ids.isEmpty()) return
         val failed = mutableListOf<String>()
         for (lote in ids.chunked(RECEIPT_BATCH)) {
             val ok = runSuspendCatching { outbox.deliver(contact, outbox.seal(contact, MessageEnvelope.encodeRead(lote))) }.isSuccess

@@ -119,7 +119,7 @@ class ChatService @Inject constructor(
 
     private val outbox = Outbox(signaling, cipher, messages, keyExchange, sessions, cpu, diag)
     private val files = FileTransfer(outbox, messages, fileStore, scope, diag)
-    private val receipts = ReadReceipts(messages, outbox)
+    private val receipts = ReadReceipts(messages, outbox, scope)
     private val caps = CapabilityNegotiator(contacts, sessions, outbox, scope, diag) { clock() }
 
     private val wan = WanLoop(

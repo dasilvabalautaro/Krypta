@@ -2172,3 +2172,14 @@ bytes. It was not SQLite: `Hiber/` in logcat showed HiOS freezing the test packa
 instrumented test has no screen. One process per test finishes in time. That may also be what happened on
 9 Sep 2026, when `sqlcipher_export` "hung" on this same phone (alive, no error, no progress) and we wrote the
 copy by hand instead. We have not gone back to check, and the hand-written copy works.
+
+**23 Dec 2026 — the receipts that died with the screen.** Found while porting D-8 to Nyx, after 1.9 was out.
+Opening a chat marks its messages as read in one transaction and then sends the receipt, all of it in
+`viewModelScope`. Closing the app cancels that scope while the process lives on, and a direct send with no
+route blocks for up to 30 s first, so there is time: the mailbox deposit behind it never ran, the ids were not
+put back among the pending ones, and the next visit found nothing unread. The other side never saw the ✓✓.
+D-8 opened that hole when it stopped swallowing our own cancellation; before it, the ids were at least kept
+for the next receipt. Nyx puts the ids back in a `finally`, which leaves two gaps: a cancellation
+that lands while the rows are being marked takes the list with it, and what was saved waits until somebody opens that
+chat again. Here the work runs in the app's scope and the screen only waits for it. No message was ever at
+risk, only its read mark. A process death in that window still loses it.

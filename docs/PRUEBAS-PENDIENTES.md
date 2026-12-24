@@ -1470,6 +1470,16 @@ Arreglado el 23 dic 2026 y cubierto por tests; detalle en
      apagados, el Diagnóstico de B acaba diciendo «rendezvous: ✓ encontrado» para uno que sí esté en línea,
      en unos pocos ciclos.
 
+## 31. Acuse de lectura al cerrar la app — **PENDIENTE**
+
+Arreglado el 23 dic 2026 (después de la 1.9, que todavía lo tiene) y cubierto por dos tests en la JVM.
+Dos móviles, el que lee (B) con el build nuevo.
+
+1. - [ ] **Cerrar justo al leer.** A manda 3 mensajes a B y se queda en modo avión. B abre el chat y, en
+     cuanto se ven, cierra la app quitándola de recientes. Esperar un minuto, quitar el modo avión de A **sin
+     volver a abrir la app en B**: los tres pasan a leído (✓✓ en color). Si el sistema de B mata el proceso
+     al quitarla de recientes, la prueba no vale: el acuse pendiente vive en memoria.
+
 ## 10. DCUtR directo en celular (gate de NAT) — **BLOQUEADO por hardware**
 Requiere **2 SIMs de operadoras distintas** (CGNAT real). Medir si la conexión sube a
 directa (DCUtR) o se queda en relay.

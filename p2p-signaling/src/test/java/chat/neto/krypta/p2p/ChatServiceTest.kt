@@ -236,6 +236,8 @@ class ChatServiceTest {
             val i = saved.indexOfFirst { it.id == id }
             if (i >= 0 && saved[i].status != MessageStatus.READ) saved[i] = saved[i].copy(status = status)
         }
+        /** Corre con los mensajes ya marcados y antes de devolver sus ids (Room vuelve de otro hilo). */
+        var afterMarkRead: (suspend () -> Unit)? = null
         override suspend fun markIncomingRead(conversationId: String): List<String> {
             val ids = saved.filter {
                 it.conversationId == conversationId && it.senderId == conversationId &&
@@ -246,6 +248,7 @@ class ChatServiceTest {
                     it.copy(status = MessageStatus.READ)
                 } else it
             }
+            afterMarkRead?.invoke()
             return ids
         }
         override suspend fun markOutgoingRead(conversationId: String, senderId: String, ids: List<String>) {
@@ -3876,6 +3879,60 @@ class ChatServiceTest {
         recibidos(messages, 1, desde = 3)
         chat.markConversationRead(contact)
         assertEquals(setOf("in-0", "in-1", "in-2", "in-3"), idsAcusados(signaling).toSet())
+    }
+
+    /**
+     * Cerrar la app a mitad del envío cancela a quien pidió el acuse (`viewModelScope`), pero el
+     * proceso sigue vivo. Los mensajes ya constan como leídos: si el acuse muere con la pantalla,
+     * nadie los vuelve a citar y el otro no ve nunca el ✓✓. El directo bloquea como el puente (no
+     * obedece a la cancelación) y falla sin ruta: lo que se perdía era el depósito que iba detrás.
+     */
+    @Test
+    fun `cerrar la app a mitad de un acuse no lo pierde`() = runTest {
+        val messages = FakeMessages()
+        recibidos(messages, 3)
+        val puente = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val signaling = FakeSignaling().apply {
+            failOnSend = true
+            duringSend = { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { puente.await() } }
+        }
+        val chat = ChatService(signaling, cipher, messages, FakeContacts(listOf(contact)), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+
+        val pantalla = launch { chat.markConversationRead(contact) }
+        testScheduler.runCurrent()
+        pantalla.cancel()
+        testScheduler.runCurrent()
+        puente.complete(Unit)
+        testScheduler.runCurrent()
+
+        val acusados = signaling.mailboxDeposits.flatMap { (_, wire) ->
+            (MessageEnvelope.decode(cipher.decrypt(secret, wire)) as MessageEnvelope.Decoded.Read).ids
+        }
+        assertEquals(listOf("in-0", "in-1", "in-2"), acusados)
+    }
+
+    /**
+     * Lo mismo si la app se cierra **mientras se marcan**: la base ya los tiene como leídos, y la
+     * cancelación se llevaba la lista de ids antes de que nadie la guardara.
+     */
+    @Test
+    fun `cerrar la app mientras se marcan como leidos no pierde el acuse`() = runTest {
+        val messages = FakeMessages()
+        recibidos(messages, 3)
+        val base = kotlinx.coroutines.CompletableDeferred<Unit>()
+        messages.afterMarkRead = { base.await() }
+        val signaling = FakeSignaling()
+        val chat = ChatService(signaling, cipher, messages, FakeContacts(listOf(contact)), FakeKeyExchange(), RendezvousService(), FakeFileStore(), backgroundScope, testSessions(FakeKeyExchange()))
+
+        val pantalla = launch { chat.markConversationRead(contact) }
+        testScheduler.runCurrent()
+        assertEquals("ya marcados", 0, messages.saved.count { it.status == MessageStatus.DELIVERED })
+        pantalla.cancel()
+        testScheduler.runCurrent()
+        base.complete(Unit)
+        testScheduler.runCurrent()
+
+        assertEquals(listOf("in-0", "in-1", "in-2"), idsAcusados(signaling))
     }
 
     // --- El latido cabe en los plazos del sistema (O-5, auditoría del 12 oct 2026) ---------

@@ -360,7 +360,7 @@ constructores no cambiaron (todos los tests siguen pasando sin tocarlos):
 | `Outbox` | Toda la salida: `seal` / `sealAndPersist` (v1 o ratchet, con el avance guardado antes de que salgan los bytes), `deliver` y `transmit` (directo → buzón → FAILED), etiqueta del buzón ciego |
 | `ProtocolGates` | `usesRatchet` / `pads` / `kdf4`: qué forma lleva cada contacto según lo que anunció |
 | `FileTransfer` | Envío de archivos troceados, la copia propia y el reenvío desde ella |
-| `ReadReceipts` | Acuses de lectura: mandar los de lo que se acaba de leer (en lotes de 100) y aplicar los que llegan (una sentencia por lote) |
+| `ReadReceipts` | Acuses de lectura: mandar los de lo que se acaba de leer (en lotes de 100) y aplicar los que llegan (una sentencia por lote). Corre en el scope de la app: cerrar la pantalla no corta un acuse a medias |
 | `CapabilityNegotiator` | Sobre `V`, versión apuntada que solo sube, reengache y relevo de linaje |
 | `WanLoop` | El bucle WAN con sus presupuestos por paso; los pasos los pone `ChatService` (`WanSteps`) |
 | `ContactService` | Alta, verificación, bloqueo, vaciar y borrar (escrituras de una sola columna, O-3) |

@@ -86,7 +86,7 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   External review & grants: OTF declined (Oct 2026). Following NLnet's Generative AI Policy v2.0 (20 Oct 2026, which endorses per-commit disclosure as open-source hygiene), a grant application was submitted to NLnet Restack for human protocol engineering and independent security auditing.
   No independent review exists: the reviews in `docs/` are **internal audits** (never call them
   independent). Formal models (Tamarin) in [docs/formal/](docs/formal/).
-  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20, §23, §24, §26, §27, §28, §29, §30 (and §25, one phone).
+  Two-phone tests owed: PRUEBAS-PENDIENTES §16, §19, §20, §23, §24, §26, §27, §28, §29, §30, §31 (and §25, one phone).
 
 ## Rules learned the hard way
 
@@ -156,6 +156,8 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
 
 - **Work shared by several callers runs in the app's `scope`, and they wait for it** (E-18, 23 Dec 2026): a
   "done once" flag plus a caller's deadline is a job that dies halfway and is never retried (`start()`).
+  The same goes for work whose trigger is consumed on starting it: read receipts ran in `viewModelScope`, so
+  closing the app mid-send lost them, the messages being already marked as read.
 - **A step that can run out of time resumes where it stopped.** Starting from the top every cycle starves
   whoever is last: three unreachable contacts kept the rest from ever being announced (`lastAnnounced`).
 - Turning something on and off from two coroutines has no order: take turns and read the wanted state
