@@ -460,7 +460,7 @@ Fase 8, sin cambios de protocolo (todo ocurre en el dispositivo):
   propios, siempre uno abierto, porque HiOS no congela una app con un componente en ejecución.
   Sale en la 1.9. Medida 50 h (24–26 dic 2026): aguanta horas y luego se pierde hasta abrir la app.
   Desde el 26 dic, `GuardRelayService` cubre el hueco entre dos turnos, que era la causa; sale en la
-  versión siguiente a la 1.9 y falta medirlo durante horas.
+  1.9.1 y falta medirlo durante horas.
 - La supresión de notificaciones mientras la app está visible se controla con un observer
   de `ProcessLifecycleOwner` **en el hilo principal** (`@Volatile uiVisible`).
 

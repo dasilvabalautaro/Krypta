@@ -83,7 +83,7 @@ casillas según se vayan cerrando; lo que está hecho lleva la fecha de verifica
 > **Seguimiento, 26 dic 2026.** 50 h de uso normal con la 1.9 en el TECNO: la guardia funcionó unas 18 h y
 > después HiOS congeló la app hasta que alguien la abrió, con mensajes esperando en el buzón. **(a) sigue
 > sin cumplirse** (PRUEBAS §13, 24–26 dic). Ese mismo día se confirmó la causa, el hueco entre dos turnos, y se
-> cerró con `GuardRelayService`. Va en la versión siguiente a la 1.9; (a) hay que repetirla con ella.
+> cerró con `GuardRelayService`. Va en la 1.9.1 (versionCode 12); (a) hay que repetirla con ella.
 >
 > **Lo que haría retirar o frenar versiones:** que el fallo aparezca fuera de Transsion, o que
 > §19/§20 encuentren un mensaje que no se descifra o que se pierde.
@@ -106,6 +106,7 @@ tiene que ser creciente).
 | 9           | 1.7.1       | 12 dic 2026  | **subido a Play** (aceptado el 12 dic, lo confirma el autor) — mismo código que la 1.7 (solo cambia la versión), tras la aprobación de Google |
 | 10          | 1.8         | 14 dic 2026  | **subido a Play** (aceptado el 14 dic, lo confirma el autor) — salida totalmente pública. D-1…D-8 (plazos en Go, latido, staging, ids que no se reescriben, plazos del buzón, cancelación), foto/GIF a pantalla completa, mensaje respondido marcado, lista en tarjetas |
 | 11          | 1.9         | 23 dic 2026  | **subido a Play** (aceptado el 23 dic en la primera revisión, lo confirma el autor) — arreglos de la revisión interna del 18 dic (E-1…E-21), guardia contra el congelado de HiOS, registro del gasto de batería, base v11 |
+| 12          | 1.9.1       | 26 dic 2026  | generado, **sin subir todavía** — la guardia de HiOS ya no se pierde entre dos turnos, una imagen recibida enorme ya no cierra la app, acuses de lectura que no se pierden al cerrar, botón «Nuevo contacto», registro de batería más claro |
 
 > **11 oct 2026:** según el autor, Play está en la **última fase de verificación antes de salir a
 > producción**.
@@ -256,6 +257,30 @@ tiene que ser creciente).
 > Para repetir la prueba: las imágenes de emulador instaladas habían perdido su `system.img`, y se añadió
 > `system-images;android-35;default;x86_64`. En ella el modo avión **no corta el WiFi**: hay que apagarlo
 > con `cmd wifi set-wifi-enabled disabled` y comprobarlo con un `ping` antes de crear el contacto.
+
+> 📦 **Versión 12 (1.9.1), 26 dic 2026. Generada, sin subir todavía.** Solo arreglos sobre la 1.9: la guardia
+> de HiOS (`60230f4`), el registro de batería (`2dda102`), el límite de píxeles de las imágenes recibidas
+> (`775e2b8`), los acuses de lectura al cerrar la app (`4821ab6`), el visor de GIF (`1735a84`) y el botón «Nuevo
+> contacto» (`5e9b1a5`). No cambian el protocolo, la base (v11) ni el puente de Go. El AAB es
+> `app/build/outputs/bundle/release/app-release.aab` (93,06 MB, SHA-256 `94e15ce7…7d6038e`), con una copia en
+> `~/Downloads/Krypta/krypta-1.9.1-release.aab`. Se comprobó:
+>
+> - los 596 tests JVM pasan y `lintRelease` da 0 errores;
+> - de los tests de Go del puente pasan 68, se omiten 10 y **falló uno**, `TestMailboxRedeliverUnacked`: el test
+>   vuelve a pedir el buzón antes de que el nodo procese el acuse. Repetido 300 veces, falla 9. Go es el mismo
+>   que en la 1.9, y en la app una reentrega así no duplica nada. Falta arreglar el test;
+> - mismo certificado que la 1.9 (`77:DA:A5:4C…27:EF:25`), `versionCode 12` / `1.9.1`, `minSdk 30`, `targetSdk 36`;
+> - las 12 `.so` a `0x4000`; el AAR lleva `4d721ca`, limpio, en las 4 ABIs; símbolos nativos y `proguard.map` dentro;
+> - **los mismos 18 permisos**. Aparte de la versión, el manifiesto solo añade `GuardRelayService`, un servicio
+>   normal y no exportado (no es de primer plano), así que no hay nada nuevo que declarar en Console;
+> - **la actualización 1.9 → 1.9.1** en un emulador desechable (Android 15), con APK de los dos AAB firmados con la
+>   clave de depuración: dos arranques en frío (~0,5 s, sin cierres), con el contacto, los dos mensajes y el PeerID
+>   iguales. Se borró el contacto antes de dar red; después conectó sola, con DHT y relay en los dos nodos;
+> - **la guardia pasada por R8** en el TECNO (60 s, pantalla apagada): HiOS intentó congelarla 12 veces y se
+>   deshicieron las 12.
+>
+> **Lo que no se comprobó:** la guardia durante horas de uso normal, que es donde falló la 1.9, y nada entre dos
+> móviles. El autor decidió publicarla sin esperar a la prueba larga, que se hará con la versión de Play.
 
 ## Listo
 

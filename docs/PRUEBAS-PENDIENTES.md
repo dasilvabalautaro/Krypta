@@ -902,7 +902,7 @@ rondas dicen que no se rompe nada, no que el hueco esté cerrado: eso lo dicen l
 **Qué no prueba:** horas de uso normal, sin enchufar, que es justo donde falló la 1.9. La sonda está en
 `temp/sonda-relevo` (fuera del repositorio).
 
-- [ ] **Repetir las 50 h a batería con el relevo.** El registro de batería lo dice solo: en cada línea, los
+- [ ] **Repetir las 50 h a batería con el relevo**, con la 1.9.1 de Play (decisión del autor, 26 dic). El registro de batería lo dice solo: en cada línea, los
   turnos de guardia tienen que ser casi los que tocaban. En el Diagnóstico, «turno sin entregar, se repite» es el
   relevo haciendo su trabajo; «sin turno, el sistema detuvo la app» es que ha vuelto a fallar.
 

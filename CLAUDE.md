@@ -49,7 +49,9 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   accepted by Play the same day; versionCode 10 (1.8, D-1…D-8 + chat polish, AAR from `5037412`)
   was built on 14 Dec for the fully public release and accepted by Play the same day; its 1.7.1 → 1.8 upgrade checked on an emulator;
   versionCode 11 (1.9, E-1…E-21 + `DeliveryGuard`, DB v11, AAR from `4d721ca`) was built on 23 Dec, its
-  1.8 → 1.9 upgrade checked on an emulator, and accepted by Play the same day.
+  1.8 → 1.9 upgrade checked on an emulator, and accepted by Play the same day;
+  versionCode 12 (1.9.1, fixes only: guard gap, received-image limit, read receipts; same AAR and DB) was built on
+  26 Dec, its 1.9 → 1.9.1 upgrade checked on an emulator, **not uploaded yet**.
   **Open
   blocker**: background delivery fails on phones that freeze processes (TECNO/HiOS; 8 h without a
   WAN cycle on 3–4 Oct; on 18 Oct, with the 12 Oct build, it received only with the app open and
@@ -65,7 +67,7 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   In Krypta since 23 Dec (`DeliveryGuard`, Transsion only, ships in 1.9): 0/720 samples frozen in 14 min
   screen-off, vs 720/720 for Play's 1.8 beside it. **50 h of normal use with 1.9 (24–26 Dec) fail (a)**: the
   guard ran ~18 h, then HiOS froze the app until it was opened, with messages waiting in the mailbox; once
-  frozen nothing of ours can restart it. **Cause confirmed and fixed 26 Dec, unreleased**: in the few ms
+  frozen nothing of ours can restart it. **Cause confirmed and fixed 26 Dec, ships in 1.9.1**: in the few ms
   between two turns no component is executing, so HiOS keeps the freeze and drops the next turn;
   `GuardRelayService` now covers that gap (stress-tested on the TECNO; hours of normal use still owed,
   PRUEBAS §13). No visible battery cost. A call between two phones and (b), other
