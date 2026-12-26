@@ -170,7 +170,10 @@ desacoplados y testeables.
   **Registro de batería (`BatteryLog`, 23 dic 2026)**, para saber lo que cuesta la guardia en
   móviles con la versión de Play. Lo llama cada ciclo WAN, así que no despierta nada. Una vez por
   hora, o al enchufar, lee `SystemHealthManager.takeMyUidSnapshot()` (las cifras propias, sin
-  permisos) y apunta la diferencia con la lectura anterior. Solo mide tramos a batería. Las cuentas
+  permisos) y apunta la diferencia con la lectura anterior. Solo mide tramos a batería: descarta los que
+  tuvieron una carga por medio, que con la app congelada nadie ve, comparando el tiempo a batería con el
+  del tramo. Dice también cuántos turnos de guardia tocaban con la CPU despierta y si el proceso es nuevo:
+  sin eso, una app congelada y una parada se leen igual (26 dic 2026). Las cuentas
   son `BatteryReport`, lógica pura; se guarda en las prefs `krypta_battery` (200 líneas) y se ve y se
   copia en Ajustes → Gasto de batería.
 

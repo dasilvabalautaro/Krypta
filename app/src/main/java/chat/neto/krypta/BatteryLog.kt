@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.Process
 import android.os.SystemClock
 import android.os.health.HealthStats
 import android.os.health.SystemHealthManager
@@ -110,6 +111,9 @@ class BatteryLog internal constructor(
                 microAh = power / 3_600,
                 guardTurns = DeliveryGuard.turns,
                 beats = HeartbeatReceiver.beats,
+                batteryMs = own.measure(UidHealthStats.MEASUREMENT_REALTIME_BATTERY_MS),
+                procElapsedMs = Process.getStartElapsedRealtime(),
+                procUptimeMs = Process.getStartUptimeMillis(),
             )
         }
 

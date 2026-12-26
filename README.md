@@ -24,7 +24,7 @@ cuando el otro está desconectado.
 > metadatos y bordes del protocolo. Se han trabajado todos: casi todos están arreglados, y lo que queda
 > abierto está escrito en ese documento. Los arreglos de la app salen en la 1.9 (aceptada por
 > Google Play el 23 dic 2026). La entrega con la app cerrada **falla** en móviles que congelan procesos (TECNO/HiOS);
-> la 1.9 lleva una medida contra eso, sin probar todavía entre dos móviles.
+> la 1.9 lleva una medida contra eso que aguanta horas y luego se pierde (medido el 24–26 dic).
 > Antes de confiarle nada sensible, lee
 > [lo que Krypta no protege](docs/security-model.md#9-resumen-honesto-de-lo-que-krypta-no-protege).
 
@@ -70,7 +70,7 @@ cuando el otro está desconectado.
 - En algunos móviles (comprobado en Transsion/HiOS), el sistema congela la app en segundo plano
   **aunque se ajuste la batería**: los mensajes no se avisan hasta abrirla (no se pierden: el nodo
   los guarda 7 días) y las llamadas no suenan, quedan como perdidas. La 1.9 intenta evitar el
-  congelado en esos móviles, pero falta medirlo entre dos teléfonos; ver [docs/PLAY-STORE.md](docs/PLAY-STORE.md).
+  congelado en esos móviles y lo consigue durante horas, no siempre (medido el 24–26 dic 2026); ver [docs/PLAY-STORE.md](docs/PLAY-STORE.md).
 
 El detalle, sin rebajas, está en [docs/security-model.md](docs/security-model.md).
 
@@ -209,7 +209,7 @@ internal AI-assisted review on 18 Dec 2026
 and protocol edge cases. All have been worked through: most are fixed, and what stays open is written
 down there. The app-side fixes ship in 1.9 (accepted by Google Play on 23 Dec 2026).
 Delivery with the app closed **fails** on phones that freeze processes (TECNO/HiOS); 1.9 carries a
-countermeasure, not yet tested between two phones.
+countermeasure that holds for hours and then fails (measured 24–26 Dec 2026).
 The infrastructure nodes never see content
 but do see metadata; see [docs/security-model.md](docs/security-model.md) (Spanish) for the full,
 unsoftened threat model.

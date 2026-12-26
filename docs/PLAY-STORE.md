@@ -80,6 +80,10 @@ casillas según se vayan cerrando; lo que está hecho lleva la fecha de verifica
 > **descartado** por decisión del autor. La vía es una «guardia» de receptores propios que evita el
 > congelado: sale en la 1.9 (versionCode 11) y falta repetir (a) con ella. Queda también (b).
 >
+> **Seguimiento, 26 dic 2026.** 50 h de uso normal con la 1.9 en el TECNO: la guardia funcionó unas 18 h y
+> después HiOS congeló la app hasta que alguien la abrió, con mensajes esperando en el buzón. **(a) sigue
+> sin cumplirse** (PRUEBAS §13, 24–26 dic).
+>
 > **Lo que haría retirar o frenar versiones:** que el fallo aparezca fuera de Transsion, o que
 > §19/§20 encuentren un mensaje que no se descifra o que se pierde.
 

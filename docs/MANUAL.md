@@ -300,7 +300,8 @@ añadiste.
   técnico, útil para reportar problemas.
 - **Gasto de batería:** una línea por cada hora sin enchufar, con lo que bajó la
   batería del móvil y lo que Android le atribuye a Krypta. Se guarda solo en el teléfono, unos ocho
-  días; el botón de copiar es la única forma de sacarlo.
+  días; el botón de copiar es la única forma de sacarlo. En móviles Transsion, «guardia 1 de 207» quiere
+  decir que el sistema tuvo la app detenida casi todo ese rato.
 - **📞 Latencia:** mide el *ping* real sobre la red P2P (útil antes de una llamada).
 
 ### 2.13 Preguntas frecuentes
@@ -457,7 +458,7 @@ Fase 8, sin cambios de protocolo (todo ocurre en el dispositivo):
   lo vuelve a sembrar si lleva más de 15 min vencido (D-2, 14 dic 2026).
 - **`DeliveryGuard`** (solo en móviles de Transsion, 23 dic 2026): una cadena de receptores
   propios, siempre uno abierto, porque HiOS no congela una app con un componente en ejecución.
-  Sale en la 1.9 y falta medir la entrega entre dos móviles y la batería.
+  Sale en la 1.9. Medida 50 h (24–26 dic 2026): aguanta horas y luego se pierde hasta abrir la app.
 - La supresión de notificaciones mientras la app está visible se controla con un observer
   de `ProcessLifecycleOwner` **en el hilo principal** (`@Volatile uiVisible`).
 

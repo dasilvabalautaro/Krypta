@@ -2198,3 +2198,12 @@ header. 1.9 and earlier have the problem; it takes a contact to exploit it, beca
 imagen» until it was decoded. `AnimatedImage` had one `fallback` for "still loading" and for "cannot", which was
 true enough in the bubble, where both mean the file card, and false in the viewer, where it is an error message.
 Nobody had reported it: on a fast phone it is a blink. Found by reading the code while porting the viewer to Nyx.
+
+**26 Dec 2026 — the guard that holds for hours, and the log that could not say so.** The first 50 hours of 1.9 on
+the author's TECNO, off the charger. For 18 hours the guard ran every turn it should, a whole night included;
+then HiOS froze the app and it stayed frozen until somebody opened it, 14 hours in the worst case, with messages
+waiting in the mailbox. The 14 and 30 minute tests of 23 December could not have shown it. The battery log
+nearly hid it: it is written by the WAN cycle, which is frozen too, so the worst stretches showed up as one
+long, quiet line. One of them even read "44→99%", because nobody was awake to see the charger. What gave it
+away was counting turns by hand against the CPU's awake time, and the log now does that itself. The likely cause is
+the millisecond between one turn and the next, when no component is running, but nobody has caught it yet.

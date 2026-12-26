@@ -805,12 +805,14 @@ seguidas ni otras marcas. Y es una regla de HiOS 2.0.6: el fabricante puede camb
   - **El latido también espera**: 10,6 s en las dos entregas miradas, por 0,4 s de trabajo. Mientras,
     Android mantiene despierta la CPU por la alarma: 41,6 s en unos 16 min, con 4 latidos. Hay que mirarlo al
     medir la batería. La guardia en sí no toma ningún wake lock.
-- [ ] **Repetir la condición (a) con la versión de Play que lleva la guardia** (la 1.9, versionCode 11,
+- [ ] ❌ **En el uso normal ya falla** (24–26 dic, entrada siguiente); la prueba dirigida espera al arreglo.
+  **Repetir la condición (a) con la versión de Play que lleva la guardia** (la 1.9, versionCode 11,
   aceptada por Play el 23 dic 2026): mensajes
   y una llamada desde otro móvil, con la app cerrada, contestando y rechazando desde la notificación.
   Y horas seguidas, no minutos. Decisión del autor (23 dic): no se instala una build de depuración en
   otro móvil, porque todos usan ya la de Play. La guardia se publica, por tanto, sin esta prueba.
-- [ ] **Medir la batería con el registro de la propia app** (`BatteryLog`), en móviles con la versión de
+- [ ] **Primera medida hecha el 24–26 dic en el TECNO** (entrada siguiente); falta un móvil de otra marca.
+  **Medir la batería con el registro de la propia app** (`BatteryLog`), en móviles con la versión de
   Play. Está en Ajustes → Gasto de batería, con botón de copiar. Pasos: dejar el móvil una noche sin
   enchufar, con Krypta abierta antes de apagar la pantalla, y copiar el registro por la mañana.
   - Lo que decide es **CPU despierta** con la pantalla apagada al 100 %, y el **wake lock** de Krypta,
@@ -820,6 +822,49 @@ seguidas ni otras marcas. Y es una regla de HiOS 2.0.6: el fabricante puede camb
     batterystats` en wake lock (831 ms) y pantalla apagada (330 s). HiOS no rellena los mAh por app, así
     que esa cifra no sale. Por USB, la CPU siempre aparece despierta al 100 %: ahí no vale.
 - [ ] Pedir a Transsion la inclusión en su lista blanca, como tiene Signal.
+
+### ❌ 24–26 dic 2026: 50 h a batería con la 1.9 de Play. **La guardia aguanta horas y luego se pierde**
+
+TECNO del autor, 1.9 de Play, sin enchufar salvo una carga el 25 por la tarde. Datos del registro de
+batería, del Diagnóstico y de `dumpsys`. Con la CPU despierta toca un turno de guardia cada 20 s:
+
+| Tramo | Turnos reales / esperados |
+|---|---|
+| 17 tramos de una hora (18,2 h), la noche del 24 al 25 incluida | 97–106 % |
+| 24 dic 09:11–14:35 | 25 / 87 |
+| 24 dic 19:01–23:26 | 38 / 159 |
+| 25 dic 09:06–10:07 | 28 / 92 |
+| 25 dic 10:07–12:03 | 18 / 93 |
+| 25 dic 12:03–13:41 | 8 / 55 |
+| 25 dic 13:41–16:26 (con la carga) | 1 / 168 |
+| **25 dic 16:26 – 26 dic 06:54** | **1 / 207** |
+
+- **Fue congelado, no muerte.** El proceso es el mismo desde el 25 a las 09:58:41, con 34 s de CPU en 21 h, y
+  el Diagnóstico dice «guardia: 3415s sin turno, el sistema detuvo la app» y, tras la última noche,
+  «4143s sin turno» (en tiempo de CPU despierta).
+- **Una vez perdida, no vuelve sola.** Desde ese arranque, cada tramo del registro se cierra segundos después de
+  abrir la app (`ACTIVITY_RESUMED` a las 12:03:55, 13:41:16, 16:26:29 y 06:54:22). El ciclo WAN que
+  debía reiniciar la guardia está congelado con ella, y HiOS retiene la alarma del latido.
+- **Se retrasaron mensajes de verdad**: 3 esperaban en el buzón al abrir la app el 25 a las 12:03, y otro a las
+  13:01. La condición (a), por tanto, **sigue sin cumplirse** con la guardia puesta.
+- **Dos paradas aparte**: el 24 a las 23:26:58 y el 25 a las 09:58:38 el sistema cerró la app («fully stop …
+  by user request»), que puede ser «Cerrar todo» (§14) o un limpiador. La segunda vez estaba de vuelta a los
+  3 s, lo que tarda el latido que pide `onTaskRemoved`. No explican los tramos congelados.
+- **Batería: no se aprecia lo que cuesta la guardia.** 40 mAh/h la noche con guardia (6,3 h) y 43 mAh/h la noche
+  congelada (14,5 h). Es una noche de cada, y el contador salta de 51 en 51 mAh: un gasto pequeño no se vería.
+  Con guardia y el móvil en reposo, el wake lock de Krypta llega a unos 140 s por hora.
+
+**Causa probable, sin confirmar:** el relevo entre dos turnos. En el logcat del 26 (por USB, pantalla
+encendida) HiOS intenta congelar unas 0,6 veces por segundo, primero congela y a los 2–5 ms lo deshace por
+`executingComponent`. Entre cerrar un turno y abrir el siguiente hay unos milisegundos sin componente en
+ejecución: si el intento cae ahí, nada lo deshace. A ese ritmo saldría una vez cada varias horas de CPU
+despierta, el mismo orden que lo observado. Falta cazar el momento con el `Hiber/` de logcat.
+
+- [ ] **Confirmar la causa** y, si es esa, que dos componentes se solapen en el relevo. Los broadcasts de un
+  proceso van de uno en uno, así que el segundo tiene que ser de otro tipo (un servicio, un job).
+- [x] **El registro decía menos de lo necesario** (corregido el 26 dic, sale en la próxima versión): el tramo
+  «44→99%» mezclaba descarga y carga, y ahora se descarta por el tiempo a batería; cada línea dice cuántos
+  turnos tocaban («guardia 1 de 207») y si el proceso es nuevo, y desde qué hora.
 
 ### DECISIÓN (2 sep 2026): se deja como está, a la espera de más móviles
 El autor decide **no adoptar push por ahora** y tratar el caso del TECNO como
