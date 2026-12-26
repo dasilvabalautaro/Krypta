@@ -41,7 +41,8 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
 - **Product**: text, photos, chunked files (≤ 8 MB), voice notes, animated GIF/stickers, replies,
   copy, voice and video calls, safety number + QR, block, clear/delete chat, `.krbk` backup, app
   lock, notification-content setting, light/dark theme, chat wallpapers (5, code-drawn; default
-  Krypta), in-app help, `FLAG_SECURE` on the chat.
+  Krypta), in-app help, `FLAG_SECURE` on the chat, save a photo/GIF to the gallery from the viewer (26 Dec,
+  after 1.9.1; it and the in-app screenshot each warn the first time that the copy is unencrypted).
 - **Infra**: two VPS run by **4000MSNM S.R.L.** (São Paulo primary, Dallas backup), see Operations.
 - **Status**: Google approved the move to production on 18 Oct 2026. Play has versionCode 7 (1.6,
   protocol v3, uploaded 4 Oct); versionCode 8 (1.7, protocol v4, AAR from `913d8f8`) was built on
@@ -121,7 +122,8 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
 - **Nothing the other side sends names anything on disk** (E-11, 23 Dec 2026): not the `fileId`, not the file
   name. Paths are a hash of (conversation, `fileId`); replacing slashes still let a file called `sent` land
   in the store's own folder. An id that already exists is checked **before** touching the disk: guarding only
-  the row left the content replaceable.
+  the row left the content replaceable. The same for what goes out to the gallery: type from the bytes, name
+  from the date (`Gallery.kt`).
 - **An image's weight says nothing about its size** (24 Dec 2026): a 17 KB PNG decodes to 576 MB and drawing it
   threw on the main thread, on every visit to the chat. Whatever decodes something received checks
   `ImageLimits` against the header first; subsampling does not bound what a GIF costs to decode.
@@ -362,6 +364,7 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
                 KryptaForegroundService, IncomingNotifier (owns every user-facing alert; attached
                 from the Application), KryptaNotifications, SettingsStore (theme,
                 wallpaper, notification content; pure rules in NotificationPrivacy & co.),
+                Gallery (the only `MediaStore` write: photos and own screenshots),
                 HeartbeatReceiver, DeliveryGuard + GuardRelayService (HiOS anti-freeze chain; rules in GuardPolicy),
                 BatteryLog (hourly own-battery log, Ajustes → Gasto de batería; maths in BatteryReport), AppVersion (shown last in Ajustes), BootReceiver, AppLock, DiskFileStore +
                 FileVault, MediaCodec audio/video engines.

@@ -1429,6 +1429,10 @@ Se hace con un solo móvil si el chat ya tiene fotos (propias o recibidas) y alg
      reintenta en vez de abrir el visor.
 6. - [ ] **Captura bloqueada**: con el visor abierto, la captura del sistema sale en negro (hereda
      el `FLAG_SECURE` del chat).
+7. - [ ] **Guardar en galería** (26 dic): el icono de descarga avisa la primera vez de que la copia
+     queda sin cifrar; al aceptar, la foto aparece en Galería › Krypta, y la siguiente se guarda sin
+     preguntar. Con un GIF, la copia se anima en la galería. Con un QR de pago recibido, la app del
+     banco lo lee desde la galería. ⋮ → Capturar pantalla avisa también su primera vez, por separado.
 
 ## 23. Llamadas tras E-19 y E-20 — **PENDIENTE**
 
@@ -1578,6 +1582,12 @@ directa (DCUtR) o se queda en relay.
 ---
 
 ## Verificado en 1 móvil (no requiere el segundo)
+- **Guardar en galería y su aviso (26 dic)**: en un emulador (Android 15, x86_64) contra un nodo local, no
+  en el TECNO. En la foto y en la captura: cancelar no guarda nada y vuelve a avisar, aceptar guarda y la
+  segunda vez no pregunta. El aviso sale por encima del visor y no aparece en la captura, y `screencap`
+  sigue negro con el visor abierto. `SaveToGalleryTest` comprueba en `MediaStore` que se guardan los bytes
+  originales (JPEG y GIF) y que lo que no es una imagen, o mide demasiado, no deja nada. Falta con una
+  foto recibida de verdad y la app de un banco: §22.7.
 - **Límite de tamaño de las imágenes recibidas (24 dic)**: en un emulador (Android 15, x86_64), no en el
   TECNO. `ReceivedImageLimitTest` pinta la burbuja real: sin el arreglo, un PNG de 12000×12000 (17 KB)
   lanza `Canvas: trying to draw too large bitmap`; con él sale «imagen no disponible». Una foto de

@@ -282,6 +282,10 @@ tiene que ser creciente).
 > **Lo que no se comprobó:** la guardia durante horas de uso normal, que es donde falló la 1.9, y nada entre dos
 > móviles. El autor decidió publicarla sin esperar a la prueba larga, que se hará con la versión de Play.
 
+> **Para la siguiente versión, después de la 1.9.1:** «Guardar en galería» en el visor, con aviso también en la
+> captura (26 dic 2026). Sin permisos nuevos. La política de privacidad cambió: hay que **subir a mano** la copia
+> de 4000msnm.com antes de publicarla.
+
 ## Listo
 
 - [x] **Keystore de producción**: `keystore.properties` (git-ignored) relleno y apuntando a

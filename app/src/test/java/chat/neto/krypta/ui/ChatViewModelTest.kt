@@ -2,11 +2,15 @@ package chat.neto.krypta.ui
 
 import android.net.Uri
 import chat.neto.krypta.ConversationAlerts
+import chat.neto.krypta.PhotoGallery
+import chat.neto.krypta.SettingsStore
 import chat.neto.krypta.core.FileStore
 import chat.neto.krypta.core.AssembledFile
 import chat.neto.krypta.core.model.DecodedMessage
 import chat.neto.krypta.core.IncomingFileMeta
 import chat.neto.krypta.core.model.MessageContent
+import chat.neto.krypta.core.model.MessageStatus
+import chat.neto.krypta.data.crypto.KeyPrefs
 import chat.neto.krypta.ui.FakeChatClient.Companion.SELF
 import chat.neto.krypta.ui.FakeChatClient.Companion.contact
 import chat.neto.krypta.ui.FakeChatClient.Companion.message
@@ -21,6 +25,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -44,6 +49,7 @@ class ChatViewModelTest {
     private val chat = FakeChatClient()
     private val alerts = RecordingAlerts()
     private val files = RecordingFileStore()
+    private val gallery = RecordingGallery()
     private lateinit var vm: ChatViewModel
 
     private val ana = contact("ana", "Ana")
@@ -53,7 +59,13 @@ class ChatViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        vm = ChatViewModel(chat, alerts, files, NoPickedContent)
+        vm = ChatViewModel(
+            chat, alerts, files, NoPickedContent, gallery,
+            SettingsStore(object : KeyPrefs {
+                override fun get(key: String): String? = null
+                override fun put(key: String, value: String) = Unit
+            }, appLockEnabled = { false }),
+        )
     }
 
     @After
@@ -83,6 +95,35 @@ class ChatViewModelTest {
         assertTrue("el último de Dani es mío", list[0].previewMine)
         assertNull(list[2].preview)
         assertEquals(0, list[2].unread)
+    }
+
+    // --- Guardar en la galería ---------------------------------------------------------------
+
+    private fun shown(image: ByteArray? = null, file: FileInfo? = null) = DisplayMessage(
+        id = "m", text = "", image = image, file = file, mine = false, status = MessageStatus.DELIVERED,
+    )
+
+    @Test
+    fun `guardar una foto entrega a la galeria los bytes originales`() = runBlocking {
+        val photo = byteArrayOf(1, 2, 3)
+        assertTrue(vm.saveToGallery(shown(image = photo)))
+        assertArrayEquals(photo, gallery.saved.single())
+    }
+
+    @Test
+    fun `guardar un GIF pasa por el almacen que lo descifra`() = runBlocking {
+        files.contents["/vault/a.gif"] = byteArrayOf(7, 8)
+        assertTrue(vm.saveToGallery(shown(file = FileInfo("a.gif", "image/gif", 2, "/vault/a.gif"))))
+        assertArrayEquals(byteArrayOf(7, 8), gallery.saved.single())
+    }
+
+    @Test
+    fun `sin copia que leer o si la galeria falla no se da por guardada`() = runBlocking {
+        assertFalse(vm.saveToGallery(shown(file = FileInfo("a.gif", "image/gif", 2, "/vault/borrado"))))
+        assertFalse(vm.saveToGallery(shown(file = FileInfo("a.gif", "image/gif", 2, null))))
+        assertTrue("sin bytes no se llama a la galería", gallery.saved.isEmpty())
+        gallery.result = false
+        assertFalse(vm.saveToGallery(shown(image = byteArrayOf(1))))
     }
 
     // --- Mensajes y citas --------------------------------------------------------------------
@@ -310,9 +351,16 @@ class ChatViewModelTest {
         override suspend fun onMeta(conversationId: String, fileId: String, meta: IncomingFileMeta): AssembledFile? = null
         override suspend fun onChunk(conversationId: String, fileId: String, index: Int, bytes: ByteArray): AssembledFile? = null
         override suspend fun commit(conversationId: String, fileId: String) {}
-        override suspend fun read(path: String): ByteArray? = null
+        val contents = mutableMapOf<String, ByteArray>()
+        override suspend fun read(path: String): ByteArray? = contents[path]
         override suspend fun saveSent(name: String, bytes: ByteArray): String { saved += name; return "/vault/$name" }
         override suspend fun deleteLocal(conversationId: String, fileId: String, path: String?) {}
+    }
+
+    private class RecordingGallery : PhotoGallery {
+        val saved = mutableListOf<ByteArray>()
+        var result = true
+        override suspend fun save(image: ByteArray): Boolean { saved += image; return result }
     }
 
     /** Ningún test elige nada del sistema: un `Uri` no se puede construir en la JVM. */

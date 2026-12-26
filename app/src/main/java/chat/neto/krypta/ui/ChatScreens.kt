@@ -88,6 +88,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import chat.neto.krypta.GalleryCopy
 import chat.neto.krypta.ScreenSecurity
 import chat.neto.krypta.core.model.Contact
 import chat.neto.krypta.p2p.ChatService
@@ -155,6 +156,9 @@ internal fun ChatScreen(
     var confirmClear by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var captureRequested by remember { mutableStateOf(false) }
+    // Copia a la galería a la espera de que se acepte el aviso (solo la primera vez de cada tipo).
+    var pendingCopy by remember(contact.id) { mutableStateOf<PendingGalleryCopy?>(null) }
+    var savingPhoto by remember { mutableStateOf(false) }
     // Respuesta en curso: el mensaje citado que se adjuntará al siguiente envío, sea del tipo
     // que sea (texto, foto, archivo o nota de voz). Se limpia al enviar o al descartar.
     var replyingTo by remember(contact.id) { mutableStateOf<DisplayMessage?>(null) }
@@ -396,6 +400,31 @@ internal fun ChatScreen(
     // en mensajería, y evita mandar por error una respuesta a un mensaje que ya no querías.
     BackHandler(enabled = replyingTo != null) { replyingTo = null }
 
+    // Las dos salidas a la galería (⋮ → Capturar pantalla y «Guardar» del visor) pasan por aquí:
+    // la primera vez de cada una avisa de que la copia queda sin cifrar, y sin aceptar no se hace.
+    val copyToGallery = { kind: GalleryCopy, copy: () -> Unit ->
+        if (viewModel.needsGalleryNotice(kind)) pendingCopy = PendingGalleryCopy(kind, copy) else copy()
+    }
+    // En el ámbito del chat y no en el del visor: cerrarlo a medias no debe comerse el resultado.
+    val savePhoto = { message: DisplayMessage ->
+        if (!savingPhoto) {
+            savingPhoto = true
+            scope.launch {
+                try {
+                    val saved = viewModel.saveToGallery(message)
+                    Toast.makeText(
+                        context,
+                        if (saved) "Guardada en Galería › Krypta" else "No se pudo guardar la imagen",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } finally {
+                    savingPhoto = false
+                }
+            }
+        }
+        Unit
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         topBar = {
@@ -455,7 +484,10 @@ internal fun ChatScreen(
                             DropdownMenuItem(
                                 text = { Text("Capturar pantalla") },
                                 leadingIcon = { Icon(KryptaImageIcon, contentDescription = null) },
-                                onClick = { showMenu = false; captureRequested = true },
+                                onClick = {
+                                    showMenu = false
+                                    copyToGallery(GalleryCopy.SCREENSHOT) { captureRequested = true }
+                                },
                             )
                             DropdownMenuItem(
                                 text = { Text(if (contact.blocked) "Desbloquear" else "Bloquear") },
@@ -794,8 +826,21 @@ internal fun ChatScreen(
                         viewingId = null
                     }
                 },
+                onSave = { copyToGallery(GalleryCopy.PHOTO) { savePhoto(viewed) } },
             )
         }
+    }
+    // Después del visor: su ventana tiene que quedar encima de la de la foto.
+    pendingCopy?.let { pending ->
+        GalleryNoticeDialog(
+            kind = pending.kind,
+            onConfirm = {
+                pendingCopy = null
+                viewModel.galleryNoticeAccepted(pending.kind)
+                pending.copy()
+            },
+            onDismiss = { pendingCopy = null },
+        )
     }
 
     if (confirmClear) {
@@ -825,6 +870,31 @@ internal fun ChatScreen(
             onDismiss = { confirmDelete = false },
         )
     }
+}
+
+/** Copia pedida que espera a que se acepte su aviso. */
+private class PendingGalleryCopy(val kind: GalleryCopy, val copy: () -> Unit)
+
+/**
+ * Aviso previo a la primera copia en la galería. Lo que se guarda ahí ya no lo protege Krypta, y el
+ * mensaje de «guardada» llega tarde para decirlo.
+ */
+@Composable
+internal fun GalleryNoticeDialog(kind: GalleryCopy, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val photo = kind == GalleryCopy.PHOTO
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (photo) "¿Guardar en la galería?" else "¿Guardar la captura en la galería?") },
+        text = {
+            Text(
+                (if (photo) "Esta copia se guarda sin cifrar en Galería › Krypta. "
+                else "La captura se guarda sin cifrar en Galería › Krypta, con los mensajes que se ven. ") +
+                    "Otras apps podrían verla o subirla a la nube, y no se borra al borrar el chat.",
+            )
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(if (photo) "Guardar" else "Capturar") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
 }
 
 /**

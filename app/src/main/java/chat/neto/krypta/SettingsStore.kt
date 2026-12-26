@@ -10,8 +10,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Las preferencias de la UI que son puramente locales: tema, fondo del chat y contenido de los
- * avisos. Viven en `krypta_settings`, el mismo fichero en el que `Libp2pNode` guarda el nodo
+ * Las preferencias de la UI que son puramente locales: tema, fondo del chat, contenido de los
+ * avisos y qué avisos de copia a la galería ya se aceptaron. Viven en `krypta_settings`, el mismo fichero en el que `Libp2pNode` guarda el nodo
  * bootstrap y el mDNS (claves distintas), y [AppLock] su bloqueo.
  *
  * Hasta el 14 dic 2026 eran tres `object` con la misma forma (`ThemePreference`,
@@ -76,6 +76,12 @@ class SettingsStore internal constructor(
     /** Lo que un aviso enseña de verdad ahora mismo, con el bloqueo de la app tenido en cuenta. */
     fun effectiveNotificationContent(): NotificationContent =
         NotificationPrivacy.effective(_notificationContent.value, appLockEnabled())
+
+    /** Si aún hay que avisar de que la copia sale sin cifrar, antes de la primera de [copy]. */
+    fun needsGalleryNotice(copy: GalleryCopy): Boolean = prefs.get(copy.noticeKey) == null
+
+    /** El usuario leyó el aviso y siguió adelante; cancelarlo no cuenta y se vuelve a enseñar. */
+    fun galleryNoticeAccepted(copy: GalleryCopy) = prefs.put(copy.noticeKey, "1")
 
     internal companion object {
         const val FILE = "krypta_settings"

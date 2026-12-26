@@ -2,6 +2,8 @@ package chat.neto.krypta
 
 import chat.neto.krypta.data.crypto.KeyPrefs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** [SettingsStore] sobre un fichero de preferencias en memoria. */
@@ -63,6 +65,20 @@ class SettingsStoreTest {
         assertEquals(ThemeMode.SYSTEM, store.themeMode.value)
         assertEquals(ChatWallpaperPreference.DEFAULT, store.wallpaper.value)
         assertEquals(NotificationContent.NAME_AND_MESSAGE, store.notificationContent.value)
+    }
+
+    @Test
+    fun `el aviso de la galeria se da una vez por tipo de copia y sobrevive al reinicio`() {
+        val prefs = MapPrefs()
+        val store = SettingsStore(prefs, appLockEnabled = { false })
+        assertTrue(store.needsGalleryNotice(GalleryCopy.PHOTO))
+        assertTrue("preguntar no es aceptar", store.needsGalleryNotice(GalleryCopy.PHOTO))
+
+        store.galleryNoticeAccepted(GalleryCopy.PHOTO)
+
+        val again = SettingsStore(prefs, appLockEnabled = { false })
+        assertFalse(again.needsGalleryNotice(GalleryCopy.PHOTO))
+        assertTrue("la captura expone más: avisa aparte", again.needsGalleryNotice(GalleryCopy.SCREENSHOT))
     }
 
     @Test

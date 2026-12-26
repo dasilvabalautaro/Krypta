@@ -2216,3 +2216,11 @@ sooner or later an attempt landed in it, and the log showed the dropped turn and
 from the same code: a service with an order half done counts as executing too, and starting one's own service is
 never restricted. It could not be a second receiver, because Android delivers a process's broadcasts one at a time.
 The heartbeat had the same gap when it closed, and nobody had looked there.
+
+**26 Dec 2026 — the QR nobody could get out of the viewer.** Somebody receives a payment QR, opens it full screen
+and cannot screenshot it: the viewer inherits the chat's `FLAG_SECURE`. Lifting the flag there was the obvious
+request and the wrong fix, since it would also let other apps record or cast every photo. The viewer now saves the
+original file to the gallery instead, which a bank app reads better than a screenshot anyway. Writing its warning
+showed that the in-app screenshot, there since August, had never given one: it only said «Captura guardada», and
+that the copy is unencrypted was in the help, for whoever went looking. Both now say it before the first copy, each
+on its own, because a loose photo and a whole conversation are not the same thing to give away.

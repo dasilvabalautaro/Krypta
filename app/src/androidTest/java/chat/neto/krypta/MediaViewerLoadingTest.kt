@@ -60,7 +60,7 @@ class MediaViewerLoadingTest {
         compose.setContent {
             KryptaTheme {
                 CompositionLocalProvider(LocalAttachmentReader provides { content.await() }) {
-                    MediaViewer(message, author = "Prueba", onDismiss = {}, onReply = null)
+                    MediaViewer(message, author = "Prueba", onDismiss = {}, onReply = null, onSave = {})
                 }
             }
         }

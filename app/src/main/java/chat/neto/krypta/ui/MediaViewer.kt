@@ -63,11 +63,14 @@ import androidx.compose.ui.unit.min
  *   más allá de sus bordes. **Doble toque** amplía en el punto tocado o vuelve al tamaño normal.
  * - Sin ampliar, **arrastrar hacia arriba o abajo** la descarta (el fondo se aclara conforme se
  *   aleja); atrás y ✕ también cierran.
- * - Un **toque** muestra u oculta la barra de arriba (autor, fecha y «Responder»).
+ * - Un **toque** muestra u oculta la barra de arriba (autor, fecha, «Guardar» y «Responder»).
  *
  * Es un `Dialog` y no una pantalla de la navegación: así hereda el `FLAG_SECURE` del chat
  * ([DialogProperties.securePolicy] es `Inherit` de serie), y la foto en claro no sale de la
  * memoria del chat — se pinta con el mismo bitmap de [LocalImageCache], sin escribirla a disco.
+ *
+ * [onSave] copia la imagen original a la galería, sin cifrar. Es la única forma de sacarla de aquí
+ * (la captura del sistema está bloqueada), y siempre a petición; el aviso lo da `ChatScreen`.
  *
  * [onReply] null oculta «Responder» (contacto bloqueado: no hay barra de entrada a la que volver).
  */
@@ -77,6 +80,7 @@ internal fun MediaViewer(
     author: String,
     onDismiss: () -> Unit,
     onReply: (() -> Unit)?,
+    onSave: () -> Unit,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -250,6 +254,12 @@ internal fun MediaViewer(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color.White.copy(alpha = 0.8f),
                                 )
+                            }
+                        }
+                        // Solo si hay algo que guardar: ni mientras decodifica ni si no se pudo abrir.
+                        if (image is DecodedImage.Ready || (image == null && message.file?.localPath != null)) {
+                            IconButton(onClick = onSave) {
+                                Icon(KryptaDownloadIcon, contentDescription = "Guardar en galería", tint = Color.White)
                             }
                         }
                         if (onReply != null) {

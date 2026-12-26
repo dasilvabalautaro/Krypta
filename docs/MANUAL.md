@@ -145,6 +145,11 @@ la primera vez (¿y si alguien te dio un PeerID falso?). Para cerrar ese hueco:
   para ampliar, arrastrar para recorrerla, la flecha ↩ de arriba para responderle, y atrás o
   deslizarla arriba/abajo para cerrar. Se pinta desde la memoria del chat, sin copia en claro
   en disco, y la pantalla sigue protegida contra capturas como el resto del chat.
+- **Guardar una foto o un GIF en la galería:** con la imagen abierta, el icono de descarga de
+  arriba. Copia el archivo tal como llegó en *Galería › Krypta*. **Esa copia queda sin cifrar**:
+  otras apps podrían verla o subirla a la nube, y no se borra al borrar el mensaje o el chat. La
+  app lo avisa la primera vez, igual que la primera **⋮ → Capturar pantalla**; si cancelas, no se
+  guarda nada.
 - **Archivos:** botón de clip → *Archivo*. Límite actual: **8 MB** (offline, vía buzón, el
   límite práctico ronda los ~5 MB por las cuotas del buzón).
 - **Notas de voz:** mantén pulsado el icono del micrófono para grabar (suéltalo para

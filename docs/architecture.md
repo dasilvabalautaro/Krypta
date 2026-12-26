@@ -298,6 +298,15 @@ desacoplados y testeables.
     imagen). Nota para depurar: `adb shell screencap` sirve en todas las pantallas **menos el
     chat**; ahí sale negro — usa `uiautomator dump` (lee el árbol de accesibilidad, no se ve
     afectado) o la captura propia.
+  - **Guardar en la galería** (26 dic 2026,
+    [Gallery.kt](../app/src/main/java/chat/neto/krypta/Gallery.kt)): el visor copia la foto o el GIF
+    a `Pictures/Krypta` con los bytes originales, sin recomprimir, porque el caso que lo pidió es un QR.
+    Va así y no quitando `FLAG_SECURE` en el visor, que abriría también la grabación, la proyección y
+    la miniatura de recientes. `Gallery.write` es la única escritura en `MediaStore` y la comparte la
+    captura propia. El tipo se saca de los primeros bytes (`GalleryImageType`), no del mime ni del nombre que mandó
+    el otro extremo, y lo que supera `ImageLimits` no se guarda. Las dos salidas pasan por
+    `copyToGallery` en `ChatScreen`, que enseña `GalleryNoticeDialog` la primera vez de **cada una**
+    (`SettingsStore.needsGalleryNotice`): no exponen lo mismo. Cancelar no cuenta como aceptado.
   - **Chat** (UI-3): barra con avatar + "en línea"; burbujas con **cola triangular** (14 dic
     2026, `BubbleShape` en `MessageBubble.kt`: tres esquinas redondeadas y la cola del icono del
     launcher, abajo a la izquierda las ajenas y a la derecha las propias, en todas las burbujas),

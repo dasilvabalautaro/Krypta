@@ -1,19 +1,13 @@
 package chat.neto.krypta
 
 import android.app.Activity
-import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
-import android.os.Environment
-import android.provider.MediaStore
 import android.view.WindowManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Bloqueo de captura y grabación de pantalla **de la pantalla de chat**, y la única vía que
@@ -62,9 +56,7 @@ object ScreenSecurity {
      * Captura la pantalla actual y la guarda en la galería (`Pictures/Krypta`). Devuelve la
      * URI o el error. El dibujo va en el hilo principal (es la jerarquía de vistas viva) y la
      * compresión/escritura en E/S.
-     *
-     * No se necesita permiso de almacenamiento: se escribe por `MediaStore` con `RELATIVE_PATH`
-     * dentro de la colección de la app.
+     * La escritura, sin permiso de almacenamiento, es la de [Gallery].
      */
     suspend fun captureToGallery(activity: Activity): Result<Uri> = runCatching {
         val bitmap = withContext(Dispatchers.Main) { draw(activity) }
@@ -85,32 +77,8 @@ object ScreenSecurity {
         return bitmap
     }
 
-    private fun save(context: Context, bitmap: Bitmap): Uri {
-        val name = "Krypta_" +
-            SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".png"
-        val resolver = context.contentResolver
-        val pending = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, name)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Krypta")
-            // IS_PENDING: la galería no enseña el archivo hasta que está entero.
-            put(MediaStore.Images.Media.IS_PENDING, 1)
+    private fun save(context: Context, bitmap: Bitmap): Uri =
+        Gallery.write(context, GalleryImageType.PNG) { out ->
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) { "no se pudo comprimir" }
         }
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, pending)
-            ?: error("la galería no aceptó el archivo")
-        try {
-            resolver.openOutputStream(uri)?.use { out ->
-                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) { "no se pudo comprimir" }
-            } ?: error("no se pudo abrir el destino")
-            resolver.update(
-                uri,
-                ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) },
-                null, null,
-            )
-            return uri
-        } catch (e: Throwable) {
-            runCatching { resolver.delete(uri, null, null) } // no dejes una entrada a medias
-            throw e
-        }
-    }
 }

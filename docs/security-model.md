@@ -451,8 +451,13 @@ Notas:
 - `android:allowBackup="false"`: nada de esto sube a Google Drive. La única copia es el `.krbk`.
 - **`FLAG_SECURE` en la pantalla de chat**: sin capturas, sin grabación, sin miniatura en
   recientes, sin proyección a pantallas no seguras. Solo en el chat, que es donde está el
-  contenido. Una captura que el usuario haga desde el propio chat sale del ámbito E2EE, y así
-  se dice en la ayuda.
+  contenido.
+- **Lo que el usuario saca a la galería deja de estar protegido**: una captura hecha con ⋮ →
+  Capturar pantalla y, desde el 26 dic 2026, una foto o GIF guardado desde el visor. Son archivos
+  **en claro** en `Pictures/Krypta`: los lee cualquier app con acceso a las fotos, los puede subir una
+  copia en la nube, y no se borran con el chat ni al desinstalar. La app lo avisa antes de la primera
+  copia de cada tipo y no guarda nada sin que se pida. El nombre del archivo lleva solo la fecha en
+  que se guardó, y su tipo sale de los bytes, no de lo que diga el remitente.
 - **Los avisos sacan texto de la app** (documentado el 12 oct 2026, O-4 de
   [AUDITORIA-2026-10-12.md](AUDITORIA-2026-10-12.md)). Un aviso de mensaje lleva, por defecto, el
   nombre del contacto y el **texto descifrado**, y lo que se entrega al `NotificationManager` ya

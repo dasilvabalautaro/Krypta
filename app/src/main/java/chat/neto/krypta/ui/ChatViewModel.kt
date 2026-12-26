@@ -3,6 +3,9 @@ package chat.neto.krypta.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import chat.neto.krypta.ConversationAlerts
+import chat.neto.krypta.GalleryCopy
+import chat.neto.krypta.PhotoGallery
+import chat.neto.krypta.SettingsStore
 import chat.neto.krypta.core.model.Contact
 import chat.neto.krypta.core.model.MessageContent
 import chat.neto.krypta.core.model.MessageStatus
@@ -85,6 +88,8 @@ class ChatViewModel @Inject constructor(
     private val alerts: ConversationAlerts,
     private val files: chat.neto.krypta.core.FileStore,
     private val picked: PickedContent,
+    private val gallery: PhotoGallery,
+    private val settings: SettingsStore,
 ) : ViewModel() {
 
     /**
@@ -92,6 +97,20 @@ class ChatViewModel @Inject constructor(
      * no lee ficheros: los pide aquí y descifra el almacén.
      */
     suspend fun readAttachment(path: String): ByteArray? = runCatching { files.read(path) }.getOrNull()
+
+    /** Si hay que avisar de que la copia sale sin cifrar antes de hacerla. */
+    fun needsGalleryNotice(copy: GalleryCopy): Boolean = settings.needsGalleryNotice(copy)
+
+    fun galleryNoticeAccepted(copy: GalleryCopy) = settings.galleryNoticeAccepted(copy)
+
+    /**
+     * Copia **sin cifrar** la foto o el GIF de [message] en la galería del móvil. La de Krypta no
+     * cambia. False si no había imagen que leer o no se pudo escribir.
+     */
+    suspend fun saveToGallery(message: DisplayMessage): Boolean {
+        val bytes = message.image ?: message.file?.localPath?.let { readAttachment(it) } ?: return false
+        return gallery.save(bytes)
+    }
 
     val contacts: StateFlow<List<Contact>> =
         chat.observeContacts().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

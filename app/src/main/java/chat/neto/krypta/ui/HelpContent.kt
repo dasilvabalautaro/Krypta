@@ -127,6 +127,16 @@ object HelpContent {
         ),
         HelpItem(
             category = "Mensajes y llamadas",
+            question = "¿Cómo guardo una foto en la galería?",
+            answer = "Ábrela en grande y toca el icono de descarga de arriba. Se guarda en " +
+                "Galería › Krypta tal como llegó, útil por ejemplo para un código QR. Esa copia " +
+                "queda sin cifrar: otras apps podrían verla o subirla a la nube, y no se borra " +
+                "al borrar el mensaje o el chat. Krypta te lo recuerda la primera vez y nunca " +
+                "guarda nada por su cuenta. La foto del chat sigue cifrada, y a la otra persona " +
+                "no se le avisa.",
+        ),
+        HelpItem(
+            category = "Mensajes y llamadas",
             question = "¿Puedo enviar GIF, stickers o emoji grandes desde el teclado?",
             answer = "Sí. Abre la pestaña de GIF o de stickers de tu teclado y toca el que " +
                 "quieras: los GIF llegan animados y los stickers conservan su fondo " +
