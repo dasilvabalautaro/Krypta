@@ -854,17 +854,57 @@ batería, del Diagnóstico y de `dumpsys`. Con la CPU despierta toca un turno de
   congelada (14,5 h). Es una noche de cada, y el contador salta de 51 en 51 mAh: un gasto pequeño no se vería.
   Con guardia y el móvil en reposo, el wake lock de Krypta llega a unos 140 s por hora.
 
-**Causa probable, sin confirmar:** el relevo entre dos turnos. En el logcat del 26 (por USB, pantalla
+**Causa probable** (confirmada ese mismo día, entrada siguiente): el relevo entre dos turnos. En el logcat del 26 (por USB, pantalla
 encendida) HiOS intenta congelar unas 0,6 veces por segundo, primero congela y a los 2–5 ms lo deshace por
 `executingComponent`. Entre cerrar un turno y abrir el siguiente hay unos milisegundos sin componente en
 ejecución: si el intento cae ahí, nada lo deshace. A ese ritmo saldría una vez cada varias horas de CPU
 despierta, el mismo orden que lo observado. Falta cazar el momento con el `Hiber/` de logcat.
 
-- [ ] **Confirmar la causa** y, si es esa, que dos componentes se solapen en el relevo. Los broadcasts de un
-  proceso van de uno en uno, así que el segundo tiene que ser de otro tipo (un servicio, un job).
+- [x] **Confirmar la causa** y, si es esa, que dos componentes se solapen en el relevo. Hecho el 26 dic.
 - [x] **El registro decía menos de lo necesario** (corregido el 26 dic, sale en la próxima versión): el tramo
   «44→99%» mezclaba descarga y carga, y ahora se descarta por el tiempo a batería; cada línea dice cuántos
   turnos tocaban («guardia 1 de 207») y si el proceso es nuevo, y desde qué hora.
+
+### ✅ 26 dic 2026: causa confirmada y hueco cerrado. **Falta medirlo durante horas**
+
+**La causa**, leída en el propio móvil (`tran_usf.jar` y `services.jar`, HiOS 2.0.6 de `hiber.json`). En el
+hueco entre dos turnos pasan dos cosas, y cada una basta para perder la guardia:
+1. HiOS congela y **después** mira, una sola vez, si hay un componente en ejecución
+   (`checkExecutingCmpFrozen`). Si no lo hay, la deja congelada y no vuelve a mirar.
+2. Un broadcast que se entrega a una app congelada **se descarta** (`checkReceiverIfRestricted`; en logcat,
+   «broadcast restricted queue.uid=…»). El turno siguiente no llega nunca y la cadena se rompe.
+
+**El arreglo**: `GuardRelayService`, un servicio con una orden a medias desde antes de cerrar un receptor hasta
+que se abre el siguiente. HiOS también lo cuenta como componente en ejecución, nunca restringe un
+`startService` de la app a sí misma y, si está congelada, eso la descongela (`bumpService`). Si el turno no
+llega en 500 ms se manda otro. El latido se cierra por la misma vía, porque dejaba el mismo hueco.
+
+**Medido** en el TECNO por USB, con turnos de 20 ms (salvo donde se dice) para que el hueco se repita miles de
+veces. «Intentos» son las veces que HiOS la congeló:
+
+| | Rondas | Acaba congelada | Intentos | Deshechos |
+|---|---|---|---|---|
+| Sonda, sin relevo (una con turnos de 200 ms) | 5 | **4 de 5**, a los 25–107 s de abrirla | 101 | 97 |
+| Sonda, con relevo (una con turnos de 200 ms) | 5 de 60 s | **0 de 5** | 113 | 113 |
+| Krypta prueba, relevo anulado (control) | 1 | **sí**, a los 18 s de abrirla | 4 | 3 |
+| Krypta prueba, con relevo, pantalla encendida | 1 de 60 s | no | 32 | 32 |
+| Krypta prueba, con relevo, pantalla apagada | 1 de 60 s | no | 23 | 23 |
+| Krypta prueba **tal cual** (turnos de 20 s), pantalla apagada | 45 s y 280 s | no | 128 | 128 |
+
+HiOS descartó un turno en cada ronda que acabó congelada, y en tres de las que llevaban relevo, donde se repitió
+y la cadena siguió.
+
+En la ronda de 280 s entró también el latido, y el proceso siguió siendo el mismo. Con turnos de 20 s esas dos
+rondas dicen que no se rompe nada, no que el hueco esté cerrado: eso lo dicen las de 20 ms. Una ronda anterior de
+390 s se descartó porque la app seguía en primer plano y HiOS no intentó congelarla ni una vez.
+**Una ronda sin intentos no cuenta**: hay que mirar siempre cuántos hubo.
+
+**Qué no prueba:** horas de uso normal, sin enchufar, que es justo donde falló la 1.9. La sonda está en
+`temp/sonda-relevo` (fuera del repositorio).
+
+- [ ] **Repetir las 50 h a batería con el relevo.** El registro de batería lo dice solo: en cada línea, los
+  turnos de guardia tienen que ser casi los que tocaban. En el Diagnóstico, «turno sin entregar, se repite» es el
+  relevo haciendo su trabajo; «sin turno, el sistema detuvo la app» es que ha vuelto a fallar.
 
 ### DECISIÓN (2 sep 2026): se deja como está, a la espera de más móviles
 El autor decide **no adoptar push por ahora** y tratar el caso del TECNO como

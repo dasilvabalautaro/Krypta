@@ -2207,3 +2207,12 @@ nearly hid it: it is written by the WAN cycle, which is frozen too, so the worst
 long, quiet line. One of them even read "44→99%", because nobody was awake to see the charger. What gave it
 away was counting turns by hand against the CPU's awake time, and the log now does that itself. The likely cause is
 the millisecond between one turn and the next, when no component is running, but nobody has caught it yet.
+
+**26 Dec 2026 — the gap, caught in half an hour instead of in days.** The guard failed once every several hours, so
+waiting to see it would have taken days. Two things avoided that. The freezer's own code, read off the phone, showed
+what it does: it freezes first, asks once whether anything is executing, and throws away any broadcast addressed
+to a frozen app. And a probe with turns of 20 ms instead of 20 s went through the gap thousands of times a minute;
+sooner or later an attempt landed in it, and the log showed the dropped turn and the freeze that stayed. The fix came
+from the same code: a service with an order half done counts as executing too, and starting one's own service is
+never restricted. It could not be a second receiver, because Android delivers a process's broadcasts one at a time.
+The heartbeat had the same gap when it closed, and nobody had looked there.

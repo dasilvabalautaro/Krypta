@@ -65,8 +65,10 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   In Krypta since 23 Dec (`DeliveryGuard`, Transsion only, ships in 1.9): 0/720 samples frozen in 14 min
   screen-off, vs 720/720 for Play's 1.8 beside it. **50 h of normal use with 1.9 (24–26 Dec) fail (a)**: the
   guard ran ~18 h, then HiOS froze the app until it was opened, with messages waiting in the mailbox; once
-  frozen nothing of ours can restart it. Likely cause, unconfirmed: the few ms between two turns with no
-  component executing (PRUEBAS §13). No visible battery cost. A call between two phones and (b), other
+  frozen nothing of ours can restart it. **Cause confirmed and fixed 26 Dec, unreleased**: in the few ms
+  between two turns no component is executing, so HiOS keeps the freeze and drops the next turn;
+  `GuardRelayService` now covers that gap (stress-tested on the TECNO; hours of normal use still owed,
+  PRUEBAS §13). No visible battery cost. A call between two phones and (b), other
   brands, are still open. Publishing without the project's own conditions (a)/(b) is written down as a
   decision in PLAY-STORE.md (D-4), **confirmed by the author as written on 14 Dec 2026**: it
   commits to fixing D-1/D-2 before re-measuring §13, then (a), (b), and §19/§20 before any new
@@ -142,6 +144,10 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
   keeps one open for 20 s at a time, so any other receiver of ours can wait that long (17 s measured
   23 Dec 2026). Nothing the user is waiting for may be a broadcast: the answer/decline buttons go to
   `KryptaForegroundService`.
+- **HiOS freezes first and checks afterwards, once** (26 Dec 2026), and it drops a broadcast delivered to a frozen
+  app: a millisecond with nothing executing loses the guard for good. Every receiver of ours that uses `goAsync()`
+  calls `DeliveryGuard.opened()` and closes with `DeliveryGuard.finish()`, never a bare `pending.finish()`. To
+  test a rare gap, shorten the period (20 ms turns) instead of waiting hours, and run the control too.
 - **What is written by our own cycle cannot see its own absence** (26 Dec 2026): frozen for 14 h, the battery
   log showed one quiet line. Compare what happened with what was due (turns per CPU-awake time), and measure a
   freeze fix over hours of normal use: 30 min passed.
@@ -354,7 +360,7 @@ Each of these cost a live failure or a wrong fix once. The story behind each is 
                 KryptaForegroundService, IncomingNotifier (owns every user-facing alert; attached
                 from the Application), KryptaNotifications, SettingsStore (theme,
                 wallpaper, notification content; pure rules in NotificationPrivacy & co.),
-                HeartbeatReceiver, DeliveryGuard (HiOS anti-freeze chain; rules in GuardPolicy),
+                HeartbeatReceiver, DeliveryGuard + GuardRelayService (HiOS anti-freeze chain; rules in GuardPolicy),
                 BatteryLog (hourly own-battery log, Ajustes → Gasto de batería; maths in BatteryReport), BootReceiver, AppLock, DiskFileStore +
                 FileVault, MediaCodec audio/video engines.
 :core           Pure domain: interfaces (ISignalingService, MessageRepository, ContactRepository,

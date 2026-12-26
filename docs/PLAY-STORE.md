@@ -82,7 +82,8 @@ casillas según se vayan cerrando; lo que está hecho lleva la fecha de verifica
 >
 > **Seguimiento, 26 dic 2026.** 50 h de uso normal con la 1.9 en el TECNO: la guardia funcionó unas 18 h y
 > después HiOS congeló la app hasta que alguien la abrió, con mensajes esperando en el buzón. **(a) sigue
-> sin cumplirse** (PRUEBAS §13, 24–26 dic).
+> sin cumplirse** (PRUEBAS §13, 24–26 dic). Ese mismo día se confirmó la causa, el hueco entre dos turnos, y se
+> cerró con `GuardRelayService`. Va en la versión siguiente a la 1.9; (a) hay que repetirla con ella.
 >
 > **Lo que haría retirar o frenar versiones:** que el fallo aparezca fuera de Transsion, o que
 > §19/§20 encuentren un mensaje que no se descifra o que se pierde.

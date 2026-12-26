@@ -163,6 +163,12 @@ desacoplados y testeables.
     `uptimeMillis`, que se para con la CPU dormida). Lo que le pase sale en el Diagnóstico
     («guardia: …»), por `ChatService.note`.
   - No toma wake lock ni usa la red.
+  - **El relevo (`GuardRelayService`, 26 dic 2026)** tapa los milisegundos entre un receptor y el siguiente,
+    donde la 1.9 perdía la guardia a las horas: HiOS congelaba ahí y descartaba el turno. Es un servicio con una
+    orden a medias: cada vuelta pide la siguiente antes de volver, hasta que un receptor se abre. Si el turno no
+    llega en 500 ms lo repite, y a los 5 s se rinde y queda para el ciclo WAN (`GuardPolicy.relayStep`).
+  - Todo receptor nuestro con `goAsync()` avisa con `DeliveryGuard.opened()` y se cierra con
+    `DeliveryGuard.finish()`, no con `pending.finish()`. Hoy son la guardia y el latido.
   - **Ocupa la cola de broadcasts del proceso**, que Android entrega de uno en uno: cualquier otro
     receptor nuestro puede esperar hasta 20 s. Por eso contestar y rechazar una llamada son
     `PendingIntent.getForegroundService` y no un receptor. El latido sí espera.

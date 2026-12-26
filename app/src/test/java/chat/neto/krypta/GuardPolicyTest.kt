@@ -1,5 +1,6 @@
 package chat.neto.krypta
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,5 +31,29 @@ class GuardPolicyTest {
     @Test
     fun `el turno cabe con holgura en los 60 s que Android da a un broadcast`() {
         assertTrue(GuardPolicy.TURN_MS <= 30_000L)
+    }
+
+    @Test
+    fun `el relevo acaba en cuanto se abre un receptor, aunque ya tocara repetir`() {
+        assertEquals(RelayStep.DONE, GuardPolicy.relayStep(false, 99_000, 1_000, 1_000))
+    }
+
+    @Test
+    fun `un turno que no llega se repite, y el plazo del siguiente cuenta desde el repetido`() {
+        val t = 1_000L
+        assertEquals(RelayStep.WAIT, GuardPolicy.relayStep(true, t + GuardPolicy.RESEND_MS, t, t))
+        val repetido = t + GuardPolicy.RESEND_MS + 1
+        assertEquals(RelayStep.RESEND, GuardPolicy.relayStep(true, repetido, t, t))
+        assertEquals(RelayStep.WAIT, GuardPolicy.relayStep(true, repetido + 1, t, repetido))
+    }
+
+    @Test
+    fun `el relevo se rinde aunque siga repitiendo, y mucho antes de los 20 s de un servicio`() {
+        val t = 1_000L
+        val tarde = t + GuardPolicy.RELAY_MAX_MS + 1
+        assertEquals(RelayStep.GIVE_UP, GuardPolicy.relayStep(true, tarde, t, tarde - 1))
+        assertTrue(GuardPolicy.RELAY_MAX_MS <= 10_000L)
+        // Da tiempo a repetir el turno varias veces antes de rendirse.
+        assertTrue(GuardPolicy.RELAY_MAX_MS >= 5 * GuardPolicy.RESEND_MS)
     }
 }

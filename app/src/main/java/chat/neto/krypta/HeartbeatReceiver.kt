@@ -29,6 +29,7 @@ class HeartbeatReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         beats++
+        DeliveryGuard.opened()
         // goAsync + wakelock: mantiene CPU y ventana de red mientras se retira el buzón.
         val pending = goAsync()
         val wakeLock = context.getSystemService(PowerManager::class.java)
@@ -52,7 +53,8 @@ class HeartbeatReceiver : BroadcastReceiver() {
                 chat.pollOnce()
             } finally {
                 if (wakeLock.isHeld) runCatching { wakeLock.release() }
-                pending.finish()
+                // No `pending.finish()` a secas: en HiOS dejaría un hueco hasta el siguiente turno.
+                DeliveryGuard.finish(context, pending)
             }
         }
     }

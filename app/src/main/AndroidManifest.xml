@@ -95,6 +95,10 @@
         <receiver
             android:name=".DeliveryGuard"
             android:exported="false" />
+        <!-- Y su relevo: cubre los milisegundos entre un receptor y el siguiente. -->
+        <service
+            android:name=".GuardRelayService"
+            android:exported="false" />
 
         <!-- Para abrir archivos recibidos con otra app (visor de PDF, etc.) sin exponer rutas. -->
         <provider
