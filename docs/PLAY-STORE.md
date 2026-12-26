@@ -106,7 +106,7 @@ tiene que ser creciente).
 | 9           | 1.7.1       | 12 dic 2026  | **subido a Play** (aceptado el 12 dic, lo confirma el autor) — mismo código que la 1.7 (solo cambia la versión), tras la aprobación de Google |
 | 10          | 1.8         | 14 dic 2026  | **subido a Play** (aceptado el 14 dic, lo confirma el autor) — salida totalmente pública. D-1…D-8 (plazos en Go, latido, staging, ids que no se reescriben, plazos del buzón, cancelación), foto/GIF a pantalla completa, mensaje respondido marcado, lista en tarjetas |
 | 11          | 1.9         | 23 dic 2026  | **subido a Play** (aceptado el 23 dic en la primera revisión, lo confirma el autor) — arreglos de la revisión interna del 18 dic (E-1…E-21), guardia contra el congelado de HiOS, registro del gasto de batería, base v11 |
-| 12          | 1.9.1       | 26 dic 2026  | generado, **sin subir todavía** — la guardia de HiOS ya no se pierde entre dos turnos, una imagen recibida enorme ya no cierra la app, acuses de lectura que no se pierden al cerrar, botón «Nuevo contacto», registro de batería más claro |
+| 12          | 1.9.1       | 26 dic 2026  | **subido a Play**; pasó las comprobaciones previas el 26 dic (lo confirma el autor), falta que la acepten — la guardia de HiOS ya no se pierde entre dos turnos, una imagen recibida enorme ya no cierra la app, acuses de lectura que no se pierden al cerrar, botón «Nuevo contacto», registro de batería más claro |
 
 > **11 oct 2026:** según el autor, Play está en la **última fase de verificación antes de salir a
 > producción**.
@@ -258,7 +258,7 @@ tiene que ser creciente).
 > `system-images;android-35;default;x86_64`. En ella el modo avión **no corta el WiFi**: hay que apagarlo
 > con `cmd wifi set-wifi-enabled disabled` y comprobarlo con un `ping` antes de crear el contacto.
 
-> 📦 **Versión 12 (1.9.1), 26 dic 2026. Generada, sin subir todavía.** Solo arreglos sobre la 1.9: la guardia
+> 📦 **Versión 12 (1.9.1), 26 dic 2026. Subida; pasó las comprobaciones previas de Play y falta que la acepten.** Solo arreglos sobre la 1.9: la guardia
 > de HiOS (`60230f4`), el registro de batería (`2dda102`), el límite de píxeles de las imágenes recibidas
 > (`775e2b8`), los acuses de lectura al cerrar la app (`4821ab6`), el visor de GIF (`1735a84`) y el botón «Nuevo
 > contacto» (`5e9b1a5`). No cambian el protocolo, la base (v11) ni el puente de Go. El AAB es
