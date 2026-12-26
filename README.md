@@ -25,7 +25,8 @@ cuando el otro está desconectado.
 > abierto está escrito en ese documento. Los arreglos de la app salen en la 1.9 (aceptada por
 > Google Play el 23 dic 2026). La entrega con la app cerrada **falla** en móviles que congelan procesos (TECNO/HiOS);
 > la 1.9 lleva una medida contra eso que aguanta horas y luego se pierde (medido el 24–26 dic).
-> La causa está arreglada en la 1.9.1, sin publicar todavía y sin medir durante horas.
+> La causa está arreglada en la 1.9.1 (aceptada por Google Play el 26 dic 2026), pero el arreglo
+> aún no se ha medido durante horas.
 > Antes de confiarle nada sensible, lee
 > [lo que Krypta no protege](docs/security-model.md#9-resumen-honesto-de-lo-que-krypta-no-protege).
 
@@ -211,7 +212,7 @@ and protocol edge cases. All have been worked through: most are fixed, and what 
 down there. The app-side fixes ship in 1.9 (accepted by Google Play on 23 Dec 2026).
 Delivery with the app closed **fails** on phones that freeze processes (TECNO/HiOS); 1.9 carries a
 countermeasure that holds for hours and then fails (measured 24–26 Dec 2026). The cause is fixed in
-1.9.1, which is not published yet, and the fix has not been measured over hours.
+1.9.1 (accepted by Google Play on 26 Dec 2026), but the fix has not been measured over hours yet.
 The infrastructure nodes never see content
 but do see metadata; see [docs/security-model.md](docs/security-model.md) (Spanish) for the full,
 unsoftened threat model.

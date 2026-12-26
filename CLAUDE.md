@@ -51,7 +51,7 @@ architecture: [docs/architecture.md](docs/architecture.md); threat model, unsoft
   versionCode 11 (1.9, E-1…E-21 + `DeliveryGuard`, DB v11, AAR from `4d721ca`) was built on 23 Dec, its
   1.8 → 1.9 upgrade checked on an emulator, and accepted by Play the same day;
   versionCode 12 (1.9.1, fixes only: guard gap, received-image limit, read receipts; same AAR and DB) was built on
-  26 Dec, its 1.9 → 1.9.1 upgrade checked on an emulator, and uploaded: it passed Play's pre-review checks that day, **acceptance pending**.
+  26 Dec, its 1.9 → 1.9.1 upgrade checked on an emulator, and accepted by Play the same day.
   **Open
   blocker**: background delivery fails on phones that freeze processes (TECNO/HiOS; 8 h without a
   WAN cycle on 3–4 Oct; on 18 Oct, with the 12 Oct build, it received only with the app open and
