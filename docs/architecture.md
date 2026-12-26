@@ -181,7 +181,8 @@ desacoplados y testeables.
   del tramo. Dice también cuántos turnos de guardia tocaban con la CPU despierta y si el proceso es nuevo:
   sin eso, una app congelada y una parada se leen igual (26 dic 2026). Las cuentas
   son `BatteryReport`, lógica pura; se guarda en las prefs `krypta_battery` (200 líneas) y se ve y se
-  copia en Ajustes → Gasto de batería.
+  copia en Ajustes → Gasto de batería; lo copiado empieza por la versión instalada (`AppVersion`, que también
+  es la última línea de Ajustes).
 
   **Cuándo se calla**: solo si tienes **esa misma** conversación delante
   (`IncomingNotifier.setVisibleConversation`, que fija `ChatScreen` con un `DisposableEffect`).

@@ -93,6 +93,8 @@ android {
     }
     buildFeatures {
         compose = true
+        // Para AppVersion: el número de versión que se enseña en Ajustes.
+        buildConfig = true
     }
 
     // APK reducido por ABI: `./gradlew :app:assembleDebug -PslimAbi` genera solo arm64-v8a

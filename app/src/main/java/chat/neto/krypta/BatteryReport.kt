@@ -70,6 +70,13 @@ internal object BatteryReport {
      */
     const val MAX_PLUGGED_MS = 5 * 60 * 1000L
 
+    /**
+     * El registro tal como se copia. La versión es la que hay **al copiar**: los tramos de antes de
+     * una actualización los midió la anterior, y por eso la cabecera no dice «medido con».
+     */
+    fun export(lines: List<String>, version: String): String =
+        (listOf("Copiado desde $version") + lines).joinToString("\n")
+
     fun isDue(prev: BatterySnapshot, elapsedMs: Long, plugged: Boolean): Boolean {
         val passed = elapsedMs - prev.elapsedMs
         return passed < 0 || passed >= INTERVAL_MS || (plugged != prev.plugged && passed >= MIN_INTERVAL_MS)

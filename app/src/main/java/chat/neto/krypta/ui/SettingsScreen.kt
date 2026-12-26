@@ -60,6 +60,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.neto.krypta.AppLock
+import chat.neto.krypta.AppVersion
+import chat.neto.krypta.BatteryReport
 import chat.neto.krypta.KryptaNotifications
 import chat.neto.krypta.NotificationContent
 import chat.neto.krypta.NotificationPrivacy
@@ -512,6 +514,8 @@ fun SettingsScreen(
                     DiagnosticsPanel(diagnostics)
                 }
             }
+
+            VersionLine()
         }
     }
 
@@ -673,12 +677,35 @@ private fun BatteryPanel(lines: List<String>) {
         "Copiar el registro de batería", KryptaCopyIcon,
         modifier = Modifier.fillMaxWidth(),
         onClick = {
-            clipboard.setText(AnnotatedString(lines.joinToString("\n")))
+            clipboard.setText(AnnotatedString(BatteryReport.export(lines, AppVersion.current)))
             Toast.makeText(context, "Registro copiado", Toast.LENGTH_SHORT).show()
         },
     )
     lines.takeLast(BATTERY_VISIBLE_LINES).asReversed().forEach { line ->
         Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+    }
+}
+
+/** La versión que está corriendo, lo último de Ajustes. Se copia al tocarla. */
+@Composable
+private fun VersionLine() {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    TextButton(
+        onClick = {
+            clipboard.setText(AnnotatedString(AppVersion.current))
+            Toast.makeText(context, "Versión copiada", Toast.LENGTH_SHORT).show()
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(AppVersion.current, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.size(8.dp))
+        Icon(
+            KryptaCopyIcon,
+            contentDescription = "Copiar la versión",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp),
+        )
     }
 }
 

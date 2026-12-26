@@ -301,7 +301,10 @@ añadiste.
 - **Gasto de batería:** una línea por cada hora sin enchufar, con lo que bajó la
   batería del móvil y lo que Android le atribuye a Krypta. Se guarda solo en el teléfono, unos ocho
   días; el botón de copiar es la única forma de sacarlo. En móviles Transsion, «guardia 1 de 207» quiere
-  decir que el sistema tuvo la app detenida casi todo ese rato.
+  decir que el sistema tuvo la app detenida casi todo ese rato. Lo copiado empieza por la versión de Krypta que
+  hay en ese momento; las horas anteriores a una actualización se midieron con la versión de antes.
+- **Versión:** lo último de Ajustes, por ejemplo «Krypta 1.9.1 (12)». Al tocarla se copia. No está en la 1.9.1 ni
+  en las anteriores: ahí se mira en los ajustes de Android, en la ficha de la aplicación.
 - **📞 Latencia:** mide el *ping* real sobre la red P2P (útil antes de una llamada).
 
 ### 2.13 Preguntas frecuentes

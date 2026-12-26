@@ -131,6 +131,12 @@ class BatteryLogTest {
     }
 
     @Test
+    fun `al copiar, la primera línea dice qué versión hay`() {
+        val version = AppVersion.label("1.9.1", 12)
+        assertEquals("Copiado desde Krypta 1.9.1 (12)\na\nb", BatteryReport.export(listOf("a", "b"), version))
+    }
+
+    @Test
     fun `una lectura guardada ilegible se descarta`() {
         assertNull(BatterySnapshot.decode("1,2,x"))
         assertNull(BatterySnapshot.decode("1,2,3"))
