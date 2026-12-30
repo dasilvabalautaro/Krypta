@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" role="img" aria-label="Only the two phones can open the content" font-family="Helvetica, Arial, sans-serif" font-size="11.5">
+<rect width="760" height="400" fill="#ffffff"/><defs>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a8f98"/></marker>
+<marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f6fd6"/></marker>
+</defs>
+<text x="24" y="30" fill="#1a1a1a" font-size="15" font-weight="600">Only the two phones can open the content</text>
+<rect x="24" y="56" width="240" height="92" rx="8" fill="none" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="40" y="80" fill="#1a1a1a" font-size="13" font-weight="600">Phone A</text>
+<text x="40" y="98" fill="#555555">Identity: its own key</text>
+<text x="40" y="115" fill="#555555">Encrypts and decrypts</text>
+<text x="40" y="132" fill="#555555">History encrypted on disk</text>
+<rect x="496" y="56" width="240" height="92" rx="8" fill="none" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="512" y="80" fill="#1a1a1a" font-size="13" font-weight="600">Phone B</text>
+<text x="512" y="98" fill="#555555">Identity: its own key</text>
+<text x="512" y="115" fill="#555555">Encrypts and decrypts</text>
+<text x="512" y="132" fill="#555555">History encrypted on disk</text>
+<path d="M264 102H496" stroke="#1f6fd6" stroke-width="2" marker-start="url(#b)" marker-end="url(#b)"/>
+<text x="380" y="90" fill="#1a1a1a" font-size="13" font-weight="600" text-anchor="middle">Direct connection</text>
+<text x="380" y="122" fill="#555555" text-anchor="middle">the preferred path</text>
+<path d="M144 148V224" stroke="#8a8f98" stroke-width="1.25" marker-start="url(#g)" marker-end="url(#g)"/>
+<path d="M616 148V224" stroke="#8a8f98" stroke-width="1.25" marker-start="url(#g)" marker-end="url(#g)"/>
+<text x="156" y="190" fill="#555555">encrypted envelopes</text>
+<text x="604" y="190" fill="#555555" text-anchor="end">encrypted envelopes</text>
+<rect x="24" y="224" width="712" height="132" rx="8" fill="#f1f2f4" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="40" y="249" fill="#1a1a1a" font-size="13" font-weight="600">Infrastructure node (São Paulo and Dallas)</text>
+<rect x="40" y="264" width="158" height="76" rx="8" fill="#ffffff" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="52" y="288" fill="#1a1a1a" font-size="13" font-weight="600">DHT</text>
+<text x="52" y="306" fill="#555555">Meeting point,</text>
+<text x="52" y="323" fill="#555555">different every day</text>
+<rect x="214" y="264" width="158" height="76" rx="8" fill="#ffffff" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="226" y="288" fill="#1a1a1a" font-size="13" font-weight="600">Relay</text>
+<text x="226" y="306" fill="#555555">Forwards if there is</text>
+<text x="226" y="323" fill="#555555">no direct connection</text>
+<rect x="388" y="264" width="158" height="76" rx="8" fill="#ffffff" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="400" y="288" fill="#1a1a1a" font-size="13" font-weight="600">Blind mailbox</text>
+<text x="400" y="306" fill="#555555">Holds envelopes</text>
+<text x="400" y="323" fill="#555555">for up to 7 days</text>
+<rect x="562" y="264" width="158" height="76" rx="8" fill="#ffffff" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="574" y="288" fill="#1a1a1a" font-size="13" font-weight="600">Alert (wake)</text>
+<text x="574" y="306" fill="#555555">Says there is mail,</text>
+<text x="574" y="323" fill="#555555">without Google</text>
+<text x="24" y="380" fill="#555555">The node sees metadata (who connects, with whom and when), never the content.</text>
+</svg>

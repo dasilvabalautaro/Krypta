@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" role="img" aria-label="El contenido solo se abre en los dos teléfonos" font-family="Helvetica, Arial, sans-serif" font-size="11.5">
+<rect width="760" height="400" fill="#ffffff"/><defs>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a8f98"/></marker>
+<marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f6fd6"/></marker>
+</defs>
+<text x="24" y="30" fill="#1a1a1a" font-size="15" font-weight="600">El contenido solo se abre en los dos teléfonos</text>
+<rect x="24" y="56" width="240" height="92" rx="8" fill="none" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="40" y="80" fill="#1a1a1a" font-size="13" font-weight="600">Teléfono A</text>
+<text x="40" y="98" fill="#555555">Identidad: su propia clave</text>
+<text x="40" y="115" fill="#555555">Cifra y descifra</text>
+<text x="40" y="132" fill="#555555">Historial cifrado en disco</text>
+<rect x="496" y="56" width="240" height="92" rx="8" fill="none" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="512" y="80" fill="#1a1a1a" font-size="13" font-weight="600">Teléfono B</text>
+<text x="512" y="98" fill="#555555">Identidad: su propia clave</text>
+<text x="512" y="115" fill="#555555">Cifra y descifra</text>
+<text x="512" y="132" fill="#555555">Historial cifrado en disco</text>
+<path d="M264 102H496" stroke="#1f6fd6" stroke-width="2" marker-start="url(#b)" marker-end="url(#b)"/>
+<text x="380" y="90" fill="#1a1a1a" font-size="13" font-weight="600" text-anchor="middle">Conexión directa</text>
+<text x="380" y="122" fill="#555555" text-anchor="middle">la vía preferida</text>
+<path d="M144 148V224" stroke="#8a8f98" stroke-width="1.25" marker-start="url(#g)" marker-end="url(#g)"/>
+<path d="M616 148V224" stroke="#8a8f98" stroke-width="1.25" marker-start="url(#g)" marker-end="url(#g)"/>
+<text x="156" y="190" fill="#555555">sobres cifrados</text>
+<text x="604" y="190" fill="#555555" text-anchor="end">sobres cifrados</text>
+<rect x="24" y="224" width="712" height="132" rx="8" fill="#f1f2f4" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="40" y="249" fill="#1a1a1a" font-size="13" font-weight="600">Nodo de infraestructura (São Paulo y Dallas)</text>
+<rect x="40" y="264" width="158" height="76" rx="8" fill="#ffffff" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="52" y="288" fill="#1a1a1a" font-size="13" font-weight="600">DHT</text>
+<text x="52" y="306" fill="#555555">Punto de encuentro</text>
+<text x="52" y="323" fill="#555555">distinto cada día</text>
+<rect x="214" y="264" width="158" height="76" rx="8" fill="#ffffff" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="226" y="288" fill="#1a1a1a" font-size="13" font-weight="600">Relay</text>
+<text x="226" y="306" fill="#555555">Reenvía si no hay</text>
+<text x="226" y="323" fill="#555555">conexión directa</text>
+<rect x="388" y="264" width="158" height="76" rx="8" fill="#ffffff" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="400" y="288" fill="#1a1a1a" font-size="13" font-weight="600">Buzón ciego</text>
+<text x="400" y="306" fill="#555555">Guarda sobres</text>
+<text x="400" y="323" fill="#555555">hasta 7 días</text>
+<rect x="562" y="264" width="158" height="76" rx="8" fill="#ffffff" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="574" y="288" fill="#1a1a1a" font-size="13" font-weight="600">Aviso (wake)</text>
+<text x="574" y="306" fill="#555555">Dice que hay correo,</text>
+<text x="574" y="323" fill="#555555">sin usar Google</text>
+<text x="24" y="380" fill="#555555">El nodo ve metadatos (quién se conecta, con quién y cuándo), nunca el contenido.</text>
+</svg>

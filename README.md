@@ -139,6 +139,7 @@ Casi toda está en español.
 | [formal/](docs/formal/README.md) | Modelos en Tamarin del ratchet y del linaje, y cómo correrlos |
 | [SOLICITUD-revision-externa.md](docs/SOLICITUD-revision-externa.md) | Qué se pide en la revisión externa, y los textos para pedirla |
 | [architecture.md](docs/architecture.md) | Arquitectura actual |
+| [INFORME-tecnico-krypta.md](docs/INFORME-tecnico-krypta.md) ([PDF](docs/INFORME-tecnico-krypta.pdf)) | Informe técnico general, para quien no conoce el proyecto: qué es, arquitectura, criptografía, tecnología propia, límites y estado (30 dic 2026). En inglés: [md](docs/INFORME-tecnico-krypta.en.md), [PDF](docs/INFORME-tecnico-krypta.en.pdf) |
 | [DOSSIER-tecnico-operadoras.md](docs/DOSSIER-tecnico-operadoras.md) | Explicación técnica completa para operadoras de telecomunicaciones, con guion de demostración y preguntas frecuentes |
 | [HISTORIAL.md](docs/HISTORIAL.md) | Cómo se construyó cada pieza, qué falló en vivo y por qué cada decisión es como es (narrativa, en inglés) |
 | [TECNOLOGIA-propia.md](docs/TECNOLOGIA-propia.md) | Qué toma Krypta de terceros y qué construye por su cuenta |
